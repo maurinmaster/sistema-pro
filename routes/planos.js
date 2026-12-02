@@ -7,8 +7,8 @@ const matriculasRoutes = require('./matriculas');
 // Sub-roteador dedicado para ciclo de vida de matrículas (/api/planos/matriculas/*)
 router.use('/matriculas', matriculasRoutes);
 
-// GET /api/planos - Listar planos comerciais com modalidades inclusas
-router.get('/', authenticateToken, async (req, res) => {
+// GET /api/planos - Listar planos comerciais com modalidades inclusas (equipe)
+router.get('/', authenticateToken, authorizeRoles('admin', 'professor', 'recepcao'), async (req, res) => {
     try {
         const { todos } = req.query;
         let whereClause = 'WHERE p.ativo = 1';

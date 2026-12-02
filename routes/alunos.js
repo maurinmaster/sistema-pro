@@ -1,11 +1,12 @@
 const express = require('express');
+const crypto = require('crypto');
 const router = express.Router();
 const path = require('path');
 const fs = require('fs');
 const bcrypt = require('bcryptjs');
 const multer = require('multer');
 const pool = require('../db/connection');
-const { authenticateToken, authorizeRoles } = require('../middlewares/auth');
+const { authenticateToken, authorizeRoles, revokeUserSessions } = require('../middlewares/auth');
 const { validateMinorGuardian, hasValidImageSignature, parseDueDay } = require('../services/domainRules');
 const { persistUploadedFile, removeUploadedFile, detectImageMimeFromFile } = require('../services/uploadStorage');
 const MatriculaService = require('../services/matriculaService');
@@ -164,8 +165,8 @@ router.post('/conquistas-upload-icone', authenticateToken, authorizeRoles('admin
     });
 });
 
-// GET /api/alunos - Listagem com filtros, busca e estatísticas básicas (todos os perfis autenticados)
-router.get('/', authenticateToken, async (req, res) => {
+// GET /api/alunos - Listagem com filtros, busca e estatísticas básicas (equipe)
+router.get('/', authenticateToken, authorizeRoles('admin', 'professor', 'recepcao'), async (req, res) => {
     try {
         const { busca, status, modalidade_id, menor, limit, offset } = req.query;
 
@@ -515,8 +516,8 @@ router.delete('/conquistas-modelos/:modeloId', authenticateToken, authorizeRoles
     }
 });
 
-// GET /api/alunos/:id - Dossiê 360 do Aluno (todos autenticados)
-router.get('/:id', authenticateToken, async (req, res) => {
+// GET /api/alunos/:id - Dossiê 360 do Aluno (equipe)
+router.get('/:id', authenticateToken, authorizeRoles('admin', 'professor', 'recepcao'), async (req, res) => {
     try {
         const { id } = req.params;
 
@@ -1138,6 +1139,14 @@ router.patch('/:id/status', authenticateToken, authorizeRoles('admin', 'recepcao
             return res.status(404).json({ success: false, error: 'Aluno não encontrado.' });
         }
 
+        if (status === 'bloqueado' || status === 'inativo') {
+            revokeUserSessions(`aluno:${Number(id)}`);
+            await pool.query(
+                'UPDATE sessoes_usuarios SET revogado = 1 WHERE usuario_id IN (SELECT id FROM usuarios_alunos WHERE aluno_id = ?)',
+                [id]
+            ).catch(() => {});
+        }
+
         notificationConfigService.dispatchEvent('status_matricula_alterado', {
             alunoId: Number(id),
             variables: {
@@ -1499,8 +1508,8 @@ router.post('/:id/avaliacoes-desempenho', authenticateToken, authorizeRoles('adm
     }
 });
 
-// GET /api/alunos/:id/avaliacoes-desempenho - Listar avaliações técnicas RPG e histórico
-router.get('/:id/avaliacoes-desempenho', authenticateToken, async (req, res) => {
+// GET /api/alunos/:id/avaliacoes-desempenho - Listar avaliações técnicas RPG e histórico (equipe)
+router.get('/:id/avaliacoes-desempenho', authenticateToken, authorizeRoles('admin', 'professor', 'recepcao'), async (req, res) => {
     try {
         const alunoId = parseInt(req.params.id, 10);
         if (isNaN(alunoId) || alunoId <= 0) {
@@ -1978,9 +1987,9 @@ router.post('/:id/resetar-senha', authenticateToken, authorizeRoles('admin', 'pr
             nova_senha = nova_senha.trim();
         }
 
-        // Se nenhuma senha foi fornecida, gera uma senha temporária segura e amigável
+        // Se nenhuma senha foi fornecida, gera uma senha temporária criptograficamente aleatória
         if (!nova_senha) {
-            const randomCode = Math.floor(1000 + Math.random() * 9000);
+            const randomCode = crypto.randomInt(1000, 10000);
             nova_senha = `Kz@${randomCode}`;
         } else if (nova_senha.length < 6) {
             return res.status(400).json({ success: false, error: 'A nova senha deve possuir no mínimo 6 caracteres.' });
@@ -2004,6 +2013,7 @@ router.post('/:id/resetar-senha', authenticateToken, authorizeRoles('admin', 'pr
         `, [alunoId, alunoEmail, senhaHash]);
 
         // Revoga sessões ativas anteriores do aluno por segurança
+        revokeUserSessions(`aluno:${alunoId}`);
         await pool.query(`
             UPDATE sessoes_usuarios 
             SET revogado = 1 
@@ -2125,6 +2135,7 @@ router.delete('/:id', authenticateToken, authorizeRoles('admin'), async (req, re
         await pool.query('UPDATE alunos SET deleted_at = NOW(), updated_at = NOW() WHERE id = ?', [alunoId]);
 
         // 2. Desativa acesso de login e encerra sessões ativas
+        revokeUserSessions(`aluno:${alunoId}`);
         await pool.query('UPDATE usuarios_alunos SET status = "inativo" WHERE aluno_id = ?', [alunoId]).catch(() => {});
         await pool.query('DELETE FROM sessoes_usuarios WHERE usuario_id IN (SELECT id FROM usuarios_alunos WHERE aluno_id = ?)', [alunoId]).catch(() => {});
 
@@ -2156,6 +2167,7 @@ router.delete('/:id/permanente', authenticateToken, authorizeRoles('admin'), asy
         }
 
         await conn.commit();
+        revokeUserSessions(`aluno:${alunoId}`);
 
         res.json({
             success: true,

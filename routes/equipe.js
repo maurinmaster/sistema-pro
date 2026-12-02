@@ -7,7 +7,7 @@ const express = require('express');
 const router = express.Router();
 const bcrypt = require('bcryptjs');
 const pool = require('../db/connection');
-const { authenticateToken, authorizeRoles } = require('../middlewares/auth');
+const { authenticateToken, authorizeRoles, revokeUserSessions } = require('../middlewares/auth');
 
 const ALLOWED_ROLES = ['professor', 'admin', 'recepcao'];
 
@@ -292,6 +292,10 @@ router.put('/:id', authenticateToken, authorizeRoles('admin'), async (req, res) 
             `, [nome, email, cargo, telefone, ativo, memberId]);
         }
 
+        if (!ativo || senha || cargo !== currentMember.cargo) {
+            revokeUserSessions(`staff:${memberId}`);
+        }
+
         res.json({
             success: true,
             message: `Cadastro de "${nome}" atualizado com sucesso!`
@@ -346,6 +350,9 @@ router.patch('/:id/status', authenticateToken, authorizeRoles('admin'), async (r
         }
 
         await pool.query('UPDATE usuarios_equipe SET ativo = ? WHERE id = ?', [nextAtivo, memberId]);
+        if (!nextAtivo) {
+            revokeUserSessions(`staff:${memberId}`);
+        }
 
         res.json({
             success: true,
@@ -394,6 +401,7 @@ router.delete('/:id', authenticateToken, authorizeRoles('admin'), async (req, re
         }
 
         await pool.query('DELETE FROM usuarios_equipe WHERE id = ?', [memberId]);
+        revokeUserSessions(`staff:${memberId}`);
 
         res.json({
             success: true,

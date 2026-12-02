@@ -3490,6 +3490,117 @@ test('Calendário de Presenças: registro retroativo ao segurar o clique e valid
     assert.ok(checkinsRoute.includes("['admin', 'professor', 'recepcao'].includes(req.user.cargo)"));
 });
 
+test('Segurança Crítica: isolamento JWT aluno vs equipe, revogação de logout, webhook fail-closed, OTP CSPRNG e HSTS', async () => {
+    const asaasService = require('../services/asaasService');
+    const server = app.listen(0);
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+        // 1. Token de aluno deve receber HTTP 403 em TODAS as rotas da equipe (inclusive leitura e POST /api/checkins)
+        const studentToken = jwt.sign(
+            { id: 99, aluno_id: 99, nome: 'Aluno Teste', email: 'aluno@teste.com', cargo: 'aluno' },
+            JWT_SECRET,
+            { algorithm: 'HS256', expiresIn: '1h' }
+        );
+        const professorToken = jwt.sign(
+            { id: 7, nome: 'Professor Teste', email: 'prof@teste.com', cargo: 'professor' },
+            JWT_SECRET,
+            { algorithm: 'HS256', expiresIn: '1h' }
+        );
+
+        const staffOnlyGets = [
+            '/api/alunos',
+            '/api/alunos/1',
+            '/api/alunos/1/avaliacoes-desempenho',
+            '/api/dashboard/stats',
+            '/api/checkins/painel-inteligente',
+            '/api/checkins/recentes',
+            '/api/checkins/aluno/1/calendario',
+            '/api/checkins/turmas',
+            '/api/modalidades',
+            '/api/modalidades/1/niveis',
+            '/api/modalidades/equipe/professores',
+            '/api/planos',
+            '/api/wiki-golpes',
+            '/api/wiki-golpes/1'
+        ];
+
+        for (const ep of staffOnlyGets) {
+            const res = await fetch(`${baseUrl}${ep}`, {
+                headers: { Authorization: `Bearer ${studentToken}` }
+            });
+            assert.equal(res.status, 403, `Aluno deve ser bloqueado (403) em GET ${ep}`);
+        }
+
+        const studentCheckinRes = await fetch(`${baseUrl}/api/checkins`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${studentToken}`
+            },
+            body: JSON.stringify({ aluno_id: 99 })
+        });
+        assert.equal(studentCheckinRes.status, 403, 'Aluno deve ser bloqueado (403) em POST /api/checkins');
+
+        // 2. Logout deve revogar o JWT imediatamente (token não pode continuar sendo aceito)
+        const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${professorToken}` }
+        });
+        assert.equal(logoutRes.status, 200);
+
+        const afterLogoutRes = await fetch(`${baseUrl}/api/alunos`, {
+            headers: { Authorization: `Bearer ${professorToken}` }
+        });
+        assert.equal(afterLogoutRes.status, 401, 'Token revogado pelo logout deve retornar 401');
+
+        // 3. HSTS em conexões HTTPS atrás de proxy reverso
+        const hstsRes = await fetch(`${baseUrl}/api/health`, {
+            headers: { 'x-forwarded-proto': 'https' }
+        });
+        assert.equal(hstsRes.status, 200);
+        assert.ok(hstsRes.headers.get('strict-transport-security')?.includes('max-age=31536000'));
+
+        // 4. Webhook Asaas fail-closed fora do modo test quando token não configurado
+        const prevEnv = process.env.NODE_ENV;
+        const prevWebhookToken = process.env.ASAAS_WEBHOOK_TOKEN;
+        try {
+            process.env.NODE_ENV = 'production';
+            process.env.ASAAS_WEBHOOK_TOKEN = '';
+            assert.equal(asaasService.isValidWebhookToken('qualquer'), false);
+            assert.equal(asaasService.isValidWebhookToken(''), false);
+
+            process.env.ASAAS_WEBHOOK_TOKEN = 'segredo_webhook_prod_123';
+            assert.equal(asaasService.isValidWebhookToken('errado'), false);
+            assert.equal(asaasService.isValidWebhookToken('segredo_webhook_prod_123'), true);
+        } finally {
+            process.env.NODE_ENV = prevEnv;
+            if (prevWebhookToken === undefined) {
+                delete process.env.ASAAS_WEBHOOK_TOKEN;
+            } else {
+                process.env.ASAAS_WEBHOOK_TOKEN = prevWebhookToken;
+            }
+        }
+
+        // 5. Verificações estáticas: OTP sem Math.random, fail-closed em portal, e limpeza de extras no upload wiki
+        const authSrc = fs.readFileSync(path.join(__dirname, '../routes/auth.js'), 'utf8');
+        const painelSrc = fs.readFileSync(path.join(__dirname, '../routes/painelAluno.js'), 'utf8');
+        const missoesSrc = fs.readFileSync(path.join(__dirname, '../routes/missoes.js'), 'utf8');
+        const wikiSrc = fs.readFileSync(path.join(__dirname, '../routes/wikiGolpes.js'), 'utf8');
+
+        assert.equal(authSrc.includes('Math.random()'), false);
+        assert.ok(authSrc.includes('crypto.randomInt(100000, 1000000)'));
+        assert.ok(authSrc.includes('MAX_OTP_ATTEMPTS'));
+        assert.ok(painelSrc.includes("process.env.NODE_ENV !== 'test' && !req.user"));
+        assert.ok(missoesSrc.includes("process.env.NODE_ENV !== 'test' && !req.user"));
+        assert.ok(wikiSrc.includes('allowedExts.test(ext) && allowedMimes.test(mime)'));
+    } finally {
+        server.close();
+    }
+});
+
 test.after(async () => {
     try {
         await pool.end();

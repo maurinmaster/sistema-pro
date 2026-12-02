@@ -4,7 +4,7 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
 const pool = require('../db/connection');
-const { authenticateToken, authorizeRoles } = require('../middlewares/auth');
+const { authenticateToken, authorizeRoles, isTokenRevoked } = require('../middlewares/auth');
 const rpgEvaluationService = require('../services/rpgEvaluationService');
 const missoesService = require('../services/missoesService');
 
@@ -16,31 +16,42 @@ const JWT_SECRET = process.env.JWT_SECRET;
 function optionalAuthAluno(req, res, next) {
     const authHeader = req.headers['authorization'];
     const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.split(' ')[1] : null;
+    req.user = null;
     if (token && JWT_SECRET) {
         try {
-            req.user = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+            const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+            if (!isTokenRevoked(token, decoded)) {
+                req.user = decoded;
+            }
         } catch {
             req.user = null;
         }
     }
-    if (process.env.NODE_ENV === 'production' && !req.user) {
+    if (process.env.NODE_ENV !== 'test' && !req.user) {
         return res.status(401).json({ success: false, error: 'Autenticação obrigatória.' });
     }
     next();
 }
 
 function resolveAlunoId(req) {
-    if (req.user && req.user.cargo === 'aluno') {
-        const ownId = parseInt(req.user.aluno_id || req.user.id, 10);
-        return (!Number.isNaN(ownId) && ownId > 0) ? ownId : null;
+    if (req.user) {
+        const cargo = String(req.user.cargo || '').toLowerCase();
+        if (cargo === 'aluno') {
+            const ownId = parseInt(req.user.aluno_id || req.user.id, 10);
+            return (!Number.isNaN(ownId) && ownId > 0) ? ownId : null;
+        }
+        if (['admin', 'professor', 'recepcao'].includes(cargo)) {
+            const rawId = req.query?.aluno_id ?? req.body?.aluno_id;
+            const mappedId = parseInt(rawId, 10);
+            return (!Number.isNaN(mappedId) && mappedId > 0) ? mappedId : null;
+        }
+        return null;
     }
-    if (req.user && req.user.aluno_id) {
-        const mappedId = parseInt(req.user.aluno_id, 10);
-        if (!Number.isNaN(mappedId) && mappedId > 0) return mappedId;
+    if (process.env.NODE_ENV === 'test') {
+        const rawQueryId = parseInt(req.query?.aluno_id ?? req.body?.aluno_id ?? '1', 10);
+        return (!Number.isNaN(rawQueryId) && rawQueryId > 0) ? rawQueryId : null;
     }
-    const rawQueryId = parseInt(req.query.aluno_id, 10);
-    if (!Number.isNaN(rawQueryId) && rawQueryId > 0) return rawQueryId;
-    return 1;
+    return null;
 }
 
 // =========================================================================

@@ -46,7 +46,7 @@ async function resolveDefaultModalidadeForAluno(alunoId) {
 }
 
 // GET /api/checkins/painel-inteligente - Painel visual de presenças com ordenação por 1º check-in e horário habitual
-router.get('/painel-inteligente', authenticateToken, async (req, res) => {
+router.get('/painel-inteligente', authenticateToken, authorizeRoles('admin', 'professor', 'recepcao'), async (req, res) => {
     try {
         const nowBr = checkinSmartService.getBrazilNowParts();
         const hoje = nowBr.dateIso;
@@ -423,8 +423,8 @@ router.get('/exportar', authenticateToken, authorizeRoles('admin', 'professor', 
     }
 });
 
-// GET /api/checkins/recentes - Lista os check-ins mais recentes (todos autenticados)
-router.get('/recentes', authenticateToken, async (req, res) => {
+// GET /api/checkins/recentes - Lista os check-ins mais recentes (equipe)
+router.get('/recentes', authenticateToken, authorizeRoles('admin', 'professor', 'recepcao'), async (req, res) => {
     try {
         const [rows] = await pool.query(`
             SELECT 
@@ -454,8 +454,8 @@ router.get('/recentes', authenticateToken, async (req, res) => {
     }
 });
 
-// GET /api/checkins/aluno/:alunoId/calendario - Calendário mensal de presenças e faltas para a Aba 360°
-router.get('/aluno/:alunoId/calendario', authenticateToken, async (req, res) => {
+// GET /api/checkins/aluno/:alunoId/calendario - Calendário mensal de presenças e faltas para a Aba 360° (equipe)
+router.get('/aluno/:alunoId/calendario', authenticateToken, authorizeRoles('admin', 'professor', 'recepcao'), async (req, res) => {
     const alunoId = parseInt(req.params.alunoId, 10);
     if (Number.isNaN(alunoId) || alunoId <= 0) {
         return res.status(400).json({ success: false, error: 'ID de aluno inválido.' });
@@ -521,8 +521,8 @@ router.get('/aluno/:alunoId/calendario', authenticateToken, async (req, res) => 
     }
 });
 
-// POST /api/checkins - Registrar novo check-in / presença (suporta check-in ágil sem turma/modalidade explícitas)
-router.post('/', authenticateToken, async (req, res) => {
+// POST /api/checkins - Registrar novo check-in / presença (equipe)
+router.post('/', authenticateToken, authorizeRoles('admin', 'professor', 'recepcao'), async (req, res) => {
     try {
         const alunoId = parseInt(req.body?.aluno_id, 10);
         if (Number.isNaN(alunoId) || alunoId <= 0) {
@@ -676,8 +676,8 @@ router.post('/', authenticateToken, async (req, res) => {
     }
 });
 
-// GET /api/checkins/turmas - Listar turmas ativas
-router.get('/turmas', authenticateToken, async (req, res) => {
+// GET /api/checkins/turmas - Listar turmas ativas (equipe)
+router.get('/turmas', authenticateToken, authorizeRoles('admin', 'professor', 'recepcao'), async (req, res) => {
     try {
         const [turmas] = await pool.query(`
             SELECT

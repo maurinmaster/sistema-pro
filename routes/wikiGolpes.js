@@ -25,8 +25,10 @@ const storage = multer.diskStorage({
         cb(null, uploadWikiDir);
     },
     filename: (req, file, cb) => {
-        const ext = path.extname(file.originalname).toLowerCase();
-        const uniqueName = `passo-${Date.now()}-${Math.round(Math.random() * 1E6)}${ext}`;
+        const allowedExts = ['.jpg', '.jpeg', '.png', '.webp', '.gif'];
+        const ext = path.extname(file.originalname || '').toLowerCase();
+        const safeExt = allowedExts.includes(ext) ? ext : '.jpg';
+        const uniqueName = `passo-${Date.now()}-${Math.round(Math.random() * 1E6)}${safeExt}`;
         cb(null, uniqueName);
     }
 });
@@ -36,10 +38,11 @@ const uploadPasso = multer({
     limits: { fileSize: 15 * 1024 * 1024 }, // 15MB para permitir GIFs animados
     fileFilter: (req, file, cb) => {
         const allowedExts = /^(jpeg|jpg|png|webp|gif)$/i;
-        const ext = path.extname(file.originalname).toLowerCase().replace('.', '');
+        const allowedMimes = /^image\/(jpeg|jpg|png|webp|gif)$/i;
+        const ext = path.extname(file.originalname || '').toLowerCase().replace('.', '');
         const mime = (file.mimetype || '').toLowerCase();
 
-        if (allowedExts.test(ext) || mime.includes('gif') || mime.startsWith('image/')) {
+        if (allowedExts.test(ext) && allowedMimes.test(mime)) {
             return cb(null, true);
         }
         cb(new Error('Apenas imagens nos formatos JPG, PNG, WEBP ou GIF são permitidas.'));
@@ -60,8 +63,17 @@ function handleWikiImageUpload(req, res, fieldCandidates, successMessage, logLab
             });
         }
 
+        const files = Array.isArray(req.files) ? req.files : (req.file ? [req.file] : []);
+        const file = req.file || files.find(f => fieldCandidates.includes(f.fieldname)) || files[0];
+
+        // Remove eventuais arquivos extras enviados no mesmo multipart para evitar lixo em disco
+        for (const extra of files) {
+            if (extra && (!file || extra.path !== file.path)) {
+                try { fs.unlinkSync(extra.path); } catch { /* ignore */ }
+            }
+        }
+
         try {
-            const file = req.file || (req.files && (req.files.find(f => fieldCandidates.includes(f.fieldname)) || req.files[0]));
             if (!file) {
                 return res.status(400).json({ success: false, error: 'Nenhum arquivo enviado.' });
             }
@@ -111,7 +123,7 @@ router.post('/upload-passo', authenticateToken, authorizeRoles('admin', 'profess
  * GET /api/wiki-golpes
  * Listagem de golpes cadastrados na Wiki com filtros opcionais (busca, modalidade, categoria)
  */
-router.get('/', authenticateToken, async (req, res) => {
+router.get('/', authenticateToken, authorizeRoles('admin', 'professor', 'recepcao'), async (req, res) => {
     try {
         const { search, modalidade_id, categoria } = req.query;
 
@@ -168,7 +180,7 @@ router.get('/', authenticateToken, async (req, res) => {
  * GET /api/wiki-golpes/:id
  * Detalhes de um golpe específico incluindo todos os seus passos em ordem
  */
-router.get('/:id', authenticateToken, async (req, res) => {
+router.get('/:id', authenticateToken, authorizeRoles('admin', 'professor', 'recepcao'), async (req, res) => {
     try {
         const golpeId = parseInt(req.params.id, 10);
         if (isNaN(golpeId)) {

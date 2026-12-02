@@ -36,8 +36,8 @@ function parseRpgGraduationRequirements(body = {}) {
     };
 }
 
-// GET /api/modalidades - Listar modalidades e seus níveis de graduação
-router.get('/', authenticateToken, async (req, res) => {
+// GET /api/modalidades - Listar modalidades e seus níveis de graduação (equipe)
+router.get('/', authenticateToken, authorizeRoles('admin', 'professor', 'recepcao'), async (req, res) => {
     try {
         const [modalidades] = await pool.query(`
             SELECT id, nome, descricao, sistema_graduacao, ativo 
@@ -83,8 +83,8 @@ router.get('/', authenticateToken, async (req, res) => {
     }
 });
 
-// GET /api/modalidades/:id/niveis - Obter níveis de uma modalidade
-router.get('/:id/niveis', authenticateToken, async (req, res) => {
+// GET /api/modalidades/:id/niveis - Obter níveis de uma modalidade (equipe)
+router.get('/:id/niveis', authenticateToken, authorizeRoles('admin', 'professor', 'recepcao'), async (req, res) => {
     try {
         const { id } = req.params;
         const [niveis] = await pool.query(`
@@ -99,8 +99,8 @@ router.get('/:id/niveis', authenticateToken, async (req, res) => {
     }
 });
 
-// GET /api/modalidades/equipe/professores - Listar professores avaliadores (sem expor contatos pessoais)
-router.get('/equipe/professores', authenticateToken, async (req, res) => {
+// GET /api/modalidades/equipe/professores - Listar professores avaliadores (equipe)
+router.get('/equipe/professores', authenticateToken, authorizeRoles('admin', 'professor', 'recepcao'), async (req, res) => {
     try {
         const [professores] = await pool.query(`
             SELECT id, nome, cargo 

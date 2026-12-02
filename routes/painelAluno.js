@@ -16,7 +16,7 @@ const paymentReconciliationService = require('../services/paymentReconciliationS
 const rpgEvaluationService = require('../services/rpgEvaluationService');
 const examEligibilityService = require('../services/examEligibilityService');
 const conquistasService = require('../services/conquistasService');
-const { createRateLimiter } = require('../middlewares/auth');
+const { createRateLimiter, isTokenRevoked } = require('../middlewares/auth');
 const { hasValidImageSignature } = require('../services/domainRules');
 const { persistUploadedFile, removeUploadedFile, resolveOrRestoreUpload } = require('../services/uploadStorage');
 
@@ -88,22 +88,54 @@ const CATALOGO_TITULOS = [
     { titulo: 'Lenda do Ringue', req_checkins: 50, descricao: 'Veterano consagrado da academia' }
 ];
 
-// Middleware opcional de autenticação: em produção exige token JWT válido; em dev/teste permite fallback/preview
+// Middleware de autenticação fail-closed (apenas ambiente de teste permite sem JWT)
 function optionalAuth(req, res, next) {
     const authHeader = req.headers['authorization'];
     const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.split(' ')[1] : null;
+    req.user = null;
     if (token && JWT_SECRET) {
         try {
             const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
-            req.user = decoded;
+            if (!isTokenRevoked(token, decoded)) {
+                req.user = decoded;
+            }
         } catch {
             req.user = null;
         }
     }
-    if (process.env.NODE_ENV === 'production' && !req.user) {
+    if (process.env.NODE_ENV !== 'test' && !req.user) {
         return res.status(401).json({ success: false, error: 'Autenticação obrigatória.' });
     }
     next();
+}
+
+/**
+ * Resolve o aluno_id efetivo com isolamento estrito:
+ * - Aluno autenticado: sempre seu próprio aluno_id do JWT (ignora query/body)
+ * - Equipe (admin/professor/recepcao): exige aluno_id explícito na query/body (nunca usa req.user.id)
+ * - Ambiente de teste sem token: aceita aluno_id explícito ou 1
+ */
+function resolvePortalAlunoId(req, { allowStaffOverride = true } = {}) {
+    if (req.user) {
+        const cargo = String(req.user.cargo || '').toLowerCase();
+        if (cargo === 'aluno') {
+            const ownId = parseInt(req.user.aluno_id || req.user.id, 10);
+            return (!Number.isNaN(ownId) && ownId > 0) ? ownId : null;
+        }
+        if (['admin', 'professor', 'recepcao'].includes(cargo)) {
+            if (!allowStaffOverride) return null;
+            const rawId = req.query?.aluno_id ?? req.body?.aluno_id;
+            const staffTarget = parseInt(rawId, 10);
+            return (!Number.isNaN(staffTarget) && staffTarget > 0) ? staffTarget : null;
+        }
+        return null;
+    }
+    if (process.env.NODE_ENV === 'test') {
+        const rawId = req.query?.aluno_id ?? req.body?.aluno_id ?? '1';
+        const testId = parseInt(rawId, 10);
+        return (!Number.isNaN(testId) && testId > 0) ? testId : null;
+    }
+    return null;
 }
 
 /**
@@ -142,13 +174,7 @@ router.post('/foto-perfil', optionalAuth, fotoUploadLimiter, (req, res) => {
         }
 
         try {
-            let alunoId = null;
-            if (req.user) {
-                alunoId = req.user.aluno_id || (req.user.cargo === 'aluno' ? req.user.id : null);
-            }
-            if (!alunoId && process.env.NODE_ENV !== 'production') {
-                alunoId = parseInt(req.body?.aluno_id || req.query?.aluno_id || '1', 10);
-            }
+            const alunoId = resolvePortalAlunoId(req);
 
             if (!alunoId || isNaN(alunoId)) {
                 safeRemoveFile(req.file.path);
@@ -198,20 +224,9 @@ router.post('/foto-perfil', optionalAuth, fotoUploadLimiter, (req, res) => {
  */
 router.get('/meu-painel', optionalAuth, async (req, res) => {
     try {
-        // Identifica o aluno: preferência pelo usuário autenticado no token JWT
-        let alunoId = null;
-        if (req.user) {
-            alunoId = req.user.aluno_id || (req.user.cargo === 'aluno' ? req.user.id : null);
-        }
-
-        // Permite visualização por ID se for admin/equipe ou para visualização direta
-        if (!alunoId && req.query.aluno_id) {
-            alunoId = parseInt(req.query.aluno_id, 10);
-        }
-
-        // Fallback padrão para primeiro aluno caso não especificado (modo demonstração)
-        if (!alunoId || isNaN(alunoId)) {
-            alunoId = 1;
+        const alunoId = resolvePortalAlunoId(req);
+        if (!alunoId) {
+            return res.status(req.user ? 400 : 401).json({ success: false, error: 'Aluno não identificado.' });
         }
 
         // 1. Dados Cadastrais e Físicos do Aluno
@@ -1163,14 +1178,10 @@ router.get('/meu-painel', optionalAuth, async (req, res) => {
  */
 router.get('/curriculo', optionalAuth, async (req, res) => {
     try {
-        let alunoId = null;
-        if (req.user) {
-            alunoId = req.user.aluno_id || (req.user.cargo === 'aluno' ? req.user.id : null);
+        const alunoId = resolvePortalAlunoId(req);
+        if (!alunoId) {
+            return res.status(req.user ? 400 : 401).json({ success: false, error: 'Aluno não identificado.' });
         }
-        if (!alunoId && req.query.aluno_id) {
-            alunoId = parseInt(req.query.aluno_id, 10);
-        }
-        if (!alunoId || isNaN(alunoId)) alunoId = 1;
 
         // Dados cadastrais essenciais do aluno
         const [alunos] = await pool.query(`
@@ -1358,9 +1369,10 @@ router.get('/golpe/:id', optionalAuth, async (req, res) => {
  */
 router.put('/medidas', optionalAuth, async (req, res) => {
     try {
-        let alunoId = req.user ? (req.user.aluno_id || req.user.id) : null;
-        if (!alunoId && req.body.aluno_id) alunoId = parseInt(req.body.aluno_id, 10);
-        if (!alunoId) alunoId = 1;
+        const alunoId = resolvePortalAlunoId(req);
+        if (!alunoId) {
+            return res.status(req.user ? 400 : 401).json({ success: false, error: 'Aluno não identificado.' });
+        }
 
         const { peso_kg, altura_cm, torax_cm, cintura_cm, quadril_cm } = req.body;
 
@@ -1425,9 +1437,10 @@ router.put('/medidas', optionalAuth, async (req, res) => {
  */
 router.get('/historico-medidas', optionalAuth, async (req, res) => {
     try {
-        let alunoId = req.user ? (req.user.aluno_id || req.user.id) : null;
-        if (!alunoId && req.query.aluno_id) alunoId = parseInt(req.query.aluno_id, 10);
-        if (!alunoId) alunoId = 1;
+        const alunoId = resolvePortalAlunoId(req);
+        if (!alunoId) {
+            return res.status(req.user ? 400 : 401).json({ success: false, error: 'Aluno não identificado.' });
+        }
 
         const [historico] = await pool.query(`
             SELECT id, data_medicao, peso_kg, altura_cm, torax_cm, cintura_cm, quadril_cm,
@@ -1496,9 +1509,10 @@ router.get('/historico-medidas', optionalAuth, async (req, res) => {
  */
 router.delete('/historico-medidas/:id', optionalAuth, async (req, res) => {
     try {
-        let alunoId = req.user ? (req.user.aluno_id || req.user.id) : null;
-        if (!alunoId && req.query.aluno_id) alunoId = parseInt(req.query.aluno_id, 10);
-        if (!alunoId) alunoId = 1;
+        const alunoId = resolvePortalAlunoId(req);
+        if (!alunoId) {
+            return res.status(req.user ? 400 : 401).json({ success: false, error: 'Aluno não identificado.' });
+        }
 
         const recordId = parseInt(req.params.id, 10);
         if (isNaN(recordId)) {
@@ -1527,9 +1541,10 @@ router.delete('/historico-medidas/:id', optionalAuth, async (req, res) => {
  */
 router.post('/golpe-progresso', optionalAuth, async (req, res) => {
     try {
-        let alunoId = req.user ? (req.user.aluno_id || req.user.id) : null;
-        if (!alunoId && req.body.aluno_id) alunoId = parseInt(req.body.aluno_id, 10);
-        if (!alunoId) alunoId = 1;
+        const alunoId = resolvePortalAlunoId(req);
+        if (!alunoId) {
+            return res.status(req.user ? 400 : 401).json({ success: false, error: 'Aluno não identificado.' });
+        }
 
         const golpeId = parseInt(req.body.golpe_id, 10);
         const statusReq = String(req.body.status || '').toLowerCase().trim();
@@ -1615,9 +1630,10 @@ router.post('/golpe-progresso', optionalAuth, async (req, res) => {
  */
 router.put('/skin', optionalAuth, async (req, res) => {
     try {
-        let alunoId = req.user ? (req.user.aluno_id || req.user.id) : null;
-        if (!alunoId && req.body.aluno_id) alunoId = parseInt(req.body.aluno_id, 10);
-        if (!alunoId) alunoId = 1;
+        const alunoId = resolvePortalAlunoId(req);
+        if (!alunoId) {
+            return res.status(req.user ? 400 : 401).json({ success: false, error: 'Aluno não identificado.' });
+        }
 
         const { avatar_tom, avatar_cabelo, avatar_luva, titulo_ativo, skin_fighter } = req.body;
 
@@ -1747,9 +1763,10 @@ router.put('/skin', optionalAuth, async (req, res) => {
  */
 router.get('/historico-financeiro', optionalAuth, async (req, res) => {
     try {
-        let alunoId = req.user ? (req.user.aluno_id || req.user.id) : null;
-        if (!alunoId && req.query.aluno_id) alunoId = parseInt(req.query.aluno_id, 10);
-        if (!alunoId) alunoId = 1;
+        const alunoId = resolvePortalAlunoId(req);
+        if (!alunoId) {
+            return res.status(req.user ? 400 : 401).json({ success: false, error: 'Aluno não identificado.' });
+        }
 
         // 1. Faturas de Mensalidades
         const [faturas] = await pool.query(`
@@ -1916,9 +1933,10 @@ router.get('/historico-financeiro', optionalAuth, async (req, res) => {
  */
 router.post('/faturas/:id/gerar-asaas', optionalAuth, async (req, res) => {
     try {
-        let alunoId = req.user ? (req.user.aluno_id || req.user.id) : null;
-        if (!alunoId && req.body.aluno_id) alunoId = parseInt(req.body.aluno_id, 10);
-        if (!alunoId) alunoId = 1;
+        const alunoId = resolvePortalAlunoId(req);
+        if (!alunoId) {
+            return res.status(req.user ? 400 : 401).json({ success: false, error: 'Aluno não identificado.' });
+        }
 
         const faturaId = parseInt(req.params.id, 10);
         if (!faturaId || isNaN(faturaId)) {
@@ -2058,9 +2076,10 @@ router.post('/faturas/:id/gerar-asaas', optionalAuth, async (req, res) => {
  */
 router.post('/faturas/:id/verificar-asaas', optionalAuth, async (req, res) => {
     try {
-        let alunoId = req.user ? (req.user.aluno_id || req.user.id) : null;
-        if (!alunoId && req.body.aluno_id) alunoId = parseInt(req.body.aluno_id, 10);
-        if (!alunoId) alunoId = 1;
+        const alunoId = resolvePortalAlunoId(req);
+        if (!alunoId) {
+            return res.status(req.user ? 400 : 401).json({ success: false, error: 'Aluno não identificado.' });
+        }
 
         const faturaId = parseInt(req.params.id, 10);
         const { simular_confirmacao } = req.body;
@@ -2085,10 +2104,10 @@ router.post('/faturas/:id/verificar-asaas', optionalAuth, async (req, res) => {
             return res.status(400).json({ success: false, error: 'Nenhuma cobrança ativa gerada para esta fatura.' });
         }
 
-        // Se o frontend solicitar simulação de pagamento (apenas fora de produção e sem gateway real configurado)
+        // Simulação permitida exclusivamente em ambiente automatizado de testes sem gateway configurado
         if (simular_confirmacao) {
-            if (process.env.NODE_ENV === 'production' || asaasService.isConfigured()) {
-                return res.status(403).json({ success: false, error: 'Simulação de pagamento indisponível em ambiente de produção.' });
+            if (process.env.NODE_ENV !== 'test' || asaasService.isConfigured()) {
+                return res.status(403).json({ success: false, error: 'Simulação de pagamento indisponível neste ambiente.' });
             }
             await pool.query(`
                 UPDATE faturas SET
@@ -2161,9 +2180,10 @@ router.post('/faturas/:id/verificar-asaas', optionalAuth, async (req, res) => {
  */
 router.post('/faturas/:id/pagar-cartao', optionalAuth, async (req, res) => {
     try {
-        let alunoId = req.user ? (req.user.aluno_id || req.user.id) : null;
-        if (!alunoId && req.body.aluno_id) alunoId = parseInt(req.body.aluno_id, 10);
-        if (!alunoId) alunoId = 1;
+        const alunoId = resolvePortalAlunoId(req);
+        if (!alunoId) {
+            return res.status(req.user ? 400 : 401).json({ success: false, error: 'Aluno não identificado.' });
+        }
 
         const faturaId = parseInt(req.params.id, 10);
         const {
@@ -2310,8 +2330,7 @@ router.post('/faturas/:id/pagar-cartao', optionalAuth, async (req, res) => {
  */
 router.put('/perfil/telefone', optionalAuth, async (req, res) => {
     try {
-        let alunoId = req.user ? (req.user.aluno_id || req.user.id) : null;
-        if (!alunoId && req.body?.aluno_id) alunoId = parseInt(req.body.aluno_id, 10);
+        const alunoId = resolvePortalAlunoId(req);
         if (!alunoId) {
             return res.status(401).json({ success: false, error: 'Sessão de aluno não identificada.' });
         }

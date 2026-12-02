@@ -1,10 +1,10 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db/connection');
-const { authenticateToken } = require('../middlewares/auth');
+const { authenticateToken, authorizeRoles } = require('../middlewares/auth');
 
-// GET /api/dashboard/stats - Métricas gerais consolidadas (requer autenticação)
-router.get('/stats', authenticateToken, async (req, res) => {
+// GET /api/dashboard/stats - Métricas gerais consolidadas (exclusivo equipe)
+router.get('/stats', authenticateToken, authorizeRoles('admin', 'professor', 'recepcao'), async (req, res) => {
     try {
         // 1. Contagens gerais de alunos por status
         const [statusCounts] = await pool.query(`

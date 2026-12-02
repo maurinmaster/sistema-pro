@@ -8,7 +8,7 @@ const fs = require('fs');
 const multer = require('multer');
 
 const pool = require('../db/connection');
-const { authenticateToken, createRateLimiter, JWT_SECRET } = require('../middlewares/auth');
+const { authenticateToken, createRateLimiter, revokeToken, revokeUserSessions, JWT_SECRET } = require('../middlewares/auth');
 const { calculateAge, validateMinorGuardian, hasValidImageSignature } = require('../services/domainRules');
 const { persistUploadedFile } = require('../services/uploadStorage');
 const emailService = require('../services/emailService');
@@ -29,7 +29,7 @@ const storage = multer.diskStorage({
         const allowedExts = ['.jpg', '.jpeg', '.png', '.webp'];
         const ext = path.extname(file.originalname).toLowerCase();
         const safeExt = allowedExts.includes(ext) ? ext : '.jpg';
-        const cleanName = `bio-${Date.now()}-${Math.round(Math.random() * 1E6)}${safeExt}`;
+        const cleanName = `bio-${Date.now()}-${crypto.randomBytes(4).toString('hex')}${safeExt}`;
         cb(null, cleanName);
     }
 });
@@ -67,6 +67,28 @@ const emailVerificationLimiter = createRateLimiter({
     max: 20,
     message: 'Muitas tentativas de verificação. Aguarde 10 minutos.'
 });
+
+const MAX_OTP_ATTEMPTS = 5;
+const otpFailedAttempts = new Map();
+const otpCleanup = setInterval(() => {
+    const now = Date.now();
+    for (const [k, rec] of otpFailedAttempts.entries()) {
+        if (now - rec.updatedAt > 2 * 60 * 60 * 1000) otpFailedAttempts.delete(k);
+    }
+}, 15 * 60 * 1000);
+if (otpCleanup.unref) otpCleanup.unref();
+
+function registerOtpFailure(flow, email) {
+    const key = `${flow}:${email}`;
+    const prev = otpFailedAttempts.get(key) || { count: 0, updatedAt: Date.now() };
+    const next = { count: prev.count + 1, updatedAt: Date.now() };
+    otpFailedAttempts.set(key, next);
+    return next.count;
+}
+
+function clearOtpFailures(flow, email) {
+    otpFailedAttempts.delete(`${flow}:${email}`);
+}
 
 // Helpers para auditoria e segurança
 function getClientIp(req) {
@@ -534,8 +556,8 @@ router.post('/cadastro-aluno', cadastroRateLimiter, async (req, res) => {
 
         const usuarioId = usuarioResult.insertId;
 
-        // 3. Geração de código de verificação de 6 dígitos e token hash
-        const codigoVerificacao = Math.floor(100000 + Math.random() * 900000).toString();
+        // 3. Geração de código de verificação criptográfico de 6 dígitos e token hash
+        const codigoVerificacao = crypto.randomInt(100000, 1000000).toString();
         const rawToken = crypto.randomBytes(32).toString('hex');
         const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
         const expiraEm = new Date(Date.now() + 24 * 3600 * 1000); // 24 horas
@@ -574,7 +596,7 @@ router.post('/cadastro-aluno', cadastroRateLimiter, async (req, res) => {
             aluno_id: alunoId,
             usuario_id: usuarioId,
             email: normalizedEmail,
-            ...(process.env.NODE_ENV !== 'production' ? { codigo_verificacao_dev: codigoVerificacao } : {})
+            ...(process.env.NODE_ENV === 'test' ? { codigo_verificacao_dev: codigoVerificacao } : {})
         });
     } catch (err) {
         await conn.rollback();
@@ -615,10 +637,23 @@ router.post('/verificar-email', emailVerificationLimiter, async (req, res) => {
         `, [normalizedEmail, cleanCodigo]);
 
         if (rows.length === 0) {
+            const failCount = registerOtpFailure('verify', normalizedEmail);
+            if (failCount >= MAX_OTP_ATTEMPTS) {
+                await pool.query(
+                    'UPDATE verificacoes_email SET verificado = 1 WHERE verificado = 0 AND usuario_id IN (SELECT id FROM usuarios_alunos WHERE email = ?)',
+                    [normalizedEmail]
+                ).catch(() => {});
+                clearOtpFailures('verify', normalizedEmail);
+                return res.status(429).json({
+                    success: false,
+                    error: 'Número máximo de tentativas excedido. O código foi invalidado; solicite um novo código.'
+                });
+            }
             return res.status(400).json({ success: false, error: 'Código de verificação incorreto ou já utilizado.' });
         }
 
         const record = rows[0];
+        clearOtpFailures('verify', normalizedEmail);
 
         if (new Date() > new Date(record.expira_em)) {
             return res.status(400).json({ success: false, error: 'Este código de verificação expirou. Solicite um novo código.' });
@@ -683,16 +718,17 @@ router.post('/reenviar-codigo', emailVerificationLimiter, async (req, res) => {
             WHERE ua.email = ?
         `, [normalizedEmail]);
 
-        if (usuarios.length === 0) {
-            return res.status(404).json({ success: false, error: 'Usuário não encontrado.' });
+        if (usuarios.length === 0 || usuarios[0].email_verificado === 1) {
+            return res.json({
+                success: true,
+                message: 'Se o e-mail estiver cadastrado e pendente de confirmação, enviamos um novo código de verificação.'
+            });
         }
 
         const usuario = usuarios[0];
-        if (usuario.email_verificado === 1) {
-            return res.json({ success: true, message: 'Seu e-mail já foi verificado anteriormente. Você pode entrar diretamente.' });
-        }
+        clearOtpFailures('verify', normalizedEmail);
 
-        const novoCodigo = Math.floor(100000 + Math.random() * 900000).toString();
+        const novoCodigo = crypto.randomInt(100000, 1000000).toString();
         const rawToken = crypto.randomBytes(32).toString('hex');
         const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
         const expiraEm = new Date(Date.now() + 24 * 3600 * 1000);
@@ -710,8 +746,8 @@ router.post('/reenviar-codigo', emailVerificationLimiter, async (req, res) => {
 
         res.json({
             success: true,
-            message: 'Novo código de verificação enviado para seu e-mail!',
-            ...(process.env.NODE_ENV !== 'production' ? { codigo_verificacao_dev: novoCodigo } : {})
+            message: 'Se o e-mail estiver cadastrado e pendente de confirmação, enviamos um novo código de verificação.',
+            ...(process.env.NODE_ENV === 'test' ? { codigo_verificacao_dev: novoCodigo } : {})
         });
     } catch (err) {
         console.error('Erro ao reenviar código:', err);
@@ -738,17 +774,20 @@ router.post('/esqueci-senha', createRateLimiter({ windowMs: 15 * 60 * 1000, max:
             WHERE ua.email = ? AND a.deleted_at IS NULL
         `, [normalizedEmail]);
 
+        const genericResetMsg = 'Se o e-mail estiver cadastrado, você receberá o código para redefinir sua senha.';
+
         // Responde de forma genérica para proteção contra enumeração de e-mails
         if (usuarios.length === 0) {
             return res.json({
                 success: true,
-                message: 'Se o e-mail estiver cadastrado, você receberá o código para redefinir sua senha.'
+                message: genericResetMsg
             });
         }
 
         const usuario = usuarios[0];
         const usuarioId = usuario.id;
-        const codigoRecuperacao = Math.floor(100000 + Math.random() * 900000).toString();
+        clearOtpFailures('reset', normalizedEmail);
+        const codigoRecuperacao = crypto.randomInt(100000, 1000000).toString();
         const rawToken = crypto.randomBytes(32).toString('hex');
         const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
         const expiraEm = new Date(Date.now() + 1 * 3600 * 1000); // 1 hora
@@ -766,8 +805,8 @@ router.post('/esqueci-senha', createRateLimiter({ windowMs: 15 * 60 * 1000, max:
 
         res.json({
             success: true,
-            message: 'Código de recuperação gerado com sucesso! Confira seu e-mail.',
-            ...(process.env.NODE_ENV !== 'production' ? { codigo_recuperacao_dev: codigoRecuperacao } : {})
+            message: genericResetMsg,
+            ...(process.env.NODE_ENV === 'test' ? { codigo_recuperacao_dev: codigoRecuperacao } : {})
         });
     } catch (err) {
         console.error('Erro no fluxo de esqueci-senha:', err);
@@ -808,11 +847,25 @@ router.post('/redefinir-senha', createRateLimiter({ windowMs: 15 * 60 * 1000, ma
         `, [normalizedEmail, cleanCodigo]);
 
         if (rows.length === 0) {
+            const failCount = registerOtpFailure('reset', normalizedEmail);
+            if (failCount >= MAX_OTP_ATTEMPTS) {
+                await conn.query(
+                    'UPDATE redefinicoes_senha SET usado = 1 WHERE usado = 0 AND usuario_id IN (SELECT id FROM usuarios_alunos WHERE email = ?)',
+                    [normalizedEmail]
+                ).catch(() => {});
+                await conn.commit().catch(() => {});
+                clearOtpFailures('reset', normalizedEmail);
+                return res.status(429).json({
+                    success: false,
+                    error: 'Número máximo de tentativas excedido. O código foi invalidado; solicite um novo.'
+                });
+            }
             await conn.rollback();
             return res.status(400).json({ success: false, error: 'Código de recuperação inválido ou já utilizado.' });
         }
 
         const record = rows[0];
+        clearOtpFailures('reset', normalizedEmail);
 
         if (new Date() > new Date(record.expira_em)) {
             await conn.rollback();
@@ -827,6 +880,7 @@ router.post('/redefinir-senha', createRateLimiter({ windowMs: 15 * 60 * 1000, ma
 
         // Revoga sessões ativas anteriores por segurança
         await conn.query('UPDATE sessoes_usuarios SET revogado = 1 WHERE usuario_id = ?', [record.usuario_id]);
+        revokeUserSessions(`aluno:${record.aluno_id}`);
 
         await conn.commit();
 
@@ -893,6 +947,10 @@ router.post('/logout', authenticateToken, async (req, res) => {
     try {
         const authHeader = req.headers['authorization'];
         const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.split(' ')[1] : null;
+
+        if (token) {
+            revokeToken(token, req.user?.exp);
+        }
 
         if (token && req.user && req.user.usuario_id) {
             const tokenHash = crypto.createHash('sha256').update(token).digest('hex');

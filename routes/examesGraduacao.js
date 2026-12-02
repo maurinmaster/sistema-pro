@@ -12,7 +12,7 @@ const asaasService = require('../services/asaasService');
 const notificationConfigService = require('../services/notificationConfigService');
 const paymentReconciliationService = require('../services/paymentReconciliationService');
 const examEligibilityService = require('../services/examEligibilityService');
-const { authenticateToken, authorizeRoles } = require('../middlewares/auth');
+const { authenticateToken, authorizeRoles, isTokenRevoked } = require('../middlewares/auth');
 
 const JWT_SECRET = process.env.JWT_SECRET;
 
@@ -67,17 +67,23 @@ async function ensureExamLifecycleSchema() {
     return schemaEnsurePromise;
 }
 
-// Middleware de autenticação opcional (em produção o endpoint ainda exige identificação válida)
+// Middleware de autenticação opcional (apenas em ambiente de teste aceita sem JWT)
 function optionalAuth(req, res, next) {
     const authHeader = req.headers['authorization'];
     const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.split(' ')[1] : null;
+    req.user = null;
     if (token && JWT_SECRET) {
         try {
             const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
-            req.user = decoded;
+            if (!isTokenRevoked(token, decoded)) {
+                req.user = decoded;
+            }
         } catch {
             req.user = null;
         }
+    }
+    if (process.env.NODE_ENV !== 'test' && !req.user) {
+        return res.status(401).json({ success: false, error: 'Autenticação obrigatória.' });
     }
     next();
 }
@@ -2003,9 +2009,15 @@ router.post('/exames/:eventoId/recusar-evento', optionalAuth, async (req, res) =
  */
 router.post('/exames/:conviteId/simular-pagamento', optionalAuth, async (req, res) => {
     try {
-        if (process.env.NODE_ENV === 'production' || asaasService.isConfigured()) {
-            return res.status(403).json({ success: false, error: 'Recurso indisponível em ambiente de produção.' });
+        if (process.env.NODE_ENV !== 'test' || asaasService.isConfigured()) {
+            return res.status(403).json({ success: false, error: 'Recurso indisponível neste ambiente.' });
         }
+
+        const ctx = resolveStudentContext(req);
+        if (!ctx.ok) {
+            return res.status(ctx.status).json({ success: false, error: ctx.error });
+        }
+        const alunoId = ctx.alunoId;
 
         const conviteId = parseInt(req.params.conviteId, 10);
         if (isNaN(conviteId)) {
@@ -2017,8 +2029,8 @@ router.post('/exames/:conviteId/simular-pagamento', optionalAuth, async (req, re
             SET status = 'pago',
                 asaas_status = 'RECEIVED',
                 data_pagamento = NOW()
-            WHERE id = ?
-        `, [conviteId]);
+            WHERE id = ? AND aluno_id = ?
+        `, [conviteId, alunoId]);
 
         if (result.affectedRows === 0) {
             return res.status(404).json({ success: false, error: 'Convite não encontrado.' });

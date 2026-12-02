@@ -22,11 +22,17 @@ class AsaasService {
      */
     isValidWebhookToken(receivedToken) {
         const raw = (process.env.ASAAS_WEBHOOK_TOKEN || '').trim();
-        if (!raw) return true;
+        if (!raw) {
+            if (process.env.NODE_ENV === 'test') return true;
+            console.warn('[Asaas] ASAAS_WEBHOOK_TOKEN não configurado; rejeitando webhook (fail-closed).');
+            return false;
+        }
         if (!receivedToken || typeof receivedToken !== 'string') return false;
 
         const expectedTokens = raw.split(',').map(t => t.trim()).filter(Boolean);
-        if (expectedTokens.length === 0) return true;
+        if (expectedTokens.length === 0) {
+            return process.env.NODE_ENV === 'test';
+        }
 
         const receivedBuf = Buffer.from(receivedToken.trim(), 'utf8');
         return expectedTokens.some((expected) => {
