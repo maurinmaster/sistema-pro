@@ -3865,6 +3865,48 @@ test('Dashboard e Header Mobile (Auditoria 8 Pontos): Formatação de Nomes, Mé
     assert.ok(respCssSrc.includes('.topbar-secondary-menu.open'));
 });
 
+test('Dashboard Distribuição por Horário: Agrupamento por Proximidade em Turmas Pré-Cadastradas', () => {
+    const smart = require('../services/checkinSmartService');
+
+    const turmas = [
+        { id: 1, modalidade_id: 1, nome: 'Muay Thai Manhã', dias_semana: 'SEG,TER,QUA,QUI,SEX', horario_inicio: '07:00', horario_fim: '08:00' },
+        { id: 2, modalidade_id: 1, nome: 'Muay Thai 18h', dias_semana: 'SEG,QUA,SEX', horario_inicio: '18:00', horario_fim: '19:00' },
+        { id: 3, modalidade_id: 1, nome: 'Muay Thai Noite', dias_semana: 'SEG,TER,QUA,QUI,SEX', horario_inicio: '19:00', horario_fim: '20:00' },
+        { id: 4, modalidade_id: 2, nome: 'Boxe Técnico', dias_semana: 'TER,QUI', horario_inicio: '19:00', horario_fim: '20:00' }
+    ];
+
+    const checkins = [
+        // 2026-12-02 = QUA
+        { aluno_id: 10, modalidade_id: 1, turma_id: null, data_local: '2026-12-02', hora_local: '06:50' }, // -> 07:00–08:00
+        { aluno_id: 11, modalidade_id: 1, turma_id: null, data_local: '2026-12-02', hora_local: '18:20' }, // -> 18:00–19:00
+        { aluno_id: 12, modalidade_id: 1, turma_id: null, data_local: '2026-12-02', hora_local: '18:48' }, // -> 19:00–20:00
+        { aluno_id: 13, modalidade_id: 1, turma_id: null, data_local: '2026-12-02', hora_local: '19:15' }, // -> 19:00–20:00
+        { aluno_id: 14, modalidade_id: 1, turma_id: 2, data_local: '2026-12-02', hora_local: '18:55' },    // explícito -> 18:00–19:00
+        // 2026-12-03 = QUI
+        { aluno_id: 15, modalidade_id: 2, turma_id: null, data_local: '2026-12-03', hora_local: '19:05' }, // -> Boxe 19:00–20:00
+        // Fora de qualquer janela (> 90min)
+        { aluno_id: 16, modalidade_id: 1, turma_id: null, data_local: '2026-12-02', hora_local: '00:10' }  // -> avulso
+    ];
+
+    const result = smart.aggregateCheckinsByScheduledTurmas(checkins, turmas);
+    const byTurmaId = new Map(result.filter(r => r.turma_id).map(r => [r.turma_id, r]));
+
+    assert.equal(byTurmaId.get(1).total_checkins, 1);
+    assert.equal(byTurmaId.get(1).label, '07:00–08:00 • Muay Thai Manhã');
+    assert.equal(byTurmaId.get(2).total_checkins, 2);
+    assert.equal(byTurmaId.get(3).total_checkins, 2);
+    assert.equal(byTurmaId.get(3).alunos_unicos, 2);
+    assert.equal(byTurmaId.get(4).total_checkins, 1);
+
+    const avulso = result.find(r => !r.is_turma_cadastrada);
+    assert.ok(avulso);
+    assert.equal(avulso.label, 'Horário 00:00 (avulso)');
+    assert.equal(avulso.total_checkins, 1);
+
+    const dashRouteSrc = fs.readFileSync(path.join(__dirname, '../routes/dashboard.js'), 'utf8');
+    assert.ok(dashRouteSrc.includes('aggregateCheckinsByScheduledTurmas'));
+});
+
 test.after(async () => {
     try {
         await pool.end();

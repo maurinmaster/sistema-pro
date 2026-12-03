@@ -379,8 +379,8 @@ const DashboardModule = {
             : 'graduacoes';
 
         if (activeMode === 'horarios') {
-            if (tituloEl) tituloEl.textContent = `Presenças por Horário / Turma — ${modNome}`;
-            if (subEl) subEl.textContent = `${modTotal} de ${baseAtivos} alunos ativos (${modPct}%) em ${modNome} • Últimos 30 dias`;
+            if (tituloEl) tituloEl.textContent = `Presenças por Horário de Aula — ${modNome}`;
+            if (subEl) subEl.textContent = `${modTotal} de ${baseAtivos} alunos ativos (${modPct}%) em ${modNome} • Check-ins dos últimos 30 dias agrupados por horário cadastrado`;
 
             if (horariosDist.length === 0) {
                 modContainer.innerHTML = `<div style="color: #94a3b8; font-size: 13px;">Nenhum check-in registrado nos últimos 30 dias.</div>`;
@@ -391,13 +391,21 @@ const DashboardModule = {
             modContainer.innerHTML = horariosDist.map((h) => {
                 const tot = Number(h.total_checkins) || 0;
                 const unicos = Number(h.alunos_unicos) || 0;
-                const pctWidth = Math.max(Math.round((tot / maxCheckins) * 100), 6);
-                const labelTxt = `${tot} ${tot === 1 ? 'presença' : 'presenças'} • ${unicos} ${unicos === 1 ? 'aluno' : 'alunos'}`;
+                const pctWidth = tot > 0 ? Math.max(Math.round((tot / maxCheckins) * 100), 6) : 0;
+                const labelTxt = tot > 0
+                    ? `${tot} ${tot === 1 ? 'presença' : 'presenças'} • ${unicos} ${unicos === 1 ? 'aluno' : 'alunos'}`
+                    : '0 presenças';
+                const diasBadge = h.dias_semana
+                    ? `<span style="font-size: 10.5px; color: #94a3b8; background: rgba(148,163,184,0.12); padding: 1px 6px; border-radius: 999px; font-weight: 600;">${UI.escapeHtml(h.dias_semana)}</span>`
+                    : '';
                 return `
                     <div style="margin-bottom: 12px;">
-                        <div style="display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; margin-bottom: 4px; gap: 8px;">
-                            <span style="color: #f8fafc;">${UI.escapeHtml(h.label)}</span>
-                            <span style="color: var(--primary-light); white-space: nowrap;">${labelTxt}</span>
+                        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 600; margin-bottom: 4px; gap: 8px;">
+                            <span style="display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; color: #f8fafc; min-width: 0;">
+                                <span>${UI.escapeHtml(h.label)}</span>
+                                ${diasBadge}
+                            </span>
+                            <span style="color: ${tot > 0 ? 'var(--primary-light)' : '#94a3b8'}; white-space: nowrap;">${labelTxt}</span>
                         </div>
                         <div style="width: 100%; height: 8px; background: var(--bg-input); border-radius: 4px; overflow: hidden;">
                             <div style="width: ${pctWidth}%; height: 100%; background: linear-gradient(90deg, var(--primary) 0%, var(--primary-light) 100%);"></div>

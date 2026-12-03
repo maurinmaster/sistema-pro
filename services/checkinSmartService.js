@@ -560,6 +560,201 @@ function buildCheckinsCsv(rows = [], tipo = 'detalhado') {
     return `\uFEFF${lines.join('\r\n')}`;
 }
 
+function parseTimeToMinutes(timeStr) {
+    if (!timeStr) return null;
+    const match = String(timeStr).trim().match(/^(\d{1,2}):(\d{2})/);
+    if (!match) return null;
+    const hh = parseInt(match[1], 10);
+    const mm = parseInt(match[2], 10);
+    if (Number.isNaN(hh) || Number.isNaN(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+        return null;
+    }
+    return (hh * 60) + mm;
+}
+
+function getWeekdayCodeFromIso(dateIso) {
+    if (!dateIso) return null;
+    const clean = extractIsoDate(dateIso);
+    if (!clean) return null;
+    const [y, m, d] = clean.split('-').map(n => parseInt(n, 10));
+    if (!y || !m || !d) return null;
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    const codes = ['DOM', 'SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SAB'];
+    return codes[dt.getUTCDay()] || null;
+}
+
+/**
+ * Agrupa check-ins pelos horários pré-cadastrados em `turmas`.
+ * - Se o check-in já tiver `turma_id` correspondente a uma turma ativa, vai direto para ela.
+ * - Caso contrário, associa à turma cadastrada mais próxima do horário de check-in
+ *   (priorizando mesma modalidade e dia da semana dentro da tolerância configurada).
+ */
+function aggregateCheckinsByScheduledTurmas(checkins = [], turmas = [], options = {}) {
+    const safeCheckins = Array.isArray(checkins) ? checkins : [];
+    const safeTurmas = Array.isArray(turmas) ? turmas : [];
+    const maxWindowMinutes = Number.isFinite(Number(options.maxWindowMinutes))
+        ? Math.max(15, Number(options.maxWindowMinutes))
+        : 90;
+
+    const preparedTurmas = safeTurmas
+        .map((t) => {
+            const startMin = parseTimeToMinutes(t.horario_inicio);
+            if (startMin === null) return null;
+            const parsedEnd = parseTimeToMinutes(t.horario_fim);
+            const endMin = (parsedEnd !== null && parsedEnd > startMin) ? parsedEnd : (startMin + 60);
+            const iniFmt = `${String(Math.floor(startMin / 60)).padStart(2, '0')}:${String(startMin % 60).padStart(2, '0')}`;
+            const fimFmt = `${String(Math.floor(endMin / 60) % 24).padStart(2, '0')}:${String(endMin % 60).padStart(2, '0')}`;
+            const diasSet = new Set(
+                String(t.dias_semana || '')
+                    .split(',')
+                    .map(d => d.trim().toUpperCase())
+                    .filter(Boolean)
+            );
+            const turmaNome = String(t.nome || '').trim();
+            const label = turmaNome ? `${iniFmt}–${fimFmt} • ${turmaNome}` : `${iniFmt}–${fimFmt}`;
+            return {
+                id: Number(t.id),
+                modalidade_id: t.modalidade_id ? Number(t.modalidade_id) : null,
+                nome: turmaNome,
+                dias_semana: Array.from(diasSet).join(','),
+                diasSet,
+                horario_inicio: iniFmt,
+                horario_fim: fimFmt,
+                startMin,
+                endMin,
+                centerMin: startMin + 10,
+                label
+            };
+        })
+        .filter(Boolean);
+
+    const turmaMap = new Map();
+    const buckets = new Map();
+
+    preparedTurmas.forEach((t) => {
+        turmaMap.set(t.id, t);
+        const key = `turma:${t.id}`;
+        buckets.set(key, {
+            key,
+            turma_id: t.id,
+            turma_nome: t.nome,
+            horario_inicio: t.horario_inicio,
+            horario_fim: t.horario_fim,
+            dias_semana: t.dias_semana,
+            label: t.label,
+            is_turma_cadastrada: true,
+            total_checkins: 0,
+            alunosSet: new Set()
+        });
+    });
+
+    const pickNearestTurma = (c) => {
+        if (preparedTurmas.length === 0) return null;
+        const checkinMin = parseTimeToMinutes(c.hora_local || c.hora_checkin);
+        if (checkinMin === null) return null;
+
+        let candidates = preparedTurmas;
+        if (c.modalidade_id) {
+            const modMatches = candidates.filter(t => t.modalidade_id === Number(c.modalidade_id));
+            if (modMatches.length > 0) candidates = modMatches;
+        }
+
+        const weekdayCode = getWeekdayCodeFromIso(c.data_local || c.data_hora_checkin);
+        if (weekdayCode) {
+            const dayMatches = candidates.filter(t => t.diasSet.size === 0 || t.diasSet.has(weekdayCode));
+            if (dayMatches.length > 0) candidates = dayMatches;
+        }
+
+        let best = null;
+        let bestCenterDiff = Infinity;
+        let bestOutsideDist = Infinity;
+
+        for (const t of candidates) {
+            let outsideDist = 0;
+            if (checkinMin < t.startMin) {
+                outsideDist = t.startMin - checkinMin;
+            } else if (checkinMin > t.endMin) {
+                outsideDist = checkinMin - t.endMin;
+            }
+
+            if (outsideDist > maxWindowMinutes) continue;
+
+            const centerDiff = Math.abs(checkinMin - t.centerMin);
+            if (
+                centerDiff < bestCenterDiff ||
+                (centerDiff === bestCenterDiff && outsideDist < bestOutsideDist) ||
+                (centerDiff === bestCenterDiff && outsideDist === bestOutsideDist && (!best || t.startMin < best.startMin))
+            ) {
+                best = t;
+                bestCenterDiff = centerDiff;
+                bestOutsideDist = outsideDist;
+            }
+        }
+
+        return best;
+    };
+
+    for (const c of safeCheckins) {
+        if (!c || c.aluno_id === undefined || c.aluno_id === null) continue;
+        const alunoId = Number(c.aluno_id);
+        let matched = null;
+
+        if (c.turma_id && turmaMap.has(Number(c.turma_id))) {
+            matched = turmaMap.get(Number(c.turma_id));
+        } else {
+            matched = pickNearestTurma(c);
+        }
+
+        if (matched) {
+            const b = buckets.get(`turma:${matched.id}`);
+            b.total_checkins += 1;
+            b.alunosSet.add(alunoId);
+        } else {
+            const min = parseTimeToMinutes(c.hora_local || c.hora_checkin);
+            const hh = min !== null ? String(Math.floor(min / 60)).padStart(2, '0') : '00';
+            const key = `avulso:${hh}`;
+            if (!buckets.has(key)) {
+                const suffix = preparedTurmas.length > 0 ? ' (avulso)' : '';
+                buckets.set(key, {
+                    key,
+                    turma_id: null,
+                    turma_nome: null,
+                    horario_inicio: `${hh}:00`,
+                    horario_fim: null,
+                    dias_semana: null,
+                    label: `Horário ${hh}:00${suffix}`,
+                    is_turma_cadastrada: false,
+                    total_checkins: 0,
+                    alunosSet: new Set()
+                });
+            }
+            const b = buckets.get(key);
+            b.total_checkins += 1;
+            b.alunosSet.add(alunoId);
+        }
+    }
+
+    return Array.from(buckets.values())
+        .map(b => ({
+            label: b.label,
+            turma_id: b.turma_id,
+            turma_nome: b.turma_nome,
+            horario_inicio: b.horario_inicio,
+            horario_fim: b.horario_fim,
+            dias_semana: b.dias_semana,
+            is_turma_cadastrada: b.is_turma_cadastrada,
+            total_checkins: b.total_checkins,
+            alunos_unicos: b.alunosSet.size
+        }))
+        .sort((a, b) => {
+            if (b.total_checkins !== a.total_checkins) return b.total_checkins - a.total_checkins;
+            if (a.is_turma_cadastrada !== b.is_turma_cadastrada) return a.is_turma_cadastrada ? -1 : 1;
+            const timeCmp = String(a.horario_inicio || '').localeCompare(String(b.horario_inicio || ''));
+            if (timeCmp !== 0) return timeCmp;
+            return String(a.label).localeCompare(String(b.label));
+        });
+}
+
 module.exports = {
     ALLOWED_WEEKDAYS,
     getDisplayShortNames,
@@ -572,5 +767,8 @@ module.exports = {
     buildAttendanceCalendarMonth,
     validateTurmaPayload,
     escapeCsvCell,
-    buildCheckinsCsv
+    buildCheckinsCsv,
+    parseTimeToMinutes,
+    getWeekdayCodeFromIso,
+    aggregateCheckinsByScheduledTurmas
 };

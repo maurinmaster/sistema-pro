@@ -155,24 +155,26 @@ router.get('/stats', authenticateToken, authorizeRoles('admin', 'professor', 're
 
         let horariosDist = [];
         try {
-            const [horRows] = await pool.query(`
-                SELECT
-                    CASE
-                        WHEN t.id IS NOT NULL THEN CONCAT(t.nome, ' (', TIME_FORMAT(t.horario_inicio, '%H:%i'), ')')
-                        ELSE CONCAT('Horário ', LPAD(HOUR(c.data_hora_checkin), 2, '0'), ':00')
-                    END AS label,
-                    COUNT(c.id) AS total_checkins,
-                    COUNT(DISTINCT c.aluno_id) AS alunos_unicos
-                FROM checkins c
-                JOIN alunos a ON a.id = c.aluno_id AND a.deleted_at IS NULL
-                LEFT JOIN turmas t ON t.id = c.turma_id
-                WHERE c.status = 'aprovado'
-                  AND DATE(c.data_hora_checkin) >= DATE_SUB(?, INTERVAL 29 DAY)
-                GROUP BY label
-                ORDER BY total_checkins DESC, label ASC
-                LIMIT 8
-            `, [hojeIso]);
-            horariosDist = horRows;
+            const [[turmasAtivas], [checkinHorRows]] = await Promise.all([
+                pool.query(`
+                    SELECT id, modalidade_id, nome, dias_semana,
+                           TIME_FORMAT(horario_inicio, '%H:%i') AS horario_inicio,
+                           TIME_FORMAT(horario_fim, '%H:%i') AS horario_fim
+                    FROM turmas
+                    WHERE ativo = 1
+                    ORDER BY horario_inicio ASC, id ASC
+                `),
+                pool.query(`
+                    SELECT c.aluno_id, c.modalidade_id, c.turma_id,
+                           DATE_FORMAT(c.data_hora_checkin, '%Y-%m-%d') AS data_local,
+                           DATE_FORMAT(c.data_hora_checkin, '%H:%i') AS hora_local
+                    FROM checkins c
+                    JOIN alunos a ON a.id = c.aluno_id AND a.deleted_at IS NULL
+                    WHERE c.status = 'aprovado'
+                      AND DATE(c.data_hora_checkin) >= DATE_SUB(?, INTERVAL 29 DAY)
+                `, [hojeIso])
+            ]);
+            horariosDist = checkinSmartService.aggregateCheckinsByScheduledTurmas(checkinHorRows, turmasAtivas);
         } catch (horErr) {
             console.warn('Aviso ao agrupar check-ins por horário/turma no dashboard:', horErr.message);
         }
