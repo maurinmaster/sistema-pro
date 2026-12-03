@@ -12,6 +12,8 @@ const AlunoDetalhesModule = {
     rpgSelectedFormularioId: null,
     rpgFormEditorState: null,
     rpgFormulariosOpenedFromEval: false,
+    rpgEditingEvalId: null,
+    rpgEditingSnapshotForm: null,
     presencaCalState: { year: null, month: null, selectedDate: null, cache: {}, todayIso: null, dataCadastro: null },
     modalidadesCache: [],
     turmasCache: [],
@@ -1101,9 +1103,16 @@ const AlunoDetalhesModule = {
                                 </select>
                             </div>
                         ` : ''}
-                        <button type="button" class="btn btn-secondary btn-sm rpg-story-trigger-btn" onclick="AlunoDetalhesModule.openRpgStatusCard()">
-                            <span>📸 Gerar Card de Status (Stories 9:16)</span>
-                        </button>
+                        <div style="display: flex; gap: 8px; width: 100%; flex-wrap: wrap;">
+                            <button type="button" class="btn btn-secondary btn-sm rpg-story-trigger-btn" style="flex: 1;" onclick="AlunoDetalhesModule.openRpgStatusCard()">
+                                <span>📸 Card de Status (Stories)</span>
+                            </button>
+                            ${(!window.AuthModule || AuthModule.can('manage_conquistas') || AuthModule.can('promote_faixas')) ? `
+                                <button type="button" class="btn btn-secondary btn-sm" style="color: #38bdf8; border-color: rgba(56,189,248,0.4);" onclick="AlunoDetalhesModule.openEditAvaliacaoDesempenho(${Number(atual.id)})">
+                                    <span>✏️ Editar Atual</span>
+                                </button>
+                            ` : ''}
+                        </div>
                     </div>
 
                     <div class="rpg-stats-card">
@@ -1321,6 +1330,12 @@ const AlunoDetalhesModule = {
                                                     onclick="AlunoDetalhesModule.toggleRpgEvalDetails(${Number(d.id)})">
                                                     ${isExpanded ? `Ocultar ${critCount} itens` : `Ver ${critCount} itens`}
                                                 </button>
+                                                ${canGrantConquista ? `
+                                                    <button type="button" class="btn btn-secondary btn-sm" style="color: #38bdf8; border-color: rgba(56, 189, 248, 0.35); padding: 4px 9px; font-size: 11px; margin-right: 4px;"
+                                                        onclick="AlunoDetalhesModule.openEditAvaliacaoDesempenho(${Number(d.id)})">
+                                                        ✏️ Editar
+                                                    </button>
+                                                ` : ''}
                                                 <button type="button" class="btn btn-secondary btn-sm" style="color: #ef4444; border-color: rgba(239, 68, 68, 0.3); padding: 4px 9px; font-size: 11px;"
                                                     onclick="AlunoDetalhesModule.deleteAvaliacaoDesempenho(${Number(d.id)})">
                                                     Excluir
@@ -1379,11 +1394,17 @@ const AlunoDetalhesModule = {
                                         <span>VIT ${Number(p.vitalidade ?? 0)}</span>
                                     </div>
                                     ${d.observacoes_instrutor ? `<div style="font-size:12px;color:#94a3b8;">${UI.escapeHtml(d.observacoes_instrutor)}</div>` : ''}
-                                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                                    <div style="display:grid;grid-template-columns:repeat(${canGrantConquista ? 3 : 2},1fr);gap:8px;">
                                         <button type="button" class="btn btn-secondary btn-sm" style="min-height:38px;justify-content:center;"
                                             onclick="AlunoDetalhesModule.toggleRpgEvalDetails(${Number(d.id)})">
-                                            ${isExpanded ? `Ocultar ${critCountMob} itens` : `Ver ${critCountMob} itens`}
+                                            ${isExpanded ? `Ocultar ${critCountMob}` : `Ver ${critCountMob}`}
                                         </button>
+                                        ${canGrantConquista ? `
+                                            <button type="button" class="btn btn-secondary btn-sm" style="min-height:38px;justify-content:center;color:#38bdf8;border-color:rgba(56,189,248,0.35);"
+                                                onclick="AlunoDetalhesModule.openEditAvaliacaoDesempenho(${Number(d.id)})">
+                                                ✏️ Editar
+                                            </button>
+                                        ` : ''}
                                         <button type="button" class="btn btn-secondary btn-sm" style="min-height:38px;justify-content:center;color:#ef4444;border-color:rgba(239,68,68,0.3);"
                                             onclick="AlunoDetalhesModule.deleteAvaliacaoDesempenho(${Number(d.id)})">
                                             Excluir
@@ -1982,6 +2003,9 @@ const AlunoDetalhesModule = {
     },
 
     getSelectedRpgFormulario() {
+        if (this.rpgSelectedFormularioId === '__snapshot__' && this.rpgEditingSnapshotForm) {
+            return this.rpgEditingSnapshotForm;
+        }
         if (!Array.isArray(this.rpgFormularios) || this.rpgFormularios.length === 0) return null;
         if (this.rpgSelectedFormularioId !== null && this.rpgSelectedFormularioId !== undefined && this.rpgSelectedFormularioId !== '') {
             const found = this.rpgFormularios.find(f => String(f.id) === String(this.rpgSelectedFormularioId));
@@ -2002,25 +2026,38 @@ const AlunoDetalhesModule = {
         const sel = document.getElementById('desempenho-formulario-id');
         if (!sel) return;
         const forms = this.rpgFormularios || [];
-        if (forms.length === 0) {
+        const opts = [];
+
+        if (this.rpgEditingSnapshotForm) {
+            const snap = this.rpgEditingSnapshotForm;
+            const snapQtd = Array.isArray(snap.criterios) ? snap.criterios.length : 0;
+            const snapSelected = this.rpgSelectedFormularioId === '__snapshot__' ? 'selected' : '';
+            opts.push(`<option value="__snapshot__" ${snapSelected}>${UI.escapeHtml(snap.nome)} [Modelo original desta avaliação] (${snapQtd} critérios)</option>`);
+        }
+
+        if (forms.length === 0 && opts.length === 0) {
             sel.innerHTML = '<option value="">Muay Thai — Oficial (Padrão)</option>';
             return;
         }
-        sel.innerHTML = forms.map((f) => {
+
+        forms.forEach((f) => {
             const modTxt = f.modalidade_nome ? ` [${f.modalidade_nome}]` : ' [Todas]';
             const qtd = Array.isArray(f.criterios) ? f.criterios.length : (f.total_criterios || 0);
             const selected = String(f.id) === String(this.rpgSelectedFormularioId) ? 'selected' : '';
-            return `<option value="${f.id !== null && f.id !== undefined ? Number(f.id) : ''}" ${selected}>${UI.escapeHtml(f.nome)}${UI.escapeHtml(modTxt)} (${qtd} critérios)</option>`;
-        }).join('');
+            opts.push(`<option value="${f.id !== null && f.id !== undefined ? Number(f.id) : ''}" ${selected}>${UI.escapeHtml(f.nome)}${UI.escapeHtml(modTxt)} (${qtd} critérios)</option>`);
+        });
+        sel.innerHTML = opts.join('');
     },
 
     syncRpgModalHeaderInfo() {
         const form = this.getSelectedRpgFormulario();
         const activeCriteria = this.getActiveRpgCriteria();
         const maxScale = window.RpgAvaliacaoUI?.CRITERIA_MAX || 10;
+        const isEditing = Boolean(this.rpgEditingEvalId);
+        const prefix = isEditing ? 'Editar Avaliação RPG' : 'Avaliação Técnica RPG';
         const tituloEl = document.getElementById('desempenho-modal-titulo');
         if (tituloEl) {
-            tituloEl.textContent = form ? `Avaliação Técnica RPG — ${form.nome}` : 'Avaliação Técnica RPG';
+            tituloEl.textContent = form ? `${prefix} — ${form.nome}` : prefix;
         }
         const sub = document.getElementById('desempenho-modal-sub');
         if (sub) {
@@ -2031,7 +2068,10 @@ const AlunoDetalhesModule = {
     },
 
     async openModalDesempenho(alunoId, alunoNome) {
-        const rpgUI = window.RpgAvaliacaoUI;
+        this.rpgEditingEvalId = null;
+        this.rpgEditingSnapshotForm = null;
+        const editIdInput = document.getElementById('desempenho-edit-id');
+        if (editIdInput) editIdInput.value = '';
         document.getElementById('desempenho-aluno-id').value = alunoId;
         this._rpgCurrentAlunoNome = alunoNome ? decodeURIComponent(alunoNome) : 'Atleta';
 
@@ -2078,6 +2118,106 @@ const AlunoDetalhesModule = {
             btnCarregarUltima.style.display = hasPriorRpg ? 'inline-flex' : 'none';
         }
 
+        const btnSubmit = document.getElementById('btn-salvar-desempenho');
+        if (btnSubmit) {
+            btnSubmit.disabled = false;
+            btnSubmit.innerHTML = '💾 Salvar Avaliação RPG';
+        }
+
+        this.syncRpgSparringButtonsUi();
+        this.renderRpgFormCriteria();
+        this.updateRpgLiveScoreboard();
+
+        UI.openModal('modal-avaliacao-desempenho');
+    },
+
+    async openEditAvaliacaoDesempenho(evalId) {
+        const numEvalId = Number(evalId);
+        const list = (this.currentData?.avaliacoes_desempenho || []).concat(this.currentData?.avaliacao_rpg?.historico || []);
+        const target = list.find(item => Number(item.id) === numEvalId);
+        if (!target || !(target.is_rpg || target.modelo_avaliacao === 'rpg')) {
+            UI.showToast('Avaliação RPG não encontrada para edição.', 'error');
+            return;
+        }
+
+        const aluno = this.currentData?.aluno || {};
+        const alunoId = Number(target.aluno_id || aluno.id || this.currentAlunoId);
+        this.rpgEditingEvalId = numEvalId;
+        this.rpgEditingSnapshotForm = null;
+        this._rpgCurrentAlunoNome = aluno.nome_completo || 'Atleta';
+
+        const editIdInput = document.getElementById('desempenho-edit-id');
+        if (editIdInput) editIdInput.value = String(numEvalId);
+        document.getElementById('desempenho-aluno-id').value = String(alunoId);
+
+        const dataInput = document.getElementById('desempenho-data');
+        if (dataInput) {
+            const rawDate = target.data_avaliacao ? String(target.data_avaliacao) : '';
+            dataInput.value = /^\d{4}-\d{2}-\d{2}/.test(rawDate) ? rawDate.slice(0, 10) : new Date().toISOString().split('T')[0];
+        }
+
+        const obsInput = document.getElementById('desempenho-obs');
+        if (obsInput) {
+            obsInput.value = target.observacoes_instrutor || target.observacoes || '';
+        }
+
+        const forms = await this.loadRpgFormularios(true);
+        const targetDef = Array.isArray(target.criterios_definicao) && target.criterios_definicao.length > 0
+            ? target.criterios_definicao
+            : (window.RpgAvaliacaoUI ? window.RpgAvaliacaoUI.CRITERIA : []);
+
+        const matchedForm = target.formulario_id
+            ? forms.find(f => Number(f.id) === Number(target.formulario_id))
+            : null;
+
+        const sameCriteriaIds = matchedForm && Array.isArray(matchedForm.criterios)
+            && matchedForm.criterios.length === targetDef.length
+            && matchedForm.criterios.every((c, idx) => c.id === targetDef[idx]?.id);
+
+        if (sameCriteriaIds) {
+            this.rpgSelectedFormularioId = Number(matchedForm.id);
+        } else {
+            this.rpgEditingSnapshotForm = {
+                id: target.formulario_id ? Number(target.formulario_id) : null,
+                nome: target.formulario_nome || 'Questionário Original',
+                modalidade_id: target.modalidade_id || null,
+                modalidade_nome: target.modalidade_nome || null,
+                criterios: targetDef.map(c => ({ ...c }))
+            };
+            this.rpgSelectedFormularioId = '__snapshot__';
+        }
+
+        this.populateRpgFormularioSelect();
+        this.syncRpgModalHeaderInfo();
+
+        const btnGerenciarModal = document.getElementById('btn-gerenciar-rpg-formularios-modal');
+        if (btnGerenciarModal) {
+            const canManage = !window.AuthModule || AuthModule.can('manage_conquistas') || AuthModule.can('promote_faixas');
+            btnGerenciarModal.style.display = canManage ? 'inline-flex' : 'none';
+        }
+
+        const btnCarregarUltima = document.getElementById('btn-rpg-carregar-ultima');
+        if (btnCarregarUltima) btnCarregarUltima.style.display = 'none';
+
+        const activeCriteria = this.getActiveRpgCriteria();
+        const maxScale = window.RpgAvaliacaoUI?.CRITERIA_MAX || 10;
+        const criteriosEdit = {};
+        activeCriteria.forEach((c) => {
+            const rawVal = target.criterios && target.criterios[c.id] !== undefined ? Number(target.criterios[c.id]) : 0;
+            criteriosEdit[c.id] = Math.max(0, Math.min(maxScale, isNaN(rawVal) ? 0 : Math.round(rawVal)));
+        });
+
+        this.rpgFormState = {
+            apto_sparring: Boolean(target.apto_sparring),
+            criterios: criteriosEdit
+        };
+
+        const btnSubmit = document.getElementById('btn-salvar-desempenho');
+        if (btnSubmit) {
+            btnSubmit.disabled = false;
+            btnSubmit.innerHTML = '💾 Salvar Alterações';
+        }
+
         this.syncRpgSparringButtonsUi();
         this.renderRpgFormCriteria();
         this.updateRpgLiveScoreboard();
@@ -2086,7 +2226,9 @@ const AlunoDetalhesModule = {
     },
 
     onRpgFormularioChange(formId) {
-        this.rpgSelectedFormularioId = formId ? Number(formId) : null;
+        this.rpgSelectedFormularioId = formId === '__snapshot__'
+            ? '__snapshot__'
+            : (formId ? Number(formId) : null);
         const activeCriteria = this.getActiveRpgCriteria();
         const prevScores = this.rpgFormState?.criterios || {};
         const nextScores = {};
@@ -2291,9 +2433,14 @@ const AlunoDetalhesModule = {
         }
 
         const alunoId = document.getElementById('desempenho-aluno-id').value;
+        const editIdRaw = this.rpgEditingEvalId || document.getElementById('desempenho-edit-id')?.value;
+        const editId = editIdRaw ? Number(editIdRaw) : null;
         const data_avaliacao = document.getElementById('desempenho-data').value;
         const observacoes_instrutor = (document.getElementById('desempenho-obs')?.value || '').trim();
-        const formulario_id = this.rpgSelectedFormularioId ? Number(this.rpgSelectedFormularioId) : null;
+        const useOriginalSnapshot = this.rpgSelectedFormularioId === '__snapshot__';
+        const formulario_id = (!useOriginalSnapshot && this.rpgSelectedFormularioId)
+            ? Number(this.rpgSelectedFormularioId)
+            : null;
 
         const btn = document.getElementById('btn-salvar-desempenho');
         if (btn) {
@@ -2309,13 +2456,21 @@ const AlunoDetalhesModule = {
                 criterios: this.rpgFormState.criterios,
                 observacoes_instrutor
             };
-            if (formulario_id) payload.formulario_id = formulario_id;
+            if (useOriginalSnapshot) {
+                payload.use_original_snapshot = true;
+            } else if (formulario_id) {
+                payload.formulario_id = formulario_id;
+            }
 
-            const res = await API.post(`/alunos/${alunoId}/avaliacoes-desempenho`, payload);
+            const res = editId
+                ? await API.put(`/alunos/${alunoId}/avaliacoes-desempenho/${editId}`, payload)
+                : await API.post(`/alunos/${alunoId}/avaliacoes-desempenho`, payload);
 
             if (!res.success) throw new Error(res.error || 'Erro ao registrar avaliação RPG.');
 
-            UI.showToast(res.message || 'Avaliação Técnica RPG registrada com sucesso!', 'success');
+            UI.showToast(res.message || (editId ? 'Avaliação Técnica RPG atualizada com sucesso!' : 'Avaliação Técnica RPG registrada com sucesso!'), 'success');
+            this.rpgEditingEvalId = null;
+            this.rpgEditingSnapshotForm = null;
             UI.closeModal('modal-avaliacao-desempenho');
 
             await this.openDossier(this.currentAlunoId);
@@ -2327,7 +2482,7 @@ const AlunoDetalhesModule = {
         } finally {
             if (btn) {
                 btn.disabled = false;
-                btn.innerHTML = `💾 Salvar Avaliação RPG`;
+                btn.innerHTML = editId ? '💾 Salvar Alterações' : '💾 Salvar Avaliação RPG';
             }
         }
     },

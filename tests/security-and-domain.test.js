@@ -3765,6 +3765,63 @@ test('Questionários RPG Customizados (Multi-Modalidade): Criação, Métricas N
     }
 });
 
+test('Edição de Avaliação RPG Existente: RBAC, Validação de Parâmetros e Contrato Frontend', async () => {
+    const server = app.listen(0);
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+        const alunoToken = jwt.sign({ id: 9, aluno_id: 9, cargo: 'aluno' }, JWT_SECRET, { expiresIn: '1h' });
+        const recepToken = jwt.sign({ id: 8, cargo: 'recepcao' }, JWT_SECRET, { expiresIn: '1h' });
+        const profToken = jwt.sign({ id: 7, cargo: 'professor' }, JWT_SECRET, { expiresIn: '1h' });
+
+        // Sem autenticação -> 401
+        const unauthPut = await fetch(`${baseUrl}/api/alunos/1/avaliacoes-desempenho/10`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({})
+        });
+        assert.equal(unauthPut.status, 401);
+
+        // Aluno -> 403
+        const alunoPut = await fetch(`${baseUrl}/api/alunos/1/avaliacoes-desempenho/10`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${alunoToken}` },
+            body: JSON.stringify({})
+        });
+        assert.equal(alunoPut.status, 403);
+
+        // Recepção -> 403
+        const recepPut = await fetch(`${baseUrl}/api/alunos/1/avaliacoes-desempenho/10`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${recepToken}` },
+            body: JSON.stringify({})
+        });
+        assert.equal(recepPut.status, 403);
+
+        // Parâmetros inválidos com Professor -> 400
+        const invalidParamPut = await fetch(`${baseUrl}/api/alunos/1/avaliacoes-desempenho/abc`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${profToken}` },
+            body: JSON.stringify({})
+        });
+        assert.equal(invalidParamPut.status, 400);
+
+        // Contrato frontend e backend
+        const indexHtml = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+        const detalhesJs = fs.readFileSync(path.join(__dirname, '../public/js/aluno-detalhes.js'), 'utf8');
+        const alunosRoute = fs.readFileSync(path.join(__dirname, '../routes/alunos.js'), 'utf8');
+
+        assert.ok(indexHtml.includes('id="desempenho-edit-id"'));
+        assert.ok(detalhesJs.includes('openEditAvaliacaoDesempenho'));
+        assert.ok(detalhesJs.includes('use_original_snapshot'));
+        assert.ok(alunosRoute.includes("router.put('/:id/avaliacoes-desempenho/:evalId'"));
+    } finally {
+        server.close();
+    }
+});
+
 test.after(async () => {
     try {
         await pool.end();

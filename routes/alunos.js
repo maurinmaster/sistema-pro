@@ -1731,6 +1731,159 @@ router.delete('/:id/conquistas-professor/:conquistaId', authenticateToken, autho
     }
 });
 
+// PUT /api/alunos/:id/avaliacoes-desempenho/:evalId - Editar Avaliação Técnica RPG existente
+router.put('/:id/avaliacoes-desempenho/:evalId', authenticateToken, authorizeRoles('admin', 'professor'), async (req, res) => {
+    try {
+        const alunoId = parseInt(req.params.id, 10);
+        const evalId = parseInt(req.params.evalId, 10);
+
+        if (isNaN(alunoId) || alunoId <= 0 || isNaN(evalId) || evalId <= 0) {
+            return res.status(400).json({ success: false, error: 'Parâmetros inválidos.' });
+        }
+
+        const rpgFormulariosService = require('../services/rpgFormulariosService');
+        await rpgFormulariosService.ensureRpgFormulariosSchema(pool);
+
+        const [existingRows] = await pool.query(
+            'SELECT * FROM aluno_avaliacoes_desempenho WHERE id = ? AND aluno_id = ? LIMIT 1',
+            [evalId, alunoId]
+        );
+        if (existingRows.length === 0) {
+            return res.status(404).json({ success: false, error: 'Avaliação não encontrada para este aluno.' });
+        }
+
+        const existingRow = existingRows[0];
+        if (String(existingRow.modelo_avaliacao || '').toLowerCase() !== 'rpg') {
+            return res.status(400).json({ success: false, error: 'Apenas avaliações no modelo RPG podem ser editadas.' });
+        }
+
+        const existingNorm = rpgEvaluationService.normalizeRpgRow(existingRow);
+        const body = req.body || {};
+
+        let questionnaire = null;
+        const useOriginalSnapshot = body.use_original_snapshot === true || body.use_original_snapshot === 'true';
+
+        if (!useOriginalSnapshot && body.formulario_id !== undefined && body.formulario_id !== null && String(body.formulario_id).trim() !== '') {
+            const formularioId = parseInt(body.formulario_id, 10);
+            if (isNaN(formularioId) || formularioId <= 0) {
+                return res.status(400).json({ success: false, error: 'ID de questionário RPG inválido.' });
+            }
+            questionnaire = await rpgFormulariosService.getFormularioById(pool, formularioId);
+            if (!questionnaire) {
+                if (
+                    existingNorm.formulario_id &&
+                    Number(existingNorm.formulario_id) === formularioId &&
+                    Array.isArray(existingNorm.criterios_definicao) &&
+                    existingNorm.criterios_definicao.length > 0
+                ) {
+                    questionnaire = {
+                        id: existingNorm.formulario_id,
+                        nome: existingNorm.formulario_nome,
+                        modalidade_id: existingNorm.modalidade_id,
+                        modalidade_nome: existingNorm.modalidade_nome,
+                        criterios: existingNorm.criterios_definicao
+                    };
+                } else {
+                    return res.status(404).json({ success: false, error: 'Questionário RPG selecionado não encontrado.' });
+                }
+            }
+        } else if (Array.isArray(existingNorm.criterios_definicao) && existingNorm.criterios_definicao.length > 0) {
+            questionnaire = {
+                id: existingNorm.formulario_id || null,
+                nome: existingNorm.formulario_nome || 'Muay Thai — Oficial (Padrão)',
+                modalidade_id: existingNorm.modalidade_id || null,
+                modalidade_nome: existingNorm.modalidade_nome || null,
+                criterios: existingNorm.criterios_definicao
+            };
+        }
+
+        const evalRes = rpgEvaluationService.evaluateRpgPayload(body, { questionnaire });
+        if (!evalRes.valid) {
+            return res.status(400).json({ success: false, error: evalRes.error });
+        }
+
+        const parsed = evalRes.data;
+
+        await pool.query(`
+            UPDATE aluno_avaliacoes_desempenho
+            SET data_avaliacao = ?,
+                formulario_id = ?,
+                formulario_nome = ?,
+                apto_sparring = ?,
+                score_inteligencia = ?,
+                score_destreza = ?,
+                score_agilidade = ?,
+                score_forca = ?,
+                score_vitalidade = ?,
+                score_total = ?,
+                rank_combate = ?,
+                rank_titulo = ?,
+                criterios_json = ?,
+                nota_clinch = ?,
+                nota_socos = ?,
+                nota_chutes = ?,
+                nota_postura = ?,
+                nota_clinch_sparring = ?,
+                nota_condicionamento = ?,
+                observacoes = ?
+            WHERE id = ? AND aluno_id = ?
+        `, [
+            parsed.data_avaliacao,
+            parsed.formulario_id,
+            parsed.formulario_nome,
+            parsed.apto_sparring ? 1 : 0,
+            parsed.score_inteligencia,
+            parsed.score_destreza,
+            parsed.score_agilidade,
+            parsed.score_forca,
+            parsed.score_vitalidade,
+            parsed.score_total,
+            parsed.rank_combate,
+            parsed.rank_titulo,
+            JSON.stringify(parsed.criterios_json_payload || { ...parsed.criterios, _escala_max: rpgEvaluationService.RPG_CRITERIA_MAX }),
+            parsed.legacy.nota_clinch,
+            parsed.legacy.nota_socos,
+            parsed.legacy.nota_chutes,
+            parsed.legacy.nota_postura,
+            parsed.legacy.nota_clinch_sparring,
+            parsed.legacy.nota_condicionamento,
+            parsed.observacoes_instrutor,
+            evalId,
+            alunoId
+        ]);
+
+        const [updatedRows] = await pool.query(`
+            SELECT aad.*, ue.nome AS professor_nome
+            FROM aluno_avaliacoes_desempenho aad
+            LEFT JOIN usuarios_equipe ue ON ue.id = aad.professor_id
+            WHERE aad.id = ? AND aad.aluno_id = ?
+            LIMIT 1
+        `, [evalId, alunoId]);
+
+        const normalizedUpdated = updatedRows.length > 0
+            ? rpgEvaluationService.normalizeRpgRow(updatedRows[0])
+            : rpgEvaluationService.normalizeRpgRow({
+                id: evalId,
+                aluno_id: alunoId,
+                professor_id: existingRow.professor_id,
+                ...parsed,
+                criterios_json: parsed.criterios_json_payload,
+                observacoes: parsed.observacoes_instrutor
+            });
+
+        res.json({
+            success: true,
+            message: parsed.trava_sparring_aplicada
+                ? `Avaliação RPG atualizada (Rank ${parsed.rank_combate} • ${parsed.score_total}/100). Critérios de sparring ajustados ao teto ${rpgEvaluationService.RPG_SPARRING_CAP}.`
+                : `Avaliação RPG atualizada com sucesso (Rank ${parsed.rank_combate} • ${parsed.score_total}/100)!`,
+            data: normalizedUpdated
+        });
+    } catch (err) {
+        console.error('Erro ao atualizar avaliação técnica RPG:', err);
+        res.status(500).json({ success: false, error: 'Erro interno ao atualizar avaliação técnica RPG.' });
+    }
+});
+
 // DELETE /api/alunos/:id/avaliacoes-desempenho/:evalId - Excluir avaliação de desempenho
 router.delete('/:id/avaliacoes-desempenho/:evalId', authenticateToken, authorizeRoles('admin', 'professor'), async (req, res) => {
     try {
