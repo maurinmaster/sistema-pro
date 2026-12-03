@@ -1262,18 +1262,23 @@ const PainelAlunoApp = {
             </div>
         ` : '';
 
+        const activeCriteria = Array.isArray(atual.criterios_definicao) && atual.criterios_definicao.length > 0
+            ? atual.criterios_definicao
+            : ui.CRITERIA;
+        const formLabelTxt = atual.formulario_nome ? ` • ${this.escapeHtml(atual.formulario_nome)}` : '';
+
         const legacyHtml = atual.is_legacy ? `
             <div style="font-size: 14px; color: #cbd5e1; padding: 8px 12px; border-radius: 10px; background: rgba(148, 163, 184, 0.1);">
-                Avaliação convertida do histórico anterior (escala 0–10). Novas avaliações exibirão os 20 critérios completos.
+                Avaliação convertida do histórico anterior (escala 0–10). Novas avaliações exibirão os critérios completos.
             </div>
         ` : '';
 
         const criteriaDetailsHtml = (!atual.is_legacy && atual.criterios && Object.keys(atual.criterios).length > 0) ? `
             <details class="rpg-criteria-details" style="margin-top: 2px;">
-                <summary class="rpg-criteria-summary">Ver notas dos 20 critérios</summary>
+                <summary class="rpg-criteria-summary">Ver notas dos ${activeCriteria.length} critérios${formLabelTxt}</summary>
                 <div style="margin-top: 10px; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px;">
                     ${ui.PILLARS.map((pillar) => {
-            const items = ui.CRITERIA.filter((c) => c.pilar === pillar.id);
+            const items = activeCriteria.filter((c) => c.pilar === pillar.id);
             const pillarColor = this.sanitizeColor(pillar.cor, '#38bdf8');
             return `
                             <div style="background: rgba(15,23,42,0.8); border: 1px solid rgba(148,163,184,0.18); border-top: 2px solid ${pillarColor}; border-radius: 12px; padding: 10px 12px;">
@@ -1285,7 +1290,7 @@ const PainelAlunoApp = {
                 const lockTxt = !aptoSparring && c.isSparring ? ` (teto ${capSpar})` : '';
                 return `
                                         <div style="display:flex; justify-content:space-between; gap:8px; font-size:13px; color:#cbd5e1; padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,0.06);">
-                                            <span>${c.numero}. ${this.escapeHtml(c.nome)}${c.isSparring ? ' <span style="font-size:12px; color:#fbbf24; font-weight:700;">[SPARRING]</span>' : ''}</span>
+                                            <span>${Number(c.numero) || ''}. ${this.escapeHtml(c.nome)}${c.isSparring ? ' <span style="font-size:12px; color:#fbbf24; font-weight:700;">[SPARRING]</span>' : ''}</span>
                                             <strong style="color:#f8fafc; white-space:nowrap;">${val}/${maxScale}${this.escapeHtml(lockTxt)}</strong>
                                         </div>
                                     `;
@@ -1714,12 +1719,17 @@ const PainelAlunoApp = {
             </div>
         ` : '';
 
+        const activeCriteriaModal = Array.isArray(atual.criterios_definicao) && atual.criterios_definicao.length > 0
+            ? atual.criterios_definicao
+            : ui.CRITERIA;
+        const formModalLabel = atual.formulario_nome ? ` (${this.escapeHtml(atual.formulario_nome)})` : '';
+
         const criteriaOpenHtml = (!atual.is_legacy && atual.criterios && Object.keys(atual.criterios).length > 0) ? `
             <div class="qa-modal-section">
-                <h4 class="qa-modal-section-title">Notas dos 20 Critérios</h4>
+                <h4 class="qa-modal-section-title">Notas dos ${activeCriteriaModal.length} Critérios${formModalLabel}</h4>
                 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px;">
                     ${ui.PILLARS.map((pillar) => {
-            const items = ui.CRITERIA.filter((c) => c.pilar === pillar.id);
+            const items = activeCriteriaModal.filter((c) => c.pilar === pillar.id);
             const pillarColor = this.sanitizeColor(pillar.cor, '#38bdf8');
             return `
                             <div style="background: rgba(15,23,42,0.8); border: 1px solid rgba(148,163,184,0.18); border-top: 2px solid ${pillarColor}; border-radius: 12px; padding: 10px 12px;">
@@ -1731,7 +1741,7 @@ const PainelAlunoApp = {
                 const lockTxt = !aptoSparring && c.isSparring ? ` (teto ${capSpar})` : '';
                 return `
                                         <div style="display:flex; justify-content:space-between; gap:8px; font-size:13px; color:#cbd5e1; padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,0.06);">
-                                            <span>${c.numero}. ${this.escapeHtml(c.nome)}${c.isSparring ? ' <span style="font-size:12px; color:#fbbf24; font-weight:700;">[SPARRING]</span>' : ''}</span>
+                                            <span>${Number(c.numero) || ''}. ${this.escapeHtml(c.nome)}${c.isSparring ? ' <span style="font-size:12px; color:#fbbf24; font-weight:700;">[SPARRING]</span>' : ''}</span>
                                             <strong style="color:#f8fafc; white-space:nowrap;">${val}/${maxScale}${this.escapeHtml(lockTxt)}</strong>
                                         </div>
                                     `;

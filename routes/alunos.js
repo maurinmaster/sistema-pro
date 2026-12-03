@@ -643,7 +643,7 @@ router.get('/:id', authenticateToken, authorizeRoles('admin', 'professor', 'rece
                         ? JSON.parse(ag.requisitos_lista_json)
                         : ag.requisitos_lista_json;
                 }
-            } catch {}
+            } catch { }
             if (!Array.isArray(reqList) || reqList.length === 0) {
                 reqList = ['Base e postura', 'Fundamentos técnicos', 'Aplicação prática', 'Defesa e bloqueio', 'Conduta marcial'];
             }
@@ -655,7 +655,7 @@ router.get('/:id', authenticateToken, authorizeRoles('admin', 'professor', 'rece
                     itensAvaliados = typeof evalData.itens_avaliados_json === 'string'
                         ? JSON.parse(evalData.itens_avaliados_json)
                         : evalData.itens_avaliados_json;
-                } catch {}
+                } catch { }
             }
             if (!Array.isArray(itensAvaliados) || itensAvaliados.length === 0) {
                 itensAvaliados = reqList.map(item => ({ item: String(item).trim(), nota: 0 }));
@@ -1015,7 +1015,7 @@ router.post('/', authenticateToken, authorizeRoles('admin', 'recepcao'), async (
 
         res.status(201).json({ success: true, message: 'Aluno cadastrado com sucesso!', id: alunoId });
     } catch (err) {
-        if (conn) await conn.rollback().catch(() => {});
+        if (conn) await conn.rollback().catch(() => { });
         console.error('Erro ao cadastrar aluno:', err);
         if (err.code === 'ER_DUP_ENTRY') {
             return res.status(409).json({ success: false, error: 'CPF ou E-mail já cadastrado para outro aluno.' });
@@ -1144,7 +1144,7 @@ router.patch('/:id/status', authenticateToken, authorizeRoles('admin', 'recepcao
             await pool.query(
                 'UPDATE sessoes_usuarios SET revogado = 1 WHERE usuario_id IN (SELECT id FROM usuarios_alunos WHERE aluno_id = ?)',
                 [id]
-            ).catch(() => {});
+            ).catch(() => { });
         }
 
         notificationConfigService.dispatchEvent('status_matricula_alterado', {
@@ -1285,8 +1285,8 @@ router.post('/:id/avaliacoes-graduacao', authenticateToken, authorizeRoles('admi
         });
 
         const totalPontosPossiveis = cleanedItens.length * 5;
-        const percentualObtido = totalPontosPossiveis > 0 
-            ? parseFloat(((totalPontosObtidos / totalPontosPossiveis) * 100).toFixed(2)) 
+        const percentualObtido = totalPontosPossiveis > 0
+            ? parseFloat(((totalPontosObtidos / totalPontosPossiveis) * 100).toFixed(2))
             : 0;
 
         const apto = percentualObtido >= minPct ? 1 : 0;
@@ -1339,8 +1339,8 @@ router.post('/:id/avaliacoes-graduacao', authenticateToken, authorizeRoles('admi
 
         res.json({
             success: true,
-            message: apto 
-                ? `Avaliação salva! Aluno com aproveitamento de ${percentualObtido}% - APTO para a próxima fase!` 
+            message: apto
+                ? `Avaliação salva! Aluno com aproveitamento de ${percentualObtido}% - APTO para a próxima fase!`
                 : `Avaliação salva! Aluno com aproveitamento de ${percentualObtido}% (Mínimo exigido: ${minPct}%).`,
             data: {
                 total_pontos_obtidos: totalPontosObtidos,
@@ -1356,7 +1356,7 @@ router.post('/:id/avaliacoes-graduacao', authenticateToken, authorizeRoles('admi
     }
 });
 
-// POST /api/alunos/:id/avaliacoes-desempenho - Registrar Avaliação Técnica Gamificada (RPG Muay Thai)
+// POST /api/alunos/:id/avaliacoes-desempenho - Registrar Avaliação Técnica Gamificada (RPG Multi-Modalidade)
 router.post('/:id/avaliacoes-desempenho', authenticateToken, authorizeRoles('admin', 'professor'), async (req, res) => {
     try {
         const alunoId = parseInt(req.params.id, 10);
@@ -1364,7 +1364,22 @@ router.post('/:id/avaliacoes-desempenho', authenticateToken, authorizeRoles('adm
             return res.status(400).json({ success: false, error: 'ID de aluno inválido.' });
         }
 
-        const evalRes = rpgEvaluationService.evaluateRpgPayload(req.body || {});
+        const rpgFormulariosService = require('../services/rpgFormulariosService');
+        await rpgFormulariosService.ensureRpgFormulariosSchema(pool);
+
+        let questionnaire = null;
+        if (req.body && req.body.formulario_id !== undefined && req.body.formulario_id !== null && String(req.body.formulario_id).trim() !== '') {
+            const formularioId = parseInt(req.body.formulario_id, 10);
+            if (isNaN(formularioId) || formularioId <= 0) {
+                return res.status(400).json({ success: false, error: 'ID de questionário RPG inválido.' });
+            }
+            questionnaire = await rpgFormulariosService.getFormularioById(pool, formularioId);
+            if (!questionnaire) {
+                return res.status(404).json({ success: false, error: 'Questionário RPG selecionado não encontrado.' });
+            }
+        }
+
+        const evalRes = rpgEvaluationService.evaluateRpgPayload(req.body || {}, { questionnaire });
         if (!evalRes.valid) {
             return res.status(400).json({ success: false, error: evalRes.error });
         }
@@ -1392,16 +1407,18 @@ router.post('/:id/avaliacoes-desempenho', authenticateToken, authorizeRoles('adm
 
         const [result] = await pool.query(`
             INSERT INTO aluno_avaliacoes_desempenho (
-                aluno_id, professor_id, data_avaliacao, modelo_avaliacao, apto_sparring,
+                aluno_id, professor_id, data_avaliacao, modelo_avaliacao, formulario_id, formulario_nome, apto_sparring,
                 score_inteligencia, score_destreza, score_agilidade, score_forca, score_vitalidade,
                 score_total, rank_combate, rank_titulo, criterios_json,
                 nota_clinch, nota_socos, nota_chutes, nota_postura, nota_clinch_sparring, nota_condicionamento,
                 observacoes
-            ) VALUES (?, ?, ?, 'rpg', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, 'rpg', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `, [
             alunoId,
             professorId,
             parsed.data_avaliacao,
+            parsed.formulario_id,
+            parsed.formulario_nome,
             parsed.apto_sparring ? 1 : 0,
             parsed.score_inteligencia,
             parsed.score_destreza,
@@ -1411,7 +1428,7 @@ router.post('/:id/avaliacoes-desempenho', authenticateToken, authorizeRoles('adm
             parsed.score_total,
             parsed.rank_combate,
             parsed.rank_titulo,
-            JSON.stringify({ ...parsed.criterios, _escala_max: rpgEvaluationService.RPG_CRITERIA_MAX }),
+            JSON.stringify(parsed.criterios_json_payload || { ...parsed.criterios, _escala_max: rpgEvaluationService.RPG_CRITERIA_MAX }),
             parsed.legacy.nota_clinch,
             parsed.legacy.nota_socos,
             parsed.legacy.nota_chutes,
@@ -1448,6 +1465,7 @@ router.post('/:id/avaliacoes-desempenho', authenticateToken, authorizeRoles('adm
                 observacoes: obsText ? `📝 Obs: ${obsText}` : ''
             },
             detalhes: [
+                { label: 'Questionário / Modalidade', value: parsed.formulario_nome },
                 { label: 'Data da Avaliação', value: dataFmt },
                 { label: 'Rank / Pontuação', value: `Rank ${parsed.rank_combate} (${parsed.rank_titulo}) — ${parsed.score_total}/100` },
                 { label: 'Apto para Sparring', value: sparringLabel },
@@ -1465,6 +1483,7 @@ router.post('/:id/avaliacoes-desempenho', authenticateToken, authorizeRoles('adm
             aluno_id: alunoId,
             professor_id: professorId,
             ...parsed,
+            criterios_json: parsed.criterios_json_payload,
             observacoes: obsText
         });
 
@@ -1805,7 +1824,7 @@ router.post('/:id/aprovar-promocao', authenticateToken, authorizeRoles('admin', 
                     ? JSON.parse(proxNivel.requisitos_lista_json)
                     : proxNivel.requisitos_lista_json;
             }
-        } catch {}
+        } catch { }
         if (!Array.isArray(reqList) || reqList.length === 0) {
             reqList = ['Base e postura', 'Fundamentos técnicos', 'Aplicação prática', 'Defesa e bloqueio', 'Conduta marcial'];
         }
@@ -1960,7 +1979,7 @@ router.post('/:id/retroceder-graduacao', authenticateToken, authorizeRoles('admi
             }
         });
     } catch (err) {
-        await conn.rollback().catch(() => {});
+        await conn.rollback().catch(() => { });
         console.error('Erro ao retroceder graduação:', err);
         res.status(500).json({ success: false, error: 'Erro interno ao retroceder graduação.' });
     } finally {
@@ -2101,7 +2120,7 @@ router.post('/:id/restaurar', authenticateToken, authorizeRoles('admin'), async 
         }
 
         await pool.query('UPDATE alunos SET deleted_at = NULL, updated_at = NOW() WHERE id = ?', [alunoId]);
-        await pool.query('UPDATE usuarios_alunos SET status = "ativo" WHERE aluno_id = ?', [alunoId]).catch(() => {});
+        await pool.query('UPDATE usuarios_alunos SET status = "ativo" WHERE aluno_id = ?', [alunoId]).catch(() => { });
 
         res.json({
             success: true,
@@ -2136,8 +2155,8 @@ router.delete('/:id', authenticateToken, authorizeRoles('admin'), async (req, re
 
         // 2. Desativa acesso de login e encerra sessões ativas
         revokeUserSessions(`aluno:${alunoId}`);
-        await pool.query('UPDATE usuarios_alunos SET status = "inativo" WHERE aluno_id = ?', [alunoId]).catch(() => {});
-        await pool.query('DELETE FROM sessoes_usuarios WHERE usuario_id IN (SELECT id FROM usuarios_alunos WHERE aluno_id = ?)', [alunoId]).catch(() => {});
+        await pool.query('UPDATE usuarios_alunos SET status = "inativo" WHERE aluno_id = ?', [alunoId]).catch(() => { });
+        await pool.query('DELETE FROM sessoes_usuarios WHERE usuario_id IN (SELECT id FROM usuarios_alunos WHERE aluno_id = ?)', [alunoId]).catch(() => { });
 
         res.json({
             success: true,

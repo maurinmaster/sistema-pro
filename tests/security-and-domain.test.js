@@ -3524,7 +3524,9 @@ test('Segurança Crítica: isolamento JWT aluno vs equipe, revogação de logout
             '/api/modalidades/equipe/professores',
             '/api/planos',
             '/api/wiki-golpes',
-            '/api/wiki-golpes/1'
+            '/api/wiki-golpes/1',
+            '/api/rpg-formularios',
+            '/api/rpg-formularios/1'
         ];
 
         for (const ep of staffOnlyGets) {
@@ -3596,6 +3598,168 @@ test('Segurança Crítica: isolamento JWT aluno vs equipe, revogação de logout
         assert.ok(painelSrc.includes("process.env.NODE_ENV !== 'test' && !req.user"));
         assert.ok(missoesSrc.includes("process.env.NODE_ENV !== 'test' && !req.user"));
         assert.ok(wikiSrc.includes('allowedExts.test(ext) && allowedMimes.test(mime)'));
+    } finally {
+        server.close();
+    }
+});
+
+test('Questionários RPG Customizados (Multi-Modalidade): Criação, Métricas Normalizadas, Snapshot e RBAC', async () => {
+    const express = require('express');
+    const http = require('http');
+    const jwt = require('jsonwebtoken');
+    const rpg = require('../services/rpgEvaluationService');
+    const rpgFormulariosRoutes = require('../routes/rpgFormularios');
+
+    // 1. Rejeita questionário sem algum dos 5 pilares
+    const missingPillar = rpg.validateRpgQuestionnairePayload({
+        nome: 'Jiu-Jitsu Incompleto',
+        criterios: [
+            { pilar: 'inteligencia', nome: 'Leitura de Guarda' },
+            { pilar: 'destreza', nome: 'Passagem de Guarda' }
+        ]
+    });
+    assert.ok(missingPillar.error);
+
+    // 2. Rejeita pilar com mais de 8 critérios
+    const tooMany = [];
+    for (let i = 1; i <= 9; i++) tooMany.push({ pilar: 'inteligencia', nome: `Critério Int ${i}` });
+    tooMany.push({ pilar: 'destreza', nome: 'Finalização' });
+    tooMany.push({ pilar: 'agilidade', nome: 'Reposição de Guarda' });
+    tooMany.push({ pilar: 'forca', nome: 'Base e Pressão' });
+    tooMany.push({ pilar: 'vitalidade', nome: 'Gás no Rola' });
+    const overLimit = rpg.validateRpgQuestionnairePayload({ nome: 'Excesso', criterios: tooMany });
+    assert.ok(overLimit.error);
+
+    // 3. Aceita questionário de Jiu-Jitsu com número variável de critérios por pilar (2, 3, 1, 2, 2 = 10 critérios)
+    const jjPayload = rpg.validateRpgQuestionnairePayload({
+        nome: 'Jiu-Jitsu — Avaliação Completa',
+        descricao: 'Ficha oficial de Jiu-Jitsu preservando os 5 atributos RPG.',
+        modalidade_id: 2,
+        is_padrao: true,
+        criterios: [
+            { pilar: 'inteligencia', nome: 'Leitura de Guarda', isSparring: false },
+            { pilar: 'inteligencia', nome: 'Estratégia no Rola', isSparring: true },
+            { pilar: 'destreza', nome: 'Passagem de Guarda', isSparring: false },
+            { pilar: 'destreza', nome: 'Raspagens', isSparring: false },
+            { pilar: 'destreza', nome: 'Finalizações no Rola', isSparring: true },
+            { pilar: 'agilidade', nome: 'Reposição de Guarda', isSparring: false },
+            { pilar: 'forca', nome: 'Pegada e Isometria', isSparring: false },
+            { pilar: 'forca', nome: 'Pressão de Quadril no Rola', isSparring: true },
+            { pilar: 'vitalidade', nome: 'Fôlego no Rola (5 min)', isSparring: true },
+            { pilar: 'vitalidade', nome: 'Recuperação entre Lutas', isSparring: false }
+        ]
+    });
+    assert.equal(jjPayload.error, null);
+    assert.equal(jjPayload.data.criterios.length, 10);
+
+    // 4. Avaliação com trava de sparring + normalização exata 0..20 por pilar e 0..100 total
+    const scoresMap = {};
+    jjPayload.data.criterios.forEach((c) => {
+        scoresMap[c.id] = 10; // Tudo 10 antes da trava
+    });
+    const evalLocked = rpg.evaluateRpgPayload(
+        {
+            apto_sparring: false,
+            data_avaliacao: '2026-12-02',
+            criterios: scoresMap
+        },
+        {
+            questionnaire: {
+                id: 77,
+                nome: jjPayload.data.nome,
+                modalidade_id: 2,
+                modalidade_nome: 'Jiu-Jitsu',
+                criterios: jjPayload.data.criterios
+            }
+        }
+    );
+
+    assert.equal(evalLocked.valid, true);
+    assert.equal(evalLocked.data.trava_sparring_aplicada, true);
+    // Inteligencia: 1 critério normal (10) + 1 sparring travado em 6 = 16 / 20 -> 16/20
+    assert.equal(evalLocked.data.pilares.inteligencia, 16);
+    // Destreza: 2 normais (10+10) + 1 sparring travado (6) = 26 / 30 -> round((26/30)*20) = 17
+    assert.equal(evalLocked.data.pilares.destreza, 17);
+    // Agilidade: 1 normal (10) = 10 / 10 -> 20/20
+    assert.equal(evalLocked.data.pilares.agilidade, 20);
+    // Força: 1 normal (10) + 1 sparring travado (6) = 16 / 20 -> 16/20
+    assert.equal(evalLocked.data.pilares.forca, 16);
+    // Vitalidade: 1 sparring travado (6) + 1 normal (10) = 16 / 20 -> 16/20
+    assert.equal(evalLocked.data.pilares.vitalidade, 16);
+    assert.equal(evalLocked.data.score_total, 85);
+    assert.equal(evalLocked.data.rank_combate, 'A');
+
+    // Nenhuma coluna legada pode gerar NaN
+    Object.values(evalLocked.data.legacy).forEach((v) => {
+        assert.equal(Number.isFinite(v), true, 'Coluna legada não pode ser NaN');
+    });
+
+    // 5. Snapshot _criterios_def preservado na reconstrução normalizeRpgRow
+    const normalizedRow = rpg.normalizeRpgRow({
+        id: 501,
+        modelo_avaliacao: 'rpg',
+        formulario_id: 77,
+        formulario_nome: jjPayload.data.nome,
+        apto_sparring: 0,
+        score_inteligencia: evalLocked.data.pilares.inteligencia,
+        score_destreza: evalLocked.data.pilares.destreza,
+        score_agilidade: evalLocked.data.pilares.agilidade,
+        score_forca: evalLocked.data.pilares.forca,
+        score_vitalidade: evalLocked.data.pilares.vitalidade,
+        score_total: evalLocked.data.score_total,
+        rank_combate: evalLocked.data.rank_combate,
+        rank_titulo: evalLocked.data.rank_titulo,
+        criterios_json: JSON.stringify(evalLocked.data.criterios_json_payload)
+    });
+    assert.equal(normalizedRow.formulario_id, 77);
+    assert.equal(normalizedRow.formulario_nome, jjPayload.data.nome);
+    assert.equal(normalizedRow.modalidade_nome, 'Jiu-Jitsu');
+    assert.equal(normalizedRow.criterios_definicao.length, 10);
+    assert.equal(normalizedRow.foco_evolucao.criterios[0].nota, 6);
+
+    // 6. RBAC HTTP em /api/rpg-formularios (aluno bloqueado em tudo, recepção bloqueada em escrita)
+    const app = express();
+    app.use(express.json());
+    app.use('/api/rpg-formularios', rpgFormulariosRoutes);
+    const server = await new Promise((resolve) => {
+        const s = http.createServer(app);
+        s.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+        const baseUrl = `http://127.0.0.1:${server.address().port}`;
+        const JWT_SECRET = process.env.JWT_SECRET;
+        const alunoToken = jwt.sign({ id: 9, aluno_id: 9, cargo: 'aluno' }, JWT_SECRET, { expiresIn: '1h' });
+        const recepToken = jwt.sign({ id: 8, cargo: 'recepcao' }, JWT_SECRET, { expiresIn: '1h' });
+
+        const unauthRes = await fetch(`${baseUrl}/api/rpg-formularios`);
+        assert.equal(unauthRes.status, 401);
+
+        const alunoPost = await fetch(`${baseUrl}/api/rpg-formularios`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${alunoToken}` },
+            body: JSON.stringify({})
+        });
+        assert.equal(alunoPost.status, 403);
+
+        const recepPost = await fetch(`${baseUrl}/api/rpg-formularios`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${recepToken}` },
+            body: JSON.stringify({})
+        });
+        assert.equal(recepPost.status, 403);
+
+        const recepPut = await fetch(`${baseUrl}/api/rpg-formularios/1`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${recepToken}` },
+            body: JSON.stringify({})
+        });
+        assert.equal(recepPut.status, 403);
+
+        const recepDel = await fetch(`${baseUrl}/api/rpg-formularios/1`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${recepToken}` }
+        });
+        assert.equal(recepDel.status, 403);
     } finally {
         server.close();
     }

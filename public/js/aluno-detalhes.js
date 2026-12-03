@@ -8,6 +8,10 @@ const AlunoDetalhesModule = {
     rpgFormState: { apto_sparring: null, criterios: {} },
     rpgCompareId: null,
     rpgExpandedEvalId: null,
+    rpgFormularios: [],
+    rpgSelectedFormularioId: null,
+    rpgFormEditorState: null,
+    rpgFormulariosOpenedFromEval: false,
     presencaCalState: { year: null, month: null, selectedDate: null, cache: {}, todayIso: null, dataCadastro: null },
     modalidadesCache: [],
     turmasCache: [],
@@ -77,10 +81,45 @@ const AlunoDetalhesModule = {
             btnAprovar.addEventListener('click', () => this.aprovarPromocao());
         }
 
-        // Formulário e controles da Avaliação Técnica RPG (Muay Thai)
+        // Formulário e controles da Avaliação Técnica RPG (Multi-Modalidade)
         const formDesempenho = document.getElementById('form-avaliacao-desempenho');
         if (formDesempenho) {
             formDesempenho.addEventListener('submit', (e) => this.submitAvaliacaoDesempenho(e));
+        }
+
+        document.getElementById('desempenho-formulario-id')?.addEventListener('change', (e) => {
+            this.onRpgFormularioChange(e.target.value);
+        });
+        document.getElementById('btn-gerenciar-rpg-formularios-modal')?.addEventListener('click', () => {
+            this.openModalRpgFormularios(true);
+        });
+        document.getElementById('btn-fechar-rpg-formularios')?.addEventListener('click', () => {
+            this.closeModalRpgFormularios();
+        });
+
+        const rpgFormulariosBody = document.getElementById('rpg-formularios-body');
+        if (rpgFormulariosBody) {
+            rpgFormulariosBody.addEventListener('click', (e) => {
+                const actionBtn = e.target.closest('[data-rpg-action]');
+                if (!actionBtn) return;
+                const action = actionBtn.getAttribute('data-rpg-action');
+                const formId = actionBtn.getAttribute('data-form-id');
+                const pilar = actionBtn.getAttribute('data-pilar');
+                const idx = actionBtn.getAttribute('data-idx');
+
+                if (action === 'new-form') this.startCreateRpgFormulario();
+                else if (action === 'edit-form') this.startEditRpgFormulario(formId);
+                else if (action === 'dup-form') this.duplicateRpgFormulario(formId);
+                else if (action === 'del-form') this.deleteRpgFormulario(formId);
+                else if (action === 'back-list') {
+                    this.rpgFormEditorState = null;
+                    this.renderRpgFormulariosModal();
+                } else if (action === 'add-crit') this.addRpgEditorCriterion(pilar);
+                else if (action === 'rem-crit') this.removeRpgEditorCriterion(pilar, Number(idx));
+                else if (action === 'up-crit') this.moveRpgEditorCriterion(pilar, Number(idx), -1);
+                else if (action === 'down-crit') this.moveRpgEditorCriterion(pilar, Number(idx), 1);
+                else if (action === 'save-form') this.saveRpgFormulario();
+            });
         }
 
         document.getElementById('btn-sparring-sim')?.addEventListener('click', () => this.setRpgAptoSparring(true));
@@ -1031,7 +1070,10 @@ const AlunoDetalhesModule = {
                 .join('');
 
             const arquetipoObj = atual.arquetipo || rpgUI.computeArchetype(atual.pilares, atual.score_total);
-            const focoObj = atual.foco_evolucao || rpgUI.computeTrainingFocus(atual.criterios, atual.pilares);
+            const atualCriteriaDef = Array.isArray(atual.criterios_definicao) && atual.criterios_definicao.length > 0
+                ? atual.criterios_definicao
+                : rpgUI.CRITERIA;
+            const focoObj = atual.foco_evolucao || rpgUI.computeTrainingFocus(atual.criterios, atual.pilares, atualCriteriaDef);
             const badgesArr = (Array.isArray(atual.badges) && atual.badges.length > 0)
                 ? atual.badges
                 : rpgUI.computeBadges(atual.criterios, Boolean(atual.apto_sparring));
@@ -1041,9 +1083,9 @@ const AlunoDetalhesModule = {
 
                 <div class="rpg-dashboard-grid">
                     <div class="rpg-radar-card">
-                        <div style="width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                        <div style="width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
                             <span style="font-size: 11.5px; font-weight: 800; color: #38bdf8; text-transform: uppercase; letter-spacing: 0.05em;">Radar de Atributos</span>
-                            <span style="font-size: 11px; color: #94a3b8;">${UI.escapeHtml(UI.formatDate(atual.data_avaliacao))}</span>
+                            <span style="font-size: 11px; color: #94a3b8;">${UI.escapeHtml(UI.formatDate(atual.data_avaliacao))}${atual.formulario_nome ? ` • ${UI.escapeHtml(atual.formulario_nome)}` : ''}</span>
                         </div>
                         ${rpgUI.renderRadarSvg(atual.pilares, anterior ? anterior.pilares : null, deltas)}
                         <div class="rpg-radar-legend">
@@ -1100,7 +1142,7 @@ const AlunoDetalhesModule = {
                     <div style="font-size: 28px; margin-bottom: 6px;">🥋</div>
                     <h4 style="margin: 0 0 6px 0; color: #ffffff; font-size: 15px;">Ficha Técnica RPG de Combate</h4>
                     <p style="margin: 0; font-size: 12.5px; color: var(--text-muted);">
-                        Este aluno ainda não possui uma avaliação RPG (20 critérios / 5 atributos). Clique no botão abaixo para preencher em menos de 1 minuto.
+                        Este aluno ainda não possui uma avaliação RPG (5 atributos: Inteligência, Destreza, Agilidade, Força e Vitalidade). Clique no botão abaixo para preencher em menos de 1 minuto.
                     </p>
                 </div>
                 ${rpgUI ? rpgUI.renderExamProgressionCardHtml(requisitosExame) : ''}
@@ -1112,7 +1154,7 @@ const AlunoDetalhesModule = {
             if (!rpgUI || !(d.is_rpg || d.modelo_avaliacao === 'rpg')) return '';
             return `
                 <div style="margin-top: 8px;">
-                    ${rpgUI.renderCriteriaBreakdownHtml(d.criterios, Boolean(d.apto_sparring))}
+                    ${rpgUI.renderCriteriaBreakdownHtml(d.criterios, Boolean(d.apto_sparring), d.criterios_definicao)}
                 </div>
             `;
         };
@@ -1195,12 +1237,19 @@ const AlunoDetalhesModule = {
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 10px;">
                 <div>
                     <h4 style="font-family: var(--font-heading); margin: 0; font-size: 16px; color: #ffffff;">Histórico de Avaliações Técnicas RPG</h4>
-                    <p style="font-size: 12px; color: var(--text-muted); margin: 2px 0 0 0;">20 critérios técnicos consolidados em Inteligência, Destreza, Agilidade, Força e Vitalidade.</p>
+                    <p style="font-size: 12px; color: var(--text-muted); margin: 2px 0 0 0;">Critérios técnicos por modalidade consolidados em Inteligência, Destreza, Agilidade, Força e Vitalidade.</p>
                 </div>
-                <button type="button" class="btn btn-primary btn-sm" style="min-height: 40px;" onclick="AlunoDetalhesModule.openModalDesempenho(${safeAlunoId}, '${encodedAlunoNome}')">
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
-                    <span>Nova Avaliação RPG</span>
-                </button>
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                    ${canGrantConquista ? `
+                        <button type="button" class="btn btn-secondary btn-sm" style="min-height: 40px;" onclick="AlunoDetalhesModule.openModalRpgFormularios(false)">
+                            <span>⚙ Questionários RPG</span>
+                        </button>
+                    ` : ''}
+                    <button type="button" class="btn btn-primary btn-sm" style="min-height: 40px;" onclick="AlunoDetalhesModule.openModalDesempenho(${safeAlunoId}, '${encodedAlunoNome}')">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+                        <span>Nova Avaliação RPG</span>
+                    </button>
+                </div>
             </div>
 
             <div class="table-card">
@@ -1245,9 +1294,13 @@ const AlunoDetalhesModule = {
                                         `;
                                     }
                                     const p = d.pilares || {};
+                                    const critCount = Array.isArray(d.criterios_definicao) && d.criterios_definicao.length > 0 ? d.criterios_definicao.length : 20;
                                     return `
                                         <tr>
-                                            <td style="font-weight: 700; white-space: nowrap;">${UI.formatDate(d.data_avaliacao)}</td>
+                                            <td style="font-weight: 700; white-space: nowrap;">
+                                                <div>${UI.formatDate(d.data_avaliacao)}</div>
+                                                ${d.formulario_nome ? `<div style="font-size: 11px; color: #7dd3fc; font-weight: 600; margin-top: 2px;">${UI.escapeHtml(d.formulario_nome)}</div>` : ''}
+                                            </td>
                                             <td>
                                                 <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                                                     ${rpgUI ? rpgUI.renderRankBadgeHtml(d.rank_combate, d.rank_titulo, 'sm') : `<strong>Rank ${UI.escapeHtml(d.rank_combate)}</strong>`}
@@ -1266,7 +1319,7 @@ const AlunoDetalhesModule = {
                                             <td style="text-align: right; white-space: nowrap;">
                                                 <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 9px; font-size: 11px; margin-right: 4px;"
                                                     onclick="AlunoDetalhesModule.toggleRpgEvalDetails(${Number(d.id)})">
-                                                    ${isExpanded ? 'Ocultar 20 itens' : 'Ver 20 itens'}
+                                                    ${isExpanded ? `Ocultar ${critCount} itens` : `Ver ${critCount} itens`}
                                                 </button>
                                                 <button type="button" class="btn btn-secondary btn-sm" style="color: #ef4444; border-color: rgba(239, 68, 68, 0.3); padding: 4px 9px; font-size: 11px;"
                                                     onclick="AlunoDetalhesModule.deleteAvaliacaoDesempenho(${Number(d.id)})">
@@ -1304,10 +1357,14 @@ const AlunoDetalhesModule = {
                                 `;
                             }
                             const p = d.pilares || {};
+                            const critCountMob = Array.isArray(d.criterios_definicao) && d.criterios_definicao.length > 0 ? d.criterios_definicao.length : 20;
                             return `
                                 <div class="dossier-mobile-card">
                                     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-                                        <strong style="color:#ffffff;font-size:13.5px;">${UI.formatDate(d.data_avaliacao)}</strong>
+                                        <div>
+                                            <strong style="color:#ffffff;font-size:13.5px;">${UI.formatDate(d.data_avaliacao)}</strong>
+                                            ${d.formulario_nome ? `<div style="font-size:11px;color:#7dd3fc;">${UI.escapeHtml(d.formulario_nome)}</div>` : ''}
+                                        </div>
                                         <strong style="color:#38bdf8;font-size:14px;">${Number(d.score_total)}/100</strong>
                                     </div>
                                     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
@@ -1325,7 +1382,7 @@ const AlunoDetalhesModule = {
                                     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
                                         <button type="button" class="btn btn-secondary btn-sm" style="min-height:38px;justify-content:center;"
                                             onclick="AlunoDetalhesModule.toggleRpgEvalDetails(${Number(d.id)})">
-                                            ${isExpanded ? 'Ocultar 20 itens' : 'Ver 20 itens'}
+                                            ${isExpanded ? `Ocultar ${critCountMob} itens` : `Ver ${critCountMob} itens`}
                                         </button>
                                         <button type="button" class="btn btn-secondary btn-sm" style="min-height:38px;justify-content:center;color:#ef4444;border-color:rgba(239,68,68,0.3);"
                                             onclick="AlunoDetalhesModule.deleteAvaliacaoDesempenho(${Number(d.id)})">
@@ -1881,24 +1938,132 @@ const AlunoDetalhesModule = {
         }
     },
 
-    // 8. Modal e Registro da Avaliação Técnica Gamificada (RPG Muay Thai)
-    openModalDesempenho(alunoId, alunoNome) {
-        const rpgUI = window.RpgAvaliacaoUI;
-        const maxScale = rpgUI?.CRITERIA_MAX || 10;
-        document.getElementById('desempenho-aluno-id').value = alunoId;
-        const sub = document.getElementById('desempenho-modal-sub');
-        if (sub && alunoNome) {
-            sub.textContent = `Atleta: ${decodeURIComponent(alunoNome)} • 20 critérios (0 a ${maxScale})`;
+    // 8. Modal e Registro da Avaliação Técnica Gamificada (RPG Multi-Modalidade)
+    async loadRpgFormularios(force = false) {
+        if (!force && Array.isArray(this.rpgFormularios) && this.rpgFormularios.length > 0) {
+            return this.rpgFormularios;
         }
+        try {
+            const res = await API.get('/rpg-formularios');
+            if (res && res.success && Array.isArray(res.data) && res.data.length > 0) {
+                this.rpgFormularios = res.data;
+                return this.rpgFormularios;
+            }
+        } catch {
+            // Fallback seguro para template embutido em RpgAvaliacaoUI
+        }
+        const rpgUI = window.RpgAvaliacaoUI;
+        this.rpgFormularios = rpgUI ? [{
+            id: null,
+            nome: 'Muay Thai — Oficial (Padrão)',
+            descricao: 'Questionário técnico oficial de 20 critérios.',
+            modalidade_id: null,
+            modalidade_nome: 'Muay Thai',
+            is_padrao: true,
+            total_criterios: rpgUI.CRITERIA.length,
+            criterios: rpgUI.CRITERIA
+        }] : [];
+        return this.rpgFormularios;
+    },
+
+    async loadModalidadesForRpg() {
+        if (Array.isArray(this.modalidadesCache) && this.modalidadesCache.length > 0) {
+            return this.modalidadesCache;
+        }
+        try {
+            const res = await API.get('/modalidades');
+            if (res && res.success && Array.isArray(res.data)) {
+                this.modalidadesCache = res.data;
+            }
+        } catch {
+            // silencioso
+        }
+        return this.modalidadesCache || [];
+    },
+
+    getSelectedRpgFormulario() {
+        if (!Array.isArray(this.rpgFormularios) || this.rpgFormularios.length === 0) return null;
+        if (this.rpgSelectedFormularioId !== null && this.rpgSelectedFormularioId !== undefined && this.rpgSelectedFormularioId !== '') {
+            const found = this.rpgFormularios.find(f => String(f.id) === String(this.rpgSelectedFormularioId));
+            if (found) return found;
+        }
+        return this.rpgFormularios.find(f => f.is_padrao) || this.rpgFormularios[0] || null;
+    },
+
+    getActiveRpgCriteria() {
+        const selected = this.getSelectedRpgFormulario();
+        if (selected && Array.isArray(selected.criterios) && selected.criterios.length > 0) {
+            return selected.criterios;
+        }
+        return window.RpgAvaliacaoUI ? window.RpgAvaliacaoUI.CRITERIA : [];
+    },
+
+    populateRpgFormularioSelect() {
+        const sel = document.getElementById('desempenho-formulario-id');
+        if (!sel) return;
+        const forms = this.rpgFormularios || [];
+        if (forms.length === 0) {
+            sel.innerHTML = '<option value="">Muay Thai — Oficial (Padrão)</option>';
+            return;
+        }
+        sel.innerHTML = forms.map((f) => {
+            const modTxt = f.modalidade_nome ? ` [${f.modalidade_nome}]` : ' [Todas]';
+            const qtd = Array.isArray(f.criterios) ? f.criterios.length : (f.total_criterios || 0);
+            const selected = String(f.id) === String(this.rpgSelectedFormularioId) ? 'selected' : '';
+            return `<option value="${f.id !== null && f.id !== undefined ? Number(f.id) : ''}" ${selected}>${UI.escapeHtml(f.nome)}${UI.escapeHtml(modTxt)} (${qtd} critérios)</option>`;
+        }).join('');
+    },
+
+    syncRpgModalHeaderInfo() {
+        const form = this.getSelectedRpgFormulario();
+        const activeCriteria = this.getActiveRpgCriteria();
+        const maxScale = window.RpgAvaliacaoUI?.CRITERIA_MAX || 10;
+        const tituloEl = document.getElementById('desempenho-modal-titulo');
+        if (tituloEl) {
+            tituloEl.textContent = form ? `Avaliação Técnica RPG — ${form.nome}` : 'Avaliação Técnica RPG';
+        }
+        const sub = document.getElementById('desempenho-modal-sub');
+        if (sub) {
+            const atletaNome = this._rpgCurrentAlunoNome || 'Atleta';
+            const modLabel = form && form.modalidade_nome ? `${form.modalidade_nome} • ` : '';
+            sub.textContent = `Atleta: ${atletaNome} • ${modLabel}${activeCriteria.length} critérios (0 a ${maxScale})`;
+        }
+    },
+
+    async openModalDesempenho(alunoId, alunoNome) {
+        const rpgUI = window.RpgAvaliacaoUI;
+        document.getElementById('desempenho-aluno-id').value = alunoId;
+        this._rpgCurrentAlunoNome = alunoNome ? decodeURIComponent(alunoNome) : 'Atleta';
+
         const dataInput = document.getElementById('desempenho-data');
         if (dataInput) {
             dataInput.value = new Date().toISOString().split('T')[0];
         }
 
-        const criteriosIniciais = {};
-        if (rpgUI) {
-            rpgUI.CRITERIA.forEach(c => { criteriosIniciais[c.id] = 0; });
+        const forms = await this.loadRpgFormularios(true);
+        // Auto-seleciona questionário compatível com a graduação/modalidade atual do aluno, ou padrão
+        let defaultForm = null;
+        const grads = Array.isArray(this.currentData?.graduacoes) ? this.currentData.graduacoes : [];
+        const gradAtual = grads.find(g => g.atual === 1 || g.atual === true) || grads[0] || null;
+        if (gradAtual && gradAtual.modalidade_id) {
+            defaultForm = forms.find(f => Number(f.modalidade_id) === Number(gradAtual.modalidade_id)) || null;
         }
+        if (!defaultForm) {
+            defaultForm = forms.find(f => f.is_padrao) || forms[0] || null;
+        }
+        this.rpgSelectedFormularioId = defaultForm && defaultForm.id !== undefined ? defaultForm.id : null;
+        this.populateRpgFormularioSelect();
+        this.syncRpgModalHeaderInfo();
+
+        const btnGerenciarModal = document.getElementById('btn-gerenciar-rpg-formularios-modal');
+        if (btnGerenciarModal) {
+            const canManage = !window.AuthModule || AuthModule.can('manage_conquistas') || AuthModule.can('promote_faixas');
+            btnGerenciarModal.style.display = canManage ? 'inline-flex' : 'none';
+        }
+
+        const activeCriteria = this.getActiveRpgCriteria();
+        const criteriosIniciais = {};
+        activeCriteria.forEach(c => { criteriosIniciais[c.id] = 0; });
         this.rpgFormState = {
             apto_sparring: null,
             criterios: criteriosIniciais
@@ -1920,14 +2085,37 @@ const AlunoDetalhesModule = {
         UI.openModal('modal-avaliacao-desempenho');
     },
 
+    onRpgFormularioChange(formId) {
+        this.rpgSelectedFormularioId = formId ? Number(formId) : null;
+        const activeCriteria = this.getActiveRpgCriteria();
+        const prevScores = this.rpgFormState?.criterios || {};
+        const nextScores = {};
+        const sparringCap = window.RpgAvaliacaoUI?.SPARRING_CAP || 6;
+
+        activeCriteria.forEach((c) => {
+            let val = prevScores[c.id] !== undefined ? Number(prevScores[c.id]) : 0;
+            if (isNaN(val) || val < 0) val = 0;
+            if (this.rpgFormState?.apto_sparring === false && c.isSparring && val > sparringCap) {
+                val = sparringCap;
+            }
+            nextScores[c.id] = val;
+        });
+
+        this.rpgFormState.criterios = nextScores;
+        this.syncRpgModalHeaderInfo();
+        this.renderRpgFormCriteria();
+        this.updateRpgLiveScoreboard();
+    },
+
     carregarUltimaRpgNoFormulario() {
         const ultima = this.currentData?.avaliacao_rpg?.atual;
         const rpgUI = window.RpgAvaliacaoUI;
         if (!ultima || !rpgUI) return;
         const maxScale = rpgUI.CRITERIA_MAX || 10;
+        const activeCriteria = this.getActiveRpgCriteria();
 
         const baseCriterios = {};
-        rpgUI.CRITERIA.forEach((c) => {
+        activeCriteria.forEach((c) => {
             const val = ultima.criterios && ultima.criterios[c.id] !== undefined ? Number(ultima.criterios[c.id]) : 0;
             baseCriterios[c.id] = Math.max(0, Math.min(maxScale, isNaN(val) ? 0 : val));
         });
@@ -1952,10 +2140,11 @@ const AlunoDetalhesModule = {
         this.rpgFormState.apto_sparring = Boolean(isApto);
         const rpgUI = window.RpgAvaliacaoUI;
         const sparringCap = rpgUI?.SPARRING_CAP || 6;
+        const activeCriteria = this.getActiveRpgCriteria();
 
         if (!this.rpgFormState.apto_sparring && rpgUI) {
             let ajustados = false;
-            rpgUI.CRITERIA.forEach((c) => {
+            activeCriteria.forEach((c) => {
                 if (c.isSparring && Number(this.rpgFormState.criterios[c.id] || 0) > sparringCap) {
                     this.rpgFormState.criterios[c.id] = sparringCap;
                     ajustados = true;
@@ -1974,7 +2163,8 @@ const AlunoDetalhesModule = {
     setRpgCriterionScore(criterionId, val) {
         const rpgUI = window.RpgAvaliacaoUI;
         if (!rpgUI) return;
-        const criterion = rpgUI.CRITERIA.find(c => c.id === criterionId);
+        const activeCriteria = this.getActiveRpgCriteria();
+        const criterion = activeCriteria.find(c => c.id === criterionId);
         if (!criterion) return;
 
         const maxScale = rpgUI.CRITERIA_MAX || 10;
@@ -1995,21 +2185,22 @@ const AlunoDetalhesModule = {
         const rpgUI = window.RpgAvaliacaoUI;
         if (!container || !rpgUI) return;
 
+        const activeCriteria = this.getActiveRpgCriteria();
         const maxScale = rpgUI.CRITERIA_MAX || 10;
         const sparringCap = rpgUI.SPARRING_CAP || 6;
         const scaleValues = Array.from({ length: maxScale + 1 }, (_, i) => i);
         const isSparLocked = this.rpgFormState.apto_sparring === false;
-        const totals = rpgUI.calculateTotals(this.rpgFormState.criterios, this.rpgFormState.apto_sparring !== false);
+        const totals = rpgUI.calculateTotals(this.rpgFormState.criterios, this.rpgFormState.apto_sparring !== false, activeCriteria);
 
         container.innerHTML = rpgUI.PILLARS.map((pillar) => {
-            const criteriaList = rpgUI.CRITERIA.filter(c => c.pilar === pillar.id);
+            const criteriaList = activeCriteria.filter(c => c.pilar === pillar.id);
             const subTotal = totals.pilares[pillar.id] || 0;
 
             return `
                 <div class="rpg-pillar-card" style="border-left: 3px solid ${pillar.cor};">
                     <div class="rpg-pillar-card-header">
                         <div>
-                            <h5>${UI.escapeHtml(pillar.nome)}</h5>
+                            <h5>${UI.escapeHtml(pillar.nome)} <span style="font-size: 11px; color: #94a3b8; font-weight: 500;">(${criteriaList.length} ${criteriaList.length === 1 ? 'critério' : 'critérios'} → 20 pts)</span></h5>
                             <p>${UI.escapeHtml(pillar.subtitulo)}</p>
                         </div>
                         <span class="rpg-pillar-subtotal" style="color: ${pillar.cor};">${subTotal} / 20 pts</span>
@@ -2025,7 +2216,7 @@ const AlunoDetalhesModule = {
                                 <div class="rpg-criterion-top">
                                     <div class="rpg-criterion-head-line">
                                         <span class="rpg-criterion-name">
-                                            <span>${c.numero}. ${UI.escapeHtml(c.nome)}</span>
+                                            <span>${Number(c.numero) || ''}. ${UI.escapeHtml(c.nome)}</span>
                                             ${c.isSparring ? `<span class="rpg-sparring-tag" title="Limitado ao máximo de ${sparringCap} pontos quando Apto para Sparring = Não">SPARRING</span>` : ''}
                                         </span>
                                         <span class="rpg-criterion-val-badge">${curVal}/${maxScale}</span>
@@ -2046,8 +2237,8 @@ const AlunoDetalhesModule = {
                                     </div>
                                 </div>
                                 <div class="rpg-criterion-legend">
-                                    <span>0: ${UI.escapeHtml(c.minLabel)}</span>
-                                    <span style="text-align: right;">${maxScale}: ${UI.escapeHtml(c.maxLabel)}</span>
+                                    <span>0: ${UI.escapeHtml(c.minLabel || 'Iniciante / Falha')}</span>
+                                    <span style="text-align: right;">${maxScale}: ${UI.escapeHtml(c.maxLabel || 'Domínio Completo')}</span>
                                 </div>
                                 ${landmarksHtml}
                             </div>
@@ -2062,8 +2253,9 @@ const AlunoDetalhesModule = {
         const rpgUI = window.RpgAvaliacaoUI;
         if (!rpgUI) return;
 
+        const activeCriteria = this.getActiveRpgCriteria();
         const isSparAllowed = this.rpgFormState.apto_sparring !== false;
-        const calc = rpgUI.calculateTotals(this.rpgFormState.criterios, isSparAllowed);
+        const calc = rpgUI.calculateTotals(this.rpgFormState.criterios, isSparAllowed, activeCriteria);
 
         const rankWrap = document.getElementById('rpg-live-rank-wrap');
         const totalEl = document.getElementById('rpg-live-score-total');
@@ -2101,6 +2293,7 @@ const AlunoDetalhesModule = {
         const alunoId = document.getElementById('desempenho-aluno-id').value;
         const data_avaliacao = document.getElementById('desempenho-data').value;
         const observacoes_instrutor = (document.getElementById('desempenho-obs')?.value || '').trim();
+        const formulario_id = this.rpgSelectedFormularioId ? Number(this.rpgSelectedFormularioId) : null;
 
         const btn = document.getElementById('btn-salvar-desempenho');
         if (btn) {
@@ -2109,13 +2302,16 @@ const AlunoDetalhesModule = {
         }
 
         try {
-            const res = await API.post(`/alunos/${alunoId}/avaliacoes-desempenho`, {
+            const payload = {
                 modelo_avaliacao: 'rpg',
                 data_avaliacao,
                 apto_sparring: this.rpgFormState.apto_sparring,
                 criterios: this.rpgFormState.criterios,
                 observacoes_instrutor
-            });
+            };
+            if (formulario_id) payload.formulario_id = formulario_id;
+
+            const res = await API.post(`/alunos/${alunoId}/avaliacoes-desempenho`, payload);
 
             if (!res.success) throw new Error(res.error || 'Erro ao registrar avaliação RPG.');
 
@@ -2134,6 +2330,421 @@ const AlunoDetalhesModule = {
                 btn.innerHTML = `💾 Salvar Avaliação RPG`;
             }
         }
+    },
+
+    // =========================================================================
+    // 8B. GESTÃO DE QUESTIONÁRIOS RPG PERSONALIZÁVEIS (MULTI-MODALIDADE)
+    // =========================================================================
+    async openModalRpgFormularios(fromEvalModal = false) {
+        this.rpgFormulariosOpenedFromEval = Boolean(fromEvalModal);
+        this.rpgFormEditorState = null;
+        await Promise.all([
+            this.loadRpgFormularios(true),
+            this.loadModalidadesForRpg()
+        ]);
+        this.renderRpgFormulariosModal();
+        UI.openModal('modal-rpg-formularios');
+    },
+
+    closeModalRpgFormularios() {
+        UI.closeModal('modal-rpg-formularios');
+        this.rpgFormEditorState = null;
+    },
+
+    startCreateRpgFormulario() {
+        const rpgUI = window.RpgAvaliacaoUI;
+        const pilares = rpgUI ? rpgUI.PILLARS : [];
+        const criterios = pilares.map((p, idx) => ({
+            id: `criterio_${p.id}_1`,
+            pilar: p.id,
+            nome: `Critério de ${p.nome} #1`,
+            minLabel: 'Iniciante / Falha',
+            maxLabel: 'Domínio Completo',
+            isSparring: false,
+            numero: idx + 1
+        }));
+
+        this.rpgFormEditorState = {
+            id: null,
+            nome: '',
+            descricao: '',
+            modalidade_id: '',
+            is_padrao: false,
+            criterios
+        };
+        this.renderRpgFormulariosModal();
+    },
+
+    startEditRpgFormulario(formId) {
+        const target = (this.rpgFormularios || []).find(f => String(f.id) === String(formId));
+        if (!target) return;
+        this.rpgFormEditorState = {
+            id: Number(target.id),
+            nome: target.nome || '',
+            descricao: target.descricao || '',
+            modalidade_id: target.modalidade_id ? String(target.modalidade_id) : '',
+            is_padrao: Boolean(target.is_padrao),
+            criterios: (target.criterios || []).map(c => ({ ...c }))
+        };
+        this.renderRpgFormulariosModal();
+    },
+
+    duplicateRpgFormulario(formId) {
+        const target = (this.rpgFormularios || []).find(f => String(f.id) === String(formId));
+        if (!target) return;
+        this.rpgFormEditorState = {
+            id: null,
+            nome: `${target.nome} (Cópia)`,
+            descricao: target.descricao || '',
+            modalidade_id: '',
+            is_padrao: false,
+            criterios: (target.criterios || []).map(c => ({ ...c }))
+        };
+        this.renderRpgFormulariosModal();
+    },
+
+    syncRpgEditorDomToState() {
+        if (!this.rpgFormEditorState) return;
+        const nomeEl = document.getElementById('rpg-editor-nome');
+        const modEl = document.getElementById('rpg-editor-modalidade');
+        const descEl = document.getElementById('rpg-editor-descricao');
+        const padraoEl = document.getElementById('rpg-editor-padrao');
+
+        if (nomeEl) this.rpgFormEditorState.nome = nomeEl.value;
+        if (modEl) this.rpgFormEditorState.modalidade_id = modEl.value;
+        if (descEl) this.rpgFormEditorState.descricao = descEl.value;
+        if (padraoEl) this.rpgFormEditorState.is_padrao = padraoEl.checked;
+
+        document.querySelectorAll('.rpg-editor-criterion-row[data-pilar][data-idx]').forEach((rowEl) => {
+            const pilar = rowEl.getAttribute('data-pilar');
+            const pIdx = Number(rowEl.getAttribute('data-idx'));
+            const pillarItems = this.rpgFormEditorState.criterios.filter(c => c.pilar === pilar);
+            const item = pillarItems[pIdx];
+            if (!item) return;
+
+            const critNomeEl = rowEl.querySelector('.rpg-edit-crit-nome');
+            const critMinEl = rowEl.querySelector('.rpg-edit-crit-min');
+            const critMaxEl = rowEl.querySelector('.rpg-edit-crit-max');
+            const critSparEl = rowEl.querySelector('.rpg-edit-crit-sparring');
+
+            if (critNomeEl) item.nome = critNomeEl.value;
+            if (critMinEl) item.minLabel = critMinEl.value;
+            if (critMaxEl) item.maxLabel = critMaxEl.value;
+            if (critSparEl) item.isSparring = critSparEl.checked;
+        });
+    },
+
+    addRpgEditorCriterion(pilarId) {
+        if (!this.rpgFormEditorState || !pilarId) return;
+        this.syncRpgEditorDomToState();
+        const pillarList = this.rpgFormEditorState.criterios.filter(c => c.pilar === pilarId);
+        if (pillarList.length >= 8) {
+            UI.showToast('Cada pilar aceita no máximo 8 critérios.', 'warning');
+            return;
+        }
+        this.rpgFormEditorState.criterios.push({
+            id: '',
+            pilar: pilarId,
+            nome: '',
+            minLabel: 'Iniciante / Falha',
+            maxLabel: 'Domínio Completo',
+            isSparring: false
+        });
+        this.renderRpgFormulariosModal();
+    },
+
+    removeRpgEditorCriterion(pilarId, pIdx) {
+        if (!this.rpgFormEditorState || !pilarId) return;
+        this.syncRpgEditorDomToState();
+        const pillarList = this.rpgFormEditorState.criterios.filter(c => c.pilar === pilarId);
+        if (pillarList.length <= 1) {
+            UI.showToast('Cada pilar precisa ter pelo menos 1 critério para manter os 5 atributos RPG.', 'warning');
+            return;
+        }
+        const targetObj = pillarList[pIdx];
+        if (!targetObj) return;
+        const globalIdx = this.rpgFormEditorState.criterios.indexOf(targetObj);
+        if (globalIdx >= 0) {
+            this.rpgFormEditorState.criterios.splice(globalIdx, 1);
+            this.renderRpgFormulariosModal();
+        }
+    },
+
+    moveRpgEditorCriterion(pilarId, pIdx, delta) {
+        if (!this.rpgFormEditorState || !pilarId) return;
+        this.syncRpgEditorDomToState();
+        const pillarList = this.rpgFormEditorState.criterios.filter(c => c.pilar === pilarId);
+        const nextIdx = pIdx + delta;
+        if (nextIdx < 0 || nextIdx >= pillarList.length) return;
+
+        const aObj = pillarList[pIdx];
+        const bObj = pillarList[nextIdx];
+        const gA = this.rpgFormEditorState.criterios.indexOf(aObj);
+        const gB = this.rpgFormEditorState.criterios.indexOf(bObj);
+        if (gA >= 0 && gB >= 0) {
+            this.rpgFormEditorState.criterios[gA] = bObj;
+            this.rpgFormEditorState.criterios[gB] = aObj;
+            this.renderRpgFormulariosModal();
+        }
+    },
+
+    async saveRpgFormulario() {
+        if (!this.rpgFormEditorState) return;
+        this.syncRpgEditorDomToState();
+
+        const state = this.rpgFormEditorState;
+        const nome = String(state.nome || '').trim();
+        if (nome.length < 3) {
+            UI.showToast('Informe um nome com pelo menos 3 caracteres para o questionário.', 'warning');
+            return;
+        }
+
+        const rpgUI = window.RpgAvaliacaoUI;
+        const pillars = rpgUI ? rpgUI.PILLARS : [];
+        const ordered = [];
+        for (const p of pillars) {
+            const pItems = state.criterios.filter(c => c.pilar === p.id);
+            if (pItems.length < 1) {
+                UI.showToast(`O pilar "${p.nome}" precisa ter ao menos 1 critério.`, 'warning');
+                return;
+            }
+            for (const c of pItems) {
+                if (String(c.nome || '').trim().length < 2) {
+                    UI.showToast(`Preencha o nome de todos os critérios em "${p.nome}".`, 'warning');
+                    return;
+                }
+                ordered.push({
+                    id: c.id || undefined,
+                    pilar: p.id,
+                    nome: String(c.nome || '').trim(),
+                    minLabel: String(c.minLabel || 'Iniciante / Falha').trim(),
+                    maxLabel: String(c.maxLabel || 'Domínio Completo').trim(),
+                    isSparring: Boolean(c.isSparring)
+                });
+            }
+        }
+
+        const payload = {
+            nome,
+            descricao: String(state.descricao || '').trim() || null,
+            modalidade_id: state.modalidade_id ? Number(state.modalidade_id) : null,
+            is_padrao: Boolean(state.is_padrao),
+            criterios: ordered
+        };
+
+        const btn = document.getElementById('btn-salvar-rpg-formulario');
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<div class="spinner"></div> Salvando...';
+        }
+
+        try {
+            const res = state.id
+                ? await API.put(`/rpg-formularios/${state.id}`, payload)
+                : await API.post('/rpg-formularios', payload);
+
+            if (!res || !res.success) {
+                throw new Error(res?.error || 'Erro ao salvar questionário RPG.');
+            }
+
+            UI.showToast(res.message || 'Questionário RPG salvo com sucesso!', 'success');
+            await this.loadRpgFormularios(true);
+
+            const savedId = res.data?.id ? Number(res.data.id) : null;
+            this.rpgFormEditorState = null;
+
+            if (this.rpgFormulariosOpenedFromEval && savedId) {
+                this.rpgSelectedFormularioId = savedId;
+                this.populateRpgFormularioSelect();
+                this.onRpgFormularioChange(savedId);
+                this.closeModalRpgFormularios();
+            } else {
+                this.renderRpgFormulariosModal();
+            }
+        } catch (err) {
+            UI.showToast(err.message || 'Erro ao salvar questionário RPG.', 'error');
+        } finally {
+            if (btn) {
+                btn.disabled = false;
+                btn.textContent = '💾 Salvar Questionário RPG';
+            }
+        }
+    },
+
+    async deleteRpgFormulario(formId) {
+        const target = (this.rpgFormularios || []).find(f => String(f.id) === String(formId));
+        if (!target) return;
+        const ok = await UI.confirm(`Deseja remover o questionário "${target.nome}"? As avaliações antigas já aplicadas permanecem intactas no histórico.`);
+        if (!ok) return;
+
+        try {
+            const res = await API.delete(`/rpg-formularios/${Number(formId)}`);
+            if (!res || !res.success) throw new Error(res?.error || 'Erro ao remover questionário.');
+            UI.showToast(res.message || 'Questionário RPG removido.', 'success');
+            await this.loadRpgFormularios(true);
+            if (String(this.rpgSelectedFormularioId) === String(formId)) {
+                const fallback = this.rpgFormularios.find(f => f.is_padrao) || this.rpgFormularios[0] || null;
+                this.rpgSelectedFormularioId = fallback ? fallback.id : null;
+            }
+            this.populateRpgFormularioSelect();
+            this.renderRpgFormulariosModal();
+        } catch (err) {
+            UI.showToast(err.message || 'Erro ao remover questionário RPG.', 'error');
+        }
+    },
+
+    renderRpgFormulariosModal() {
+        const body = document.getElementById('rpg-formularios-body');
+        if (!body) return;
+        const rpgUI = window.RpgAvaliacaoUI;
+        const pillars = rpgUI ? rpgUI.PILLARS : [];
+
+        if (!this.rpgFormEditorState) {
+            const forms = this.rpgFormularios || [];
+            body.innerHTML = `
+                <div class="rpg-form-list-header">
+                    <div>
+                        <strong style="color: #f8fafc; font-size: 14px;">Questionários Disponíveis (${forms.length})</strong>
+                        <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">Cada questionário alimenta os mesmos 5 atributos RPG (0–20 pts cada • Score 0–100).</p>
+                    </div>
+                    <button type="button" class="btn btn-primary btn-sm" data-rpg-action="new-form" style="min-height: 38px;">
+                        + Novo Questionário
+                    </button>
+                </div>
+
+                <div class="rpg-form-card-grid">
+                    ${forms.map((f) => {
+                        const modName = f.modalidade_nome || 'Todas as Modalidades';
+                        const qtd = Array.isArray(f.criterios) ? f.criterios.length : (f.total_criterios || 0);
+                        return `
+                            <div class="rpg-form-card ${f.is_padrao ? 'is-default' : ''}">
+                                <div>
+                                    <div class="rpg-form-card-top">
+                                        <span class="rpg-form-badge-modality">${UI.escapeHtml(modName)}</span>
+                                        ${f.is_padrao ? '<span class="rpg-form-badge-default">★ Padrão</span>' : ''}
+                                    </div>
+                                    <h4 style="margin: 8px 0 4px 0; font-size: 15px; color: #ffffff;">${UI.escapeHtml(f.nome)}</h4>
+                                    <p style="margin: 0 0 10px 0; font-size: 12px; color: #94a3b8; line-height: 1.4;">
+                                        ${UI.escapeHtml(f.descricao || `${qtd} critérios distribuídos nos 5 pilares RPG.`)}
+                                    </p>
+                                    <div class="rpg-form-pillar-chips">
+                                        ${pillars.map((p) => {
+                                            const count = (f.criterios || []).filter(c => c.pilar === p.id).length;
+                                            return `<span class="rpg-form-pillar-chip" style="border-color: ${p.cor}44;"><strong style="color: ${p.cor};">${UI.escapeHtml(p.sigla)}</strong> ${count}</span>`;
+                                        }).join('')}
+                                    </div>
+                                </div>
+                                <div class="rpg-form-card-actions">
+                                    <button type="button" class="btn btn-secondary btn-sm" data-rpg-action="edit-form" data-form-id="${Number(f.id)}" style="font-size: 11.5px; padding: 5px 10px;">
+                                        ✏️ Editar
+                                    </button>
+                                    <button type="button" class="btn btn-secondary btn-sm" data-rpg-action="dup-form" data-form-id="${Number(f.id)}" style="font-size: 11.5px; padding: 5px 10px;">
+                                        ⧉ Duplicar
+                                    </button>
+                                    ${forms.length > 1 ? `
+                                        <button type="button" class="btn btn-secondary btn-sm" data-rpg-action="del-form" data-form-id="${Number(f.id)}" style="font-size: 11.5px; padding: 5px 10px; color: #fca5a5; border-color: rgba(239,68,68,0.35); margin-left: auto;">
+                                            Excluir
+                                        </button>
+                                    ` : ''}
+                                </div>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            `;
+            return;
+        }
+
+        const ed = this.rpgFormEditorState;
+        const modalidades = Array.isArray(this.modalidadesCache) ? this.modalidadesCache : [];
+        const totalCrits = ed.criterios.length;
+
+        body.innerHTML = `
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap;">
+                <button type="button" class="btn btn-secondary btn-sm" data-rpg-action="back-list">
+                    ← Voltar para Lista
+                </button>
+                <span style="font-size: 12px; color: #7dd3fc; font-weight: 700;">
+                    ${ed.id ? 'Editando Questionário RPG' : 'Novo Questionário RPG'} • ${totalCrits} critérios no total
+                </span>
+            </div>
+
+            <div class="rpg-editor-metrics-banner">
+                <strong>Sistema de Pontuação RPG Mantido:</strong> Todos os critérios são avaliados de <strong>0 a 10</strong>. Independentemente de quantos critérios você colocar em cada pilar (1 a 8), a pontuação de cada atributo é normalizada automaticamente para <strong>0 a 20 pts</strong> (Total <strong>0 a 100 pts</strong> • Ranks D a S).
+            </div>
+
+            <div class="rpg-editor-meta-grid">
+                <div class="form-group" style="margin: 0;">
+                    <label class="form-label" for="rpg-editor-nome">Nome do Questionário <span class="required">*</span></label>
+                    <input type="text" id="rpg-editor-nome" class="form-input" maxlength="120" value="${UI.escapeHtml(ed.nome)}" placeholder="Ex: Jiu-Jitsu Brasileiro — Fundamentos">
+                </div>
+                <div class="form-group" style="margin: 0;">
+                    <label class="form-label" for="rpg-editor-modalidade">Modalidade Vinculada</label>
+                    <select id="rpg-editor-modalidade" class="form-select">
+                        <option value="" ${!ed.modalidade_id ? 'selected' : ''}>Todas as Modalidades (Genérico)</option>
+                        ${modalidades.map((m) => `
+                            <option value="${Number(m.id)}" ${String(ed.modalidade_id) === String(m.id) ? 'selected' : ''}>${UI.escapeHtml(m.nome)}</option>
+                        `).join('')}
+                    </select>
+                </div>
+            </div>
+
+            <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 14px;">
+                <div class="form-group" style="margin: 0; flex: 1; min-width: 240px;">
+                    <label class="form-label" for="rpg-editor-descricao">Descrição (Opcional)</label>
+                    <input type="text" id="rpg-editor-descricao" class="form-input" maxlength="500" value="${UI.escapeHtml(ed.descricao || '')}" placeholder="Ex: Ficha focada em passagens, guarda, raspagens e finalizações.">
+                </div>
+                <label style="display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: #e2e8f0; cursor: pointer; padding-top: 18px;">
+                    <input type="checkbox" id="rpg-editor-padrao" ${ed.is_padrao ? 'checked' : ''}>
+                    <span>Questionário padrão desta modalidade</span>
+                </label>
+            </div>
+
+            ${pillars.map((p) => {
+                const pItems = ed.criterios.filter(c => c.pilar === p.id);
+                return `
+                    <div class="rpg-editor-pillar-box" style="border-left: 3px solid ${p.cor};">
+                        <div class="rpg-editor-pillar-head">
+                            <div>
+                                <strong style="color: ${p.cor}; font-size: 14px;">${UI.escapeHtml(p.nome)} (${UI.escapeHtml(p.sigla)})</strong>
+                                <span style="font-size: 11.5px; color: #94a3b8; margin-left: 6px;">${pItems.length}/8 critérios → vale 20 pts</span>
+                            </div>
+                            <button type="button" class="btn btn-secondary btn-sm" data-rpg-action="add-crit" data-pilar="${UI.escapeHtml(p.id)}" ${pItems.length >= 8 ? 'disabled' : ''} style="font-size: 11.5px; padding: 4px 10px;">
+                                + Adicionar Critério
+                            </button>
+                        </div>
+                        ${pItems.map((c, idx) => `
+                            <div class="rpg-editor-criterion-row" data-pilar="${UI.escapeHtml(p.id)}" data-idx="${idx}">
+                                <div class="rpg-editor-criterion-main">
+                                    <span style="font-size: 12px; font-weight: 800; color: ${p.cor}; min-width: 24px;">#${idx + 1}</span>
+                                    <input type="text" class="form-input rpg-edit-crit-nome" maxlength="120" value="${UI.escapeHtml(c.nome || '')}" placeholder="Nome do critério (ex: Passagem de Guarda)" style="flex: 1; min-width: 200px;">
+                                    <div style="display: inline-flex; gap: 4px;">
+                                        <button type="button" class="btn btn-secondary btn-sm" data-rpg-action="up-crit" data-pilar="${UI.escapeHtml(p.id)}" data-idx="${idx}" ${idx === 0 ? 'disabled' : ''} title="Mover para cima" style="padding: 4px 8px; font-size: 11px;">↑</button>
+                                        <button type="button" class="btn btn-secondary btn-sm" data-rpg-action="down-crit" data-pilar="${UI.escapeHtml(p.id)}" data-idx="${idx}" ${idx === pItems.length - 1 ? 'disabled' : ''} title="Mover para baixo" style="padding: 4px 8px; font-size: 11px;">↓</button>
+                                        <button type="button" class="btn btn-secondary btn-sm" data-rpg-action="rem-crit" data-pilar="${UI.escapeHtml(p.id)}" data-idx="${idx}" ${pItems.length <= 1 ? 'disabled' : ''} title="Remover critério" style="padding: 4px 8px; font-size: 11px; color: #fca5a5;">✕</button>
+                                    </div>
+                                </div>
+                                <div class="rpg-editor-criterion-labels">
+                                    <input type="text" class="form-input rpg-edit-crit-min" maxlength="120" value="${UI.escapeHtml(c.minLabel || '')}" placeholder="Legenda nota 0 (ex: Iniciante / Falha)" style="font-size: 12px;">
+                                    <input type="text" class="form-input rpg-edit-crit-max" maxlength="120" value="${UI.escapeHtml(c.maxLabel || '')}" placeholder="Legenda nota 10 (ex: Domínio Completo)" style="font-size: 12px;">
+                                    <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: #fbbf24; white-space: nowrap; cursor: pointer;">
+                                        <input type="checkbox" class="rpg-edit-crit-sparring" ${c.isSparring ? 'checked' : ''}>
+                                        <span>Sparring (teto 6)</span>
+                                    </label>
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+                `;
+            }).join('')}
+
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 16px; padding-top: 12px; border-top: 1px solid rgba(148,163,184,0.18);">
+                <button type="button" class="btn btn-secondary" data-rpg-action="back-list">Cancelar</button>
+                <button type="button" class="btn btn-primary" id="btn-salvar-rpg-formulario" data-rpg-action="save-form">
+                    💾 Salvar Questionário RPG
+                </button>
+            </div>
+        `;
     },
 
     async deleteAvaliacaoDesempenho(evalId) {

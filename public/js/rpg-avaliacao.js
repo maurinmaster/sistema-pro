@@ -134,8 +134,16 @@
         return { codigo: 'D', titulo: 'Iniciante', cor: '#94a3b8' };
     }
 
-    function calculateTotals(criteriosMap = {}, aptoSparring = true) {
+    function calculateTotals(criteriosMap = {}, aptoSparring = true, criteriaDef = CRITERIA) {
+        const activeCriteria = Array.isArray(criteriaDef) && criteriaDef.length > 0 ? criteriaDef : CRITERIA;
         const pilaresRaw = {
+            inteligencia: 0,
+            destreza: 0,
+            agilidade: 0,
+            forca: 0,
+            vitalidade: 0
+        };
+        const pillarCounts = {
             inteligencia: 0,
             destreza: 0,
             agilidade: 0,
@@ -144,20 +152,29 @@
         };
         const sparLocked = aptoSparring === false;
 
-        for (const c of CRITERIA) {
+        for (const c of activeCriteria) {
             let val = parseInt(criteriosMap[c.id], 10);
             if (isNaN(val) || val < 0) val = 0;
             if (val > CRITERIA_MAX) val = CRITERIA_MAX;
             if (sparLocked && c.isSparring && val > SPARRING_CAP) val = SPARRING_CAP;
-            pilaresRaw[c.pilar] += val;
+            if (pilaresRaw[c.pilar] !== undefined) {
+                pilaresRaw[c.pilar] += val;
+                pillarCounts[c.pilar] += 1;
+            }
         }
 
+        const normalizePillar = (pId) => {
+            const count = pillarCounts[pId] || 0;
+            if (count <= 0) return 0;
+            return Math.max(0, Math.min(20, Math.round((pilaresRaw[pId] / (count * CRITERIA_MAX)) * 20)));
+        };
+
         const pilares = {
-            inteligencia: Math.round(pilaresRaw.inteligencia / 2),
-            destreza: Math.round(pilaresRaw.destreza / 2),
-            agilidade: Math.round(pilaresRaw.agilidade / 2),
-            forca: Math.round(pilaresRaw.forca / 2),
-            vitalidade: Math.round(pilaresRaw.vitalidade / 2)
+            inteligencia: normalizePillar('inteligencia'),
+            destreza: normalizePillar('destreza'),
+            agilidade: normalizePillar('agilidade'),
+            forca: normalizePillar('forca'),
+            vitalidade: normalizePillar('vitalidade')
         };
 
         const total = pilares.inteligencia + pilares.destreza + pilares.agilidade + pilares.forca + pilares.vitalidade;
@@ -226,9 +243,10 @@
         }));
     }
 
-    function computeTrainingFocus(criteriosMap = null, pilares = {}) {
+    function computeTrainingFocus(criteriosMap = null, pilares = {}, criteriaDef = CRITERIA) {
         if (!criteriosMap || typeof criteriosMap !== 'object' || Array.isArray(criteriosMap)) return null;
-        const ranked = CRITERIA.map((c) => {
+        const activeCriteria = Array.isArray(criteriaDef) && criteriaDef.length > 0 ? criteriaDef : CRITERIA;
+        const ranked = activeCriteria.map((c) => {
             const pObj = PILLARS.find(p => p.id === c.pilar);
             const nota = Math.max(0, Math.min(CRITERIA_MAX, Number(criteriosMap[c.id] ?? 0) || 0));
             const pilarScore = Number(pilares?.[c.pilar] ?? 0) || 0;
@@ -248,7 +266,7 @@
         if (foco.length < 2) return null;
         const [c1, c2] = foco;
         const mensagem = (c1.nota === CRITERIA_MAX && c2.nota === CRITERIA_MAX)
-            ? 'Domínio máximo em todos os 20 critérios técnicos! Foco em consistência de combate.'
+            ? `Domínio máximo em todos os ${activeCriteria.length} critérios técnicos! Foco em consistência de combate.`
             : `Melhorar ${c1.nome} (${c1.nota}/${CRITERIA_MAX}) e ${c2.nome} (${c2.nota}/${CRITERIA_MAX}) para a próxima avaliação.`;
         return { titulo: 'Foco de Treino / Missão Atual', criterios: foco, mensagem };
     }
@@ -666,15 +684,16 @@
         }).join('');
     }
 
-    function renderCriteriaBreakdownHtml(criteriosMap = {}, aptoSparring = true) {
+    function renderCriteriaBreakdownHtml(criteriosMap = {}, aptoSparring = true, criteriaDef = CRITERIA) {
         if (!criteriosMap || typeof criteriosMap !== 'object') {
             return `<div style="font-size: 12px; color: #94a3b8;">Detalhamento de critérios indisponível.</div>`;
         }
+        const activeCriteria = Array.isArray(criteriaDef) && criteriaDef.length > 0 ? criteriaDef : CRITERIA;
         const sparLocked = aptoSparring === false;
         return `
             <div class="rpg-breakdown-grid">
                 ${PILLARS.map((pillar) => {
-                    const items = CRITERIA.filter(c => c.pilar === pillar.id);
+                    const items = activeCriteria.filter(c => c.pilar === pillar.id);
                     return `
                         <div class="rpg-breakdown-card" style="border-top: 2px solid ${pillar.cor};">
                             <div class="rpg-breakdown-title" style="color: ${pillar.cor};">
@@ -687,7 +706,7 @@
                                     return `
                                         <div class="rpg-breakdown-item">
                                             <span class="rpg-breakdown-name">
-                                                ${c.numero}. ${escapeHtml(c.nome)}
+                                                ${Number(c.numero) || ''}. ${escapeHtml(c.nome)}
                                                 ${c.isSparring ? '<span class="rpg-sparring-tag mini">SPARRING</span>' : ''}
                                             </span>
                                             <strong class="rpg-breakdown-score">${val}/${CRITERIA_MAX}${escapeHtml(lockNote)}</strong>
@@ -864,7 +883,8 @@
         ctx.fillText(academiaNome.toUpperCase(), 182, 114);
         ctx.font = '700 20px "Plus Jakarta Sans", sans-serif';
         ctx.fillStyle = '#38bdf8';
-        ctx.fillText('FICHA TÉCNICA RPG • MUAY THAI', 182, 148);
+        const subModalidade = String(atual.modalidade_nome || atual.formulario_nome || 'MUAY THAI').toUpperCase().slice(0, 26);
+        ctx.fillText(`FICHA TÉCNICA RPG • ${subModalidade}`, 182, 148);
 
         ctx.textAlign = 'right';
         ctx.font = '600 22px "Plus Jakarta Sans", sans-serif';

@@ -7,6 +7,8 @@
 
 const RPG_CRITERIA_MAX = 10;
 const RPG_SPARRING_CAP = 6;
+const MIN_CRITERIA_PER_PILLAR = 1;
+const MAX_CRITERIA_PER_PILLAR = 8;
 
 const RPG_PILLARS = [
     {
@@ -451,12 +453,13 @@ function computeRpgBadges(criteriosMap = null, aptoSparring = true) {
 /**
  * Identifica os 2 critérios de menor pontuação (desempatando pelo pilar com menor nota geral).
  */
-function computeTrainingFocus(criteriosMap = null, pilares = {}) {
+function computeTrainingFocus(criteriosMap = null, pilares = {}, criteriaDef = RPG_CRITERIA) {
     if (!criteriosMap || typeof criteriosMap !== 'object' || Array.isArray(criteriosMap)) {
         return null;
     }
 
-    const ranked = RPG_CRITERIA.map((criterion) => {
+    const activeCriteria = Array.isArray(criteriaDef) && criteriaDef.length > 0 ? criteriaDef : RPG_CRITERIA;
+    const ranked = activeCriteria.map((criterion) => {
         const raw = Number(criteriosMap[criterion.id] ?? 0);
         const nota = Number.isFinite(raw) ? Math.max(0, Math.min(RPG_CRITERIA_MAX, raw)) : 0;
         const pilarScore = Number(pilares?.[criterion.pilar] ?? 0) || 0;
@@ -481,7 +484,7 @@ function computeTrainingFocus(criteriosMap = null, pilares = {}) {
     const [c1, c2] = foco;
     const todosNoMaximo = c1.nota === RPG_CRITERIA_MAX && c2.nota === RPG_CRITERIA_MAX;
     const mensagem = todosNoMaximo
-        ? 'Domínio máximo em todos os 20 critérios técnicos! Foco em consistência de combate.'
+        ? `Domínio máximo em todos os ${activeCriteria.length} critérios técnicos! Foco em consistência de combate.`
         : `Melhorar ${c1.nome} (${c1.nota}/${RPG_CRITERIA_MAX}) e ${c2.nome} (${c2.nota}/${RPG_CRITERIA_MAX}) para a próxima avaliação.`;
 
     return {
@@ -662,20 +665,179 @@ function parseBooleanStrict(value) {
 }
 
 /**
+ * Gera um slug único válido para identificador de critério RPG.
+ */
+function slugifyCriterionId(nome, usedIds = new Set()) {
+    let base = String(nome || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 48);
+
+    if (!base || !/^[a-z]/.test(base)) {
+        base = `c_${base || 'criterio'}`.slice(0, 48);
+    }
+
+    let candidate = base;
+    let suffix = 2;
+    while (usedIds.has(candidate)) {
+        const suffixStr = `_${suffix}`;
+        candidate = `${base.slice(0, 48 - suffixStr.length)}${suffixStr}`;
+        suffix += 1;
+    }
+    usedIds.add(candidate);
+    return candidate;
+}
+
+/**
+ * Valida payload de criação/edição de questionário RPG customizável por modalidade.
+ */
+function validateRpgQuestionnairePayload(body = {}) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        return { error: 'Payload inválido para questionário RPG.', data: null };
+    }
+
+    const nome = String(body.nome || '').trim();
+    if (nome.length < 3 || nome.length > 120) {
+        return { error: 'O nome do questionário deve ter entre 3 e 120 caracteres.', data: null };
+    }
+
+    let descricao = null;
+    if (body.descricao !== undefined && body.descricao !== null && String(body.descricao).trim() !== '') {
+        descricao = String(body.descricao).trim().slice(0, 500);
+    }
+
+    let modalidadeId = null;
+    if (body.modalidade_id !== undefined && body.modalidade_id !== null && String(body.modalidade_id).trim() !== '') {
+        const parsedMod = Number(body.modalidade_id);
+        if (!Number.isInteger(parsedMod) || parsedMod <= 0) {
+            return { error: 'ID de modalidade inválido.', data: null };
+        }
+        modalidadeId = parsedMod;
+    }
+
+    const isPadrao = Boolean(parseBooleanStrict(body.is_padrao));
+
+    if (!Array.isArray(body.criterios) || body.criterios.length === 0) {
+        return { error: 'Informe a lista de critérios do questionário.', data: null };
+    }
+
+    const usedIds = new Set();
+    const byPillar = {};
+    RPG_PILLARS.forEach((p) => { byPillar[p.id] = []; });
+
+    for (let i = 0; i < body.criterios.length; i++) {
+        const item = body.criterios[i];
+        if (!item || typeof item !== 'object' || Array.isArray(item)) {
+            return { error: `Critério na posição ${i + 1} é inválido.`, data: null };
+        }
+
+        const pilar = String(item.pilar || '').trim().toLowerCase();
+        if (!PILLARS_BY_ID.has(pilar)) {
+            return { error: `Pilar inválido no critério ${i + 1}: "${item.pilar}".`, data: null };
+        }
+
+        const critNome = String(item.nome || '').trim();
+        if (critNome.length < 2 || critNome.length > 120) {
+            return { error: `O nome do critério ${i + 1} deve ter entre 2 e 120 caracteres.`, data: null };
+        }
+
+        const minLabelRaw = item.minLabel !== undefined && item.minLabel !== null ? String(item.minLabel).trim() : '';
+        const maxLabelRaw = item.maxLabel !== undefined && item.maxLabel !== null ? String(item.maxLabel).trim() : '';
+
+        let critId = '';
+        const rawId = typeof item.id === 'string' ? item.id.trim() : '';
+        if (rawId && /^[a-z][a-z0-9_]{1,59}$/.test(rawId) && !rawId.startsWith('_') && !usedIds.has(rawId)) {
+            critId = rawId;
+            usedIds.add(critId);
+        } else {
+            critId = slugifyCriterionId(critNome, usedIds);
+        }
+
+        byPillar[pilar].push({
+            id: critId,
+            pilar,
+            nome: critNome,
+            isSparring: Boolean(parseBooleanStrict(item.isSparring)),
+            minLabel: (minLabelRaw || 'Iniciante / Falha').slice(0, 120),
+            maxLabel: (maxLabelRaw || 'Domínio Completo').slice(0, 120)
+        });
+    }
+
+    for (const pillar of RPG_PILLARS) {
+        const list = byPillar[pillar.id];
+        if (list.length < MIN_CRITERIA_PER_PILLAR) {
+            return {
+                error: `O pilar "${pillar.nome}" precisa ter pelo menos ${MIN_CRITERIA_PER_PILLAR} critério.`,
+                data: null
+            };
+        }
+        if (list.length > MAX_CRITERIA_PER_PILLAR) {
+            return {
+                error: `O pilar "${pillar.nome}" pode ter no máximo ${MAX_CRITERIA_PER_PILLAR} critérios.`,
+                data: null
+            };
+        }
+    }
+
+    const orderedCriteria = [];
+    let num = 1;
+    for (const pillar of RPG_PILLARS) {
+        for (const crit of byPillar[pillar.id]) {
+            orderedCriteria.push({
+                numero: num++,
+                ...crit
+            });
+        }
+    }
+
+    return {
+        error: null,
+        data: {
+            nome,
+            descricao,
+            modalidade_id: modalidadeId,
+            is_padrao: isPadrao,
+            criterios: orderedCriteria
+        }
+    };
+}
+
+/**
+ * Retorna o modelo oficial padrão de Muay Thai (20 critérios).
+ */
+function getDefaultRpgQuestionnaireTemplate() {
+    return {
+        nome: 'Muay Thai — Oficial (Padrão)',
+        descricao: 'Questionário técnico oficial de 20 critérios (4 por pilar) com trava de sparring.',
+        modalidade_id: null,
+        is_padrao: true,
+        criterios: RPG_CRITERIA.map(c => ({ ...c }))
+    };
+}
+
+/**
  * Normaliza mapa de critérios para a escala atual 0..10, convertendo automaticamente
  * avaliações antigas gravadas na escala legada 0..5.
  */
-function normalizeCriteriaToScale10(rawCriteria, scoreTotal = null) {
+function normalizeCriteriaToScale10(rawCriteria, scoreTotal = null, criteriaDef = RPG_CRITERIA) {
     if (!rawCriteria || typeof rawCriteria !== 'object' || Array.isArray(rawCriteria)) {
         return null;
     }
+
+    const embeddedDef = Array.isArray(rawCriteria._criterios_def) && rawCriteria._criterios_def.length > 0
+        ? rawCriteria._criterios_def
+        : null;
+    const activeCriteria = embeddedDef || (Array.isArray(criteriaDef) && criteriaDef.length > 0 ? criteriaDef : RPG_CRITERIA);
 
     const explicitMax = Number(rawCriteria._escala_max);
     let maxVal = 0;
     let sumVal = 0;
     const clean = {};
 
-    for (const c of RPG_CRITERIA) {
+    for (const c of activeCriteria) {
         const raw = Number(rawCriteria[c.id] ?? 0);
         const val = Number.isFinite(raw) ? Math.max(0, Math.min(RPG_CRITERIA_MAX, Math.round(raw))) : 0;
         clean[c.id] = val;
@@ -688,6 +850,7 @@ function normalizeCriteriaToScale10(rawCriteria, scoreTotal = null) {
         : null;
 
     const isLegacyScale5 = (
+        !embeddedDef &&
         explicitMax !== RPG_CRITERIA_MAX &&
         maxVal <= 5 &&
         sumVal > 0 &&
@@ -697,7 +860,7 @@ function normalizeCriteriaToScale10(rawCriteria, scoreTotal = null) {
     );
 
     if (isLegacyScale5) {
-        for (const c of RPG_CRITERIA) {
+        for (const c of activeCriteria) {
             clean[c.id] = Math.min(RPG_CRITERIA_MAX, clean[c.id] * 2);
         }
     }
@@ -707,9 +870,9 @@ function normalizeCriteriaToScale10(rawCriteria, scoreTotal = null) {
 
 /**
  * Valida, aplica a trava de sparring (máx 6 nos critérios [SPARRING] quando apto_sparring = false),
- * calcula os 5 pilares (0..20), score_total (0..100) e Rank.
+ * calcula os 5 pilares normalizados (0..20 por pilar), score_total (0..100) e Rank.
  */
-function evaluateRpgPayload(body = {}) {
+function evaluateRpgPayload(body = {}, options = {}) {
     const aptoSparring = parseBooleanStrict(body.apto_sparring);
     if (aptoSparring === null) {
         return {
@@ -718,11 +881,16 @@ function evaluateRpgPayload(body = {}) {
         };
     }
 
+    const questionnaire = options && options.questionnaire && Array.isArray(options.questionnaire.criterios) && options.questionnaire.criterios.length > 0
+        ? options.questionnaire
+        : null;
+    const activeCriteria = questionnaire ? questionnaire.criterios : RPG_CRITERIA;
+
     const rawCriterios = body.criterios;
     if (!rawCriterios || typeof rawCriterios !== 'object' || Array.isArray(rawCriterios)) {
         return {
             valid: false,
-            error: 'Informe as notas (0 a 10) para todos os 20 critérios técnicos RPG.'
+            error: `Informe as notas (0 a 10) para todos os ${activeCriteria.length} critérios técnicos RPG.`
         };
     }
 
@@ -734,9 +902,16 @@ function evaluateRpgPayload(body = {}) {
         forca: 0,
         vitalidade: 0
     };
+    const pillarCounts = {
+        inteligencia: 0,
+        destreza: 0,
+        agilidade: 0,
+        forca: 0,
+        vitalidade: 0
+    };
     let travaSparringAplicada = false;
 
-    for (const criterion of RPG_CRITERIA) {
+    for (const criterion of activeCriteria) {
         const rawVal = rawCriterios[criterion.id];
         if (rawVal === undefined || rawVal === null || rawVal === '') {
             return {
@@ -760,15 +935,24 @@ function evaluateRpgPayload(body = {}) {
         }
 
         criteriosSanitizados[criterion.id] = finalVal;
-        pilaresRaw[criterion.pilar] += finalVal;
+        if (pilaresRaw[criterion.pilar] !== undefined) {
+            pilaresRaw[criterion.pilar] += finalVal;
+            pillarCounts[criterion.pilar] += 1;
+        }
     }
 
+    const normalizePillar = (pId) => {
+        const count = pillarCounts[pId] || 0;
+        if (count <= 0) return 0;
+        return Math.max(0, Math.min(20, Math.round((pilaresRaw[pId] / (count * RPG_CRITERIA_MAX)) * 20)));
+    };
+
     const pilares = {
-        inteligencia: Math.round(pilaresRaw.inteligencia / 2),
-        destreza: Math.round(pilaresRaw.destreza / 2),
-        agilidade: Math.round(pilaresRaw.agilidade / 2),
-        forca: Math.round(pilaresRaw.forca / 2),
-        vitalidade: Math.round(pilaresRaw.vitalidade / 2)
+        inteligencia: normalizePillar('inteligencia'),
+        destreza: normalizePillar('destreza'),
+        agilidade: normalizePillar('agilidade'),
+        forca: normalizePillar('forca'),
+        vitalidade: normalizePillar('vitalidade')
     };
 
     const scoreTotal = (
@@ -782,7 +966,7 @@ function evaluateRpgPayload(body = {}) {
     const arquetipo = computeFighterArchetype(pilares, scoreTotal);
     const badges = computeRpgBadges(criteriosSanitizados, aptoSparring);
     const badgesDesbloqueadas = badges.filter(b => b.desbloqueada);
-    const focoEvolucao = computeTrainingFocus(criteriosSanitizados, pilares);
+    const focoEvolucao = computeTrainingFocus(criteriosSanitizados, pilares, activeCriteria);
 
     let dataAval = body.data_avaliacao;
     if (!dataAval || !/^\d{4}-\d{2}-\d{2}$/.test(String(dataAval).trim())) {
@@ -794,19 +978,61 @@ function evaluateRpgPayload(body = {}) {
     const rawObs = body.observacoes_instrutor !== undefined ? body.observacoes_instrutor : body.observacoes;
     const observacoesInstrutor = rawObs ? String(rawObs).trim().substring(0, 1000) : null;
 
-    // Equivalentes legados (0..10) apenas para manter colunas antigas NOT NULL consistentes
-    const notaClinch = Number((((criteriosSanitizados.dominio_clinch_tatico + criteriosSanitizados.forca_isometrica_clinch + criteriosSanitizados.saidas_clinch) / 30) * 10).toFixed(1));
-    const notaSocos = Number((((criteriosSanitizados.precisao + criteriosSanitizados.explosao_combinacoes) / 20) * 10).toFixed(1));
-    const notaChutes = Number((((criteriosSanitizados.velocidade_execucao + criteriosSanitizados.potencia_impacto) / 20) * 10).toFixed(1));
-    const notaPostura = Number((((criteriosSanitizados.postura_base + criteriosSanitizados.defesas) / 20) * 10).toFixed(1));
+    // Equivalentes legados (0..10) sem risco de NaN em questionários customizados
+    const avgOrPillarFallback = (ids, pillarScore) => {
+        const vals = ids
+            .map(id => criteriosSanitizados[id])
+            .filter(v => v !== undefined && Number.isFinite(Number(v)))
+            .map(Number);
+        if (vals.length === ids.length && vals.length > 0) {
+            const sum = vals.reduce((a, b) => a + b, 0);
+            return Number((sum / vals.length).toFixed(1));
+        }
+        return Number(((Number(pillarScore || 0) / 20) * 10).toFixed(1));
+    };
+
+    const notaClinch = avgOrPillarFallback(['dominio_clinch_tatico', 'forca_isometrica_clinch', 'saidas_clinch'], pilares.inteligencia);
+    const notaSocos = avgOrPillarFallback(['precisao', 'explosao_combinacoes'], pilares.destreza);
+    const notaChutes = avgOrPillarFallback(['velocidade_execucao', 'potencia_impacto'], pilares.agilidade);
+    const notaPostura = avgOrPillarFallback(['postura_base', 'defesas'], pilares.forca);
     const notaClinchSparring = Number((((pilares.destreza + pilares.inteligencia) / 40) * 10).toFixed(1));
     const notaCondicionamento = Number(((pilares.vitalidade / 20) * 10).toFixed(1));
+
+    const formularioId = questionnaire && questionnaire.id ? Number(questionnaire.id) : null;
+    const formularioNome = questionnaire && questionnaire.nome ? String(questionnaire.nome) : 'Muay Thai — Oficial (Padrão)';
+    const modalidadeId = questionnaire && questionnaire.modalidade_id ? Number(questionnaire.modalidade_id) : null;
+    const modalidadeNome = questionnaire && questionnaire.modalidade_nome ? String(questionnaire.modalidade_nome) : null;
+    const compactDef = activeCriteria.map((c, idx) => ({
+        numero: Number(c.numero) || (idx + 1),
+        id: c.id,
+        pilar: c.pilar,
+        nome: c.nome,
+        isSparring: Boolean(c.isSparring),
+        minLabel: c.minLabel || 'Iniciante / Falha',
+        maxLabel: c.maxLabel || 'Domínio Completo'
+    }));
+
+    const criteriosJsonPayload = {
+        ...criteriosSanitizados,
+        _escala_max: RPG_CRITERIA_MAX,
+        _formulario_id: formularioId,
+        _formulario_nome: formularioNome,
+        _modalidade_id: modalidadeId,
+        _modalidade_nome: modalidadeNome,
+        _criterios_def: compactDef
+    };
 
     return {
         valid: true,
         data: {
             modelo_avaliacao: 'rpg',
             escala_criterios: RPG_CRITERIA_MAX,
+            formulario_id: formularioId,
+            formulario_nome: formularioNome,
+            modalidade_id: modalidadeId,
+            modalidade_nome: modalidadeNome,
+            criterios_definicao: compactDef,
+            criterios_json_payload: criteriosJsonPayload,
             data_avaliacao: dataAval,
             apto_sparring: aptoSparring,
             trava_sparring_aplicada: travaSparringAplicada,
@@ -860,7 +1086,15 @@ function normalizeRpgRow(dbRow = {}) {
     const scoreTotal = Number(dbRow.score_total || 0);
     const rankInfo = classifyRpgRank(scoreTotal);
     const criteriosRaw = safeParseCriteriaJson(dbRow.criterios_json || dbRow.criterios);
-    const criterios = isRpg ? normalizeCriteriaToScale10(criteriosRaw, scoreTotal) : criteriosRaw;
+    const embeddedDef = (criteriosRaw && Array.isArray(criteriosRaw._criterios_def) && criteriosRaw._criterios_def.length > 0)
+        ? criteriosRaw._criterios_def
+        : null;
+    const rowDef = (Array.isArray(dbRow.criterios_definicao) && dbRow.criterios_definicao.length > 0)
+        ? dbRow.criterios_definicao
+        : null;
+    const criteriosDef = embeddedDef || rowDef || RPG_CRITERIA;
+
+    const criterios = isRpg ? normalizeCriteriaToScale10(criteriosRaw, scoreTotal, criteriosDef) : criteriosRaw;
     const pilares = {
         inteligencia: Number(dbRow.score_inteligencia || 0),
         destreza: Number(dbRow.score_destreza || 0),
@@ -872,13 +1106,23 @@ function normalizeRpgRow(dbRow = {}) {
     const arquetipo = isRpg ? computeFighterArchetype(pilares, scoreTotal) : null;
     const badges = isRpg ? computeRpgBadges(criterios, aptoSparring) : computeRpgBadges(null, false);
     const badgesDesbloqueadas = badges.filter(b => b.desbloqueada);
-    const focoEvolucao = isRpg ? computeTrainingFocus(criterios, pilares) : null;
+    const focoEvolucao = isRpg ? computeTrainingFocus(criterios, pilares, criteriosDef) : null;
+
+    const formularioId = dbRow.formulario_id ?? (criteriosRaw ? criteriosRaw._formulario_id : null) ?? null;
+    const formularioNome = dbRow.formulario_nome ?? (criteriosRaw ? criteriosRaw._formulario_nome : null) ?? 'Muay Thai — Oficial (Padrão)';
+    const modalidadeId = dbRow.modalidade_id ?? (criteriosRaw ? criteriosRaw._modalidade_id : null) ?? null;
+    const modalidadeNome = dbRow.modalidade_nome ?? (criteriosRaw ? criteriosRaw._modalidade_nome : null) ?? null;
 
     return {
         ...dbRow,
         is_rpg: isRpg,
         escala_criterios: RPG_CRITERIA_MAX,
         modelo_avaliacao: isRpg ? 'rpg' : 'legado',
+        formulario_id: formularioId ? Number(formularioId) : null,
+        formulario_nome: formularioNome,
+        modalidade_id: modalidadeId ? Number(modalidadeId) : null,
+        modalidade_nome: modalidadeNome,
+        criterios_definicao: criteriosDef,
         apto_sparring: aptoSparring,
         pilares,
         score_total: scoreTotal,
@@ -920,6 +1164,8 @@ function computeRpgDeltas(currentEval, previousEval) {
 module.exports = {
     RPG_CRITERIA_MAX,
     RPG_SPARRING_CAP,
+    MIN_CRITERIA_PER_PILLAR,
+    MAX_CRITERIA_PER_PILLAR,
     RPG_PILLARS,
     RPG_CRITERIA,
     CRITERIA_BY_ID,
@@ -932,6 +1178,9 @@ module.exports = {
     computeRpgBadges,
     computeTrainingFocus,
     evaluateExamProgressionLock,
+    slugifyCriterionId,
+    validateRpgQuestionnairePayload,
+    getDefaultRpgQuestionnaireTemplate,
     normalizeCriteriaToScale10,
     evaluateRpgPayload,
     normalizeRpgRow,
