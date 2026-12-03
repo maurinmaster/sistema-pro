@@ -281,6 +281,42 @@ function hasValidImageSignature(filePath) {
     }
 }
 
+/**
+ * Formata nome completo em Title Case padronizado (preservando preposições PT-BR)
+ * e gera versão compacta (Nome + Sobrenome) para evitar cortes com reticências.
+ */
+function formatShortDisplayName(fullName) {
+    const raw = String(fullName || '').trim().replace(/\s+/g, ' ');
+    if (!raw) return { shortName: 'Aluno', fullFormatted: 'Aluno' };
+
+    const lowercaseWords = new Set(['da', 'de', 'do', 'das', 'dos', 'e']);
+    const words = raw.split(' ').map((word, idx) => {
+        const lower = word.toLowerCase();
+        if (idx > 0 && lowercaseWords.has(lower)) {
+            return lower;
+        }
+        return lower.charAt(0).toUpperCase() + lower.slice(1);
+    });
+
+    const fullFormatted = words.join(' ');
+    if (words.length <= 2) {
+        return { shortName: fullFormatted, fullFormatted };
+    }
+
+    const first = words[0];
+    const second = words[1];
+    const last = words[words.length - 1];
+
+    if (!lowercaseWords.has(second.toLowerCase())) {
+        const composedThree = `${first} ${second} ${last}`;
+        if (composedThree.length <= 22) {
+            return { shortName: composedThree, fullFormatted };
+        }
+    }
+
+    return { shortName: `${first} ${last}`, fullFormatted };
+}
+
 module.exports = {
     calculateAge,
     validateMinorGuardian,
@@ -291,5 +327,6 @@ module.exports = {
     parseDueDay,
     computeNextDueDate,
     calculateCompetenceInvoiceAmount,
-    hasValidImageSignature
+    hasValidImageSignature,
+    formatShortDisplayName
 };

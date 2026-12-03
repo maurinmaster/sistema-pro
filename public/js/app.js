@@ -125,6 +125,34 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (btnCloseSidebar) btnCloseSidebar.addEventListener('click', closeSidebarMobile);
     if (backdropEl) backdropEl.addEventListener('click', closeSidebarMobile);
 
+    // Menu agrupado de ações secundárias do Topbar no mobile (WhatsApp / Enviar Aviso)
+    const btnTopbarMore = document.getElementById('btn-topbar-more-mobile');
+    const topbarSecMenu = document.getElementById('topbar-secondary-menu');
+    const topbarSecWrap = document.getElementById('topbar-secondary-wrap');
+
+    function closeTopbarMoreMenu() {
+        if (topbarSecMenu) topbarSecMenu.classList.remove('open');
+        if (btnTopbarMore) btnTopbarMore.setAttribute('aria-expanded', 'false');
+    }
+
+    if (btnTopbarMore && topbarSecMenu) {
+        btnTopbarMore.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const isOpen = topbarSecMenu.classList.toggle('open');
+            btnTopbarMore.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+        });
+
+        topbarSecMenu.addEventListener('click', () => {
+            closeTopbarMoreMenu();
+        });
+
+        document.addEventListener('click', (e) => {
+            if (topbarSecWrap && !topbarSecWrap.contains(e.target)) {
+                closeTopbarMoreMenu();
+            }
+        });
+    }
+
     // Submissão do Form de Promoção / Graduação
     const formPromo = document.getElementById('form-promocao');
     if (formPromo) {
@@ -198,6 +226,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Lei de Jakob: Fechamento de modais ativos e menu lateral ao pressionar a tecla ESC
     document.addEventListener('keydown', (e) => {
         if (e.key !== 'Escape') return;
+
+        // Fecha dropdown de ações secundárias do topbar no mobile se estiver aberto
+        if (topbarSecMenu && topbarSecMenu.classList.contains('open')) {
+            closeTopbarMoreMenu();
+            return;
+        }
 
         // Fecha drawer mobile se estiver aberto
         if (sidebarEl && sidebarEl.classList.contains('open')) {

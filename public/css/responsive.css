@@ -335,27 +335,85 @@
     }
 
     .topbar-actions {
-        gap: 8px;
+        gap: 6px;
         flex-shrink: 0;
     }
 
     .topbar-actions .btn {
-        min-width: 40px;
-        min-height: 40px;
-        width: 40px;
-        height: 40px;
-        padding: 0;
+        min-height: 36px;
+        height: 36px;
+        padding: 0 10px;
         justify-content: center;
         align-items: center;
-    }
-
-    .topbar-actions .btn span {
-        display: none;
+        font-size: 11.5px;
+        gap: 5px;
     }
 
     .topbar-actions .btn svg {
-        width: 18px;
-        height: 18px;
+        width: 15px;
+        height: 15px;
+        flex-shrink: 0;
+    }
+
+    .btn-label-desktop {
+        display: none;
+    }
+
+    .btn-label-mobile {
+        display: inline;
+    }
+
+    .topbar-secondary-wrap {
+        display: block;
+        position: relative;
+    }
+
+    .topbar-more-btn {
+        display: inline-flex;
+        width: 36px;
+        min-width: 36px;
+        padding: 0 !important;
+    }
+
+    .topbar-secondary-menu {
+        display: none;
+        position: absolute;
+        top: calc(100% + 8px);
+        right: 0;
+        min-width: 175px;
+        background: #0f172a;
+        border: 1px solid var(--border-highlight);
+        border-radius: 12px;
+        padding: 6px;
+        box-shadow: 0 16px 32px rgba(2, 6, 23, 0.75);
+        z-index: 260;
+        flex-direction: column;
+        gap: 4px;
+    }
+
+    .topbar-secondary-menu.open {
+        display: flex;
+    }
+
+    .topbar-secondary-menu .btn {
+        width: 100%;
+        justify-content: flex-start;
+        padding: 8px 10px;
+        height: auto;
+        min-height: 38px;
+        font-size: 12.5px;
+        background: transparent;
+        border-color: transparent;
+    }
+
+    .topbar-secondary-menu .btn:hover {
+        background: rgba(56, 189, 248, 0.12);
+    }
+
+    .dashboard-charts-grid {
+        grid-template-columns: 1fr;
+        gap: 14px;
+        margin-bottom: 16px;
     }
 
     /* Compactar verticalmente o grid de KPIs em < 768px */

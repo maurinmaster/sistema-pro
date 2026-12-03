@@ -3822,6 +3822,49 @@ test('Edição de Avaliação RPG Existente: RBAC, Validação de Parâmetros e 
     }
 });
 
+test('Dashboard e Header Mobile (Auditoria 8 Pontos): Formatação de Nomes, Métricas GMT-3, Contraste e Modalidade Única', () => {
+    const domainRules = require('../services/domainRules');
+
+    // 1. Formatação padronizada Title Case + Nome Curto
+    const n1 = domainRules.formatShortDisplayName('ANDERSON DA LUZ CORREIA');
+    assert.equal(n1.shortName, 'Anderson Correia');
+    assert.equal(n1.fullFormatted, 'Anderson da Luz Correia');
+
+    const n2 = domainRules.formatShortDisplayName('Davi Almeida');
+    assert.equal(n2.shortName, 'Davi Almeida');
+
+    const n3 = domainRules.formatShortDisplayName('Luís Felipe Silva Menezes Cosme Silva');
+    assert.equal(n3.shortName, 'Luís Felipe Silva');
+    assert.equal(n3.shortName.includes('...'), false);
+
+    // 2. Backend dashboard (GMT-3, faturas a vencer, união matrículas+graduações, graduações/horários, sem LIMIT na frequência)
+    const dashRouteSrc = fs.readFileSync(path.join(__dirname, '../routes/dashboard.js'), 'utf8');
+    assert.ok(dashRouteSrc.includes('checkinSmartService.getBrazilNowParts()'));
+    assert.ok(dashRouteSrc.includes('alunos_a_vencer'));
+    assert.ok(dashRouteSrc.includes('valor_a_vencer_mes'));
+    assert.ok(dashRouteSrc.includes('planos_modalidades'));
+    assert.ok(dashRouteSrc.includes('graduacoes_dist'));
+    assert.ok(dashRouteSrc.includes('horarios_dist'));
+    assert.equal(/graficoFrequencia[\s\S]*LIMIT\s+10/i.test(dashRouteSrc), false);
+
+    // 3. Frontend dashboard, index.html e CSS (contraste, escala 1.15, ranking sequencial, modalidade única, header agrupado)
+    const dashJsSrc = fs.readFileSync(path.join(__dirname, '../public/js/dashboard.js'), 'utf8');
+    const indexHtmlSrc = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+    const styleCssSrc = fs.readFileSync(path.join(__dirname, '../public/css/style.css'), 'utf8');
+    const respCssSrc = fs.readFileSync(path.join(__dirname, '../public/css/responsive.css'), 'utf8');
+
+    assert.ok(dashJsSrc.includes('Math.ceil(maxVal * 1.15)'));
+    assert.ok(dashJsSrc.includes('const rankPos = idx + 1;'));
+    assert.ok(dashJsSrc.includes('renderDistributionCard'));
+    assert.ok(dashJsSrc.includes('a vencer'));
+    assert.ok(indexHtmlSrc.includes('id="stat-inadimplentes-meta"'));
+    assert.ok(indexHtmlSrc.includes('id="stat-receita-meta"'));
+    assert.ok(indexHtmlSrc.includes('id="btn-topbar-more-mobile"'));
+    assert.ok(indexHtmlSrc.includes('id="dashboard-dist-toggle"'));
+    assert.ok(styleCssSrc.includes('color: #cbd5e1;'));
+    assert.ok(respCssSrc.includes('.topbar-secondary-menu.open'));
+});
+
 test.after(async () => {
     try {
         await pool.end();

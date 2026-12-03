@@ -1,11 +1,66 @@
 // Módulo de Estatísticas e Dashboard
 const DashboardModule = {
     kpiEventsBound: false,
+    distEventsBound: false,
+    lastDashboardData: null,
+    distMode: 'graduacoes',
 
     async init() {
         this.bindKpiNavigation();
+        this.bindDistributionToggle();
         if (!API.getToken()) return;
         await this.loadDashboard();
+    },
+
+    formatShortDisplayName(fullName) {
+        const raw = String(fullName || '').trim().replace(/\s+/g, ' ');
+        if (!raw) return { shortName: 'Aluno', fullFormatted: 'Aluno' };
+
+        const lowercaseWords = new Set(['da', 'de', 'do', 'das', 'dos', 'e']);
+        const words = raw.split(' ').map((word, idx) => {
+            const lower = word.toLowerCase();
+            if (idx > 0 && lowercaseWords.has(lower)) {
+                return lower;
+            }
+            return lower.charAt(0).toUpperCase() + lower.slice(1);
+        });
+
+        const fullFormatted = words.join(' ');
+        if (words.length <= 2) {
+            return { shortName: fullFormatted, fullFormatted };
+        }
+
+        const first = words[0];
+        const second = words[1];
+        const last = words[words.length - 1];
+
+        if (!lowercaseWords.has(second.toLowerCase())) {
+            const composedThree = `${first} ${second} ${last}`;
+            if (composedThree.length <= 22) {
+                return { shortName: composedThree, fullFormatted };
+            }
+        }
+
+        return { shortName: `${first} ${last}`, fullFormatted };
+    },
+
+    bindDistributionToggle() {
+        if (this.distEventsBound) return;
+        this.distEventsBound = true;
+
+        const toggleWrap = document.getElementById('dashboard-dist-toggle');
+        if (!toggleWrap) return;
+
+        toggleWrap.addEventListener('click', (e) => {
+            const btn = e.target.closest('button[data-dist-mode]');
+            if (!btn) return;
+            const nextMode = btn.getAttribute('data-dist-mode');
+            if (!nextMode || nextMode === this.distMode) return;
+            this.distMode = nextMode;
+            if (this.lastDashboardData) {
+                this.renderDistributionCard(this.lastDashboardData);
+            }
+        });
     },
 
     bindKpiNavigation() {
@@ -113,6 +168,7 @@ const DashboardModule = {
     },
 
     renderStats(data) {
+        this.lastDashboardData = data;
         const { alunos, presencas, financeiro, modalidades, frequencia_semanal, top_assiduos, pendencias } = data;
 
         // KPI Cards
@@ -125,6 +181,10 @@ const DashboardModule = {
         }
 
         const inadimplentesNum = Number(pendencias?.financeiro_inadimplentes ?? financeiro?.alunos_inadimplentes ?? 0);
+        const alunosAVencerNum = Number(financeiro?.alunos_a_vencer || 0);
+        const valorAVencerMes = Number(financeiro?.valor_a_vencer_mes || 0);
+        const receitaMesVal = Number(financeiro?.receita_mes || 0);
+
         const sidebarFinPendentes = document.getElementById('total-financeiro-pendentes-count');
         if (sidebarFinPendentes) {
             const podeVerFinanceiro = !window.AuthModule || AuthModule.can('manage_financeiro');
@@ -156,78 +216,188 @@ const DashboardModule = {
         document.getElementById('stat-checkins-hoje').textContent = presencas.checkins_hoje || 0;
         document.getElementById('stat-menores').textContent = alunos.menores_idade || 0;
         document.getElementById('stat-inadimplentes').textContent = inadimplentesNum;
-        document.getElementById('stat-receita').textContent = UI.formatCurrency(financeiro.receita_mes || 0);
+        document.getElementById('stat-receita').textContent = UI.formatCurrency(receitaMesVal);
 
-        // Gráfico de frequência semanal (sempre exibe 7 dias e usa teto mínimo de 10 para proporção visual)
+        // Subtítulo claro diferenciando Vencidos vs Em aberto / A vencer
+        const inadMetaEl = document.getElementById('stat-inadimplentes-meta');
+        if (inadMetaEl) {
+            if (inadimplentesNum > 0) {
+                inadMetaEl.className = 'danger';
+                inadMetaEl.textContent = alunosAVencerNum > 0
+                    ? `${inadimplentesNum} vencido(s) • ${alunosAVencerNum} a vencer`
+                    : `${inadimplentesNum} com fatura vencida`;
+            } else if (alunosAVencerNum > 0) {
+                inadMetaEl.className = 'warning';
+                inadMetaEl.textContent = `0 vencidos • ${alunosAVencerNum} a vencer`;
+            } else {
+                inadMetaEl.className = 'positive';
+                inadMetaEl.textContent = '0 vencidos • tudo em dia';
+            }
+        }
+
+        const recMetaEl = document.getElementById('stat-receita-meta');
+        if (recMetaEl) {
+            if (valorAVencerMes > 0) {
+                recMetaEl.textContent = `Pago no mês • + ${UI.formatCurrency(valorAVencerMes)} a vencer`;
+            } else if (financeiro?.competencia_atual) {
+                const [yr, mo] = String(financeiro.competencia_atual).split('-');
+                recMetaEl.textContent = `Arrecadado em ${mo}/${yr}`;
+            } else {
+                recMetaEl.textContent = 'Arrecadado na competência';
+            }
+        }
+
+        // Gráfico de frequência semanal (escala proporcional com folga acima do pico real para nunca parecer travada em 10)
         const freqContainer = document.getElementById('dashboard-frequencia-bars');
+        const freqSubEl = document.getElementById('dashboard-frequencia-sub');
         if (freqContainer) {
             const series = this.buildWeekSeries(frequencia_semanal);
-            const maxRef = Math.max(...series.map(f => Number(f.total) || 0), 10);
+            const maxVal = Math.max(...series.map(f => Number(f.total) || 0), 0);
+            const maxRef = maxVal > 0 ? Math.max(Math.ceil(maxVal * 1.15), 10) : 10;
+            const totalSemanaSoma = series.reduce((acc, item) => acc + (Number(item.total) || 0), 0);
+
+            if (freqSubEl) {
+                freqSubEl.textContent = `${totalSemanaSoma} check-ins nos últimos 7 dias`;
+            }
 
             freqContainer.innerHTML = series.map(f => {
                 const total = Number(f.total) || 0;
                 const pct = total > 0 ? Math.max(Math.round((total / maxRef) * 100), 6) : 0;
-                const valColor = total > 0 ? 'var(--primary-light)' : 'var(--text-muted)';
+                const valColor = total > 0 ? 'var(--primary-light)' : '#94a3b8';
                 return `
-                    <div style="display: flex; flex-direction: column; align-items: center; flex: 1; min-width: 0; gap: 8px;">
-                        <span style="font-size: 11px; font-weight: 700; color: ${valColor};">${total}</span>
-                        <div style="width: 100%; max-width: 32px; height: 120px; background: rgba(30, 41, 59, 0.6); border-radius: 4px; display: flex; align-items: flex-end; overflow: hidden;">
+                    <div title="${UI.escapeHtml(f.dia)}: ${total} ${total === 1 ? 'check-in aprovado' : 'check-ins aprovados'}"
+                         style="display: flex; flex-direction: column; align-items: center; flex: 1; min-width: 0; gap: 8px;">
+                        <span style="font-size: 11.5px; font-weight: 700; color: ${valColor};">${total}</span>
+                        <div style="width: 100%; max-width: 32px; height: 120px; background: rgba(30, 41, 59, 0.65); border-radius: 4px; display: flex; align-items: flex-end; overflow: hidden;">
                             <div style="width: 100%; height: ${pct}%; background: linear-gradient(180deg, var(--primary-light) 0%, var(--primary) 100%); border-radius: 4px 4px 0 0; transition: height 0.5s ease;"></div>
                         </div>
-                        <span style="font-size: 11px; color: var(--text-muted); white-space: nowrap;">${UI.escapeHtml(f.dia)}</span>
+                        <span style="font-size: 11px; color: #cbd5e1; white-space: nowrap;">${UI.escapeHtml(f.dia)}</span>
                     </div>
                 `;
             }).join('');
         }
 
-        // Top Assíduos (com pluralização correta e tratamento de empates)
+        // Top Assíduos (numeração sequencial limpa #1..#5 sem pular posição + Nome padronizado)
         const topContainer = document.getElementById('dashboard-top-assiduos');
         if (topContainer && top_assiduos) {
             if (top_assiduos.length === 0) {
-                topContainer.innerHTML = `<div style="color: var(--text-muted); font-size: 13px; padding: 12px 0;">Nenhum treino registrado nos últimos 30 dias.</div>`;
+                topContainer.innerHTML = `<div style="color: #94a3b8; font-size: 13px; padding: 12px 0;">Nenhum treino registrado nos últimos 30 dias.</div>`;
             } else {
-                let currentRank = 1;
                 let prevTreinos = null;
 
                 topContainer.innerHTML = top_assiduos.map((a, idx) => {
                     const treinos = Number(a.total_treinos) || 0;
-                    if (idx > 0 && treinos !== prevTreinos) {
-                        currentRank = idx + 1;
-                    }
+                    const isTie = idx > 0 && treinos === prevTreinos;
                     prevTreinos = treinos;
+                    const rankPos = idx + 1;
 
-                    const fallbackAvatar = 'https://ui-avatars.com/api/?name=' + encodeURIComponent(a.nome_completo || 'Aluno');
+                    const nameInfo = this.formatShortDisplayName(a.nome_completo);
+                    const fallbackAvatar = 'https://ui-avatars.com/api/?name=' + encodeURIComponent(nameInfo.shortName || 'Aluno');
                     const safeAvatar = UI.sanitizeUrl(a.foto_perfil_url, fallbackAvatar);
                     const treinoLabel = `${treinos} ${treinos === 1 ? 'treino' : 'treinos'}`;
 
                     return `
                         <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border-color);">
-                            <div style="display: flex; align-items: center; gap: 10px; min-width: 0;">
-                                <span style="font-family: var(--font-heading); font-weight: 800; font-size: 14px; color: ${currentRank === 1 ? 'var(--accent)' : 'var(--text-muted)'}; flex-shrink: 0;">#${currentRank}</span>
+                            <div style="display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1;">
+                                <span style="font-family: var(--font-heading); font-weight: 800; font-size: 14px; min-width: 24px; color: ${rankPos === 1 ? 'var(--accent)' : '#cbd5e1'}; flex-shrink: 0;"
+                                      title="${isTie ? 'Empatado em número de treinos' : `${rankPos}º lugar`}">#${rankPos}</span>
                                 <img src="${safeAvatar}"
+                                     alt="${UI.escapeHtml(nameInfo.shortName)}"
                                      style="width: 32px; height: 32px; border-radius: 50%; object-fit: cover; flex-shrink: 0;">
-                                <span style="font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${UI.escapeHtml(a.nome_completo)}</span>
+                                <span style="font-weight: 600; font-size: 13px; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
+                                      title="${UI.escapeHtml(nameInfo.fullFormatted)}">${UI.escapeHtml(nameInfo.shortName)}</span>
                             </div>
-                            <span style="font-weight: 700; color: var(--primary-light); font-size: 13px; white-space: nowrap;">${treinoLabel}</span>
+                            <div style="display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0;">
+                                ${isTie ? `<span style="font-size: 10px; font-weight: 700; color: #94a3b8; background: rgba(148,163,184,0.14); padding: 1px 5px; border-radius: 999px;" title="Empate no total de treinos">empate</span>` : ''}
+                                <span style="font-weight: 700; color: var(--primary-light); font-size: 13px; white-space: nowrap;">${treinoLabel}</span>
+                            </div>
                         </div>
                     `;
                 }).join('');
             }
         }
 
-        // Distribuição por Modalidade (matrículas ativas)
+        // Card de Distribuição (modalidades quando > 1, ou visão gerencial por Graduação/Horário quando modalidade única)
+        this.renderDistributionCard(data);
+    },
+
+    renderDistributionCard(data) {
         const modContainer = document.getElementById('dashboard-modalidades-list');
-        if (modContainer && modalidades) {
-            const baseAtivos = Math.max(Number(alunos.ativos) || Number(alunos.total_alunos) || 1, 1);
+        if (!modContainer || !data) return;
+
+        const tituloEl = document.getElementById('dashboard-dist-titulo');
+        const subEl = document.getElementById('dashboard-dist-sub');
+        const toggleEl = document.getElementById('dashboard-dist-toggle');
+
+        const alunos = data.alunos || {};
+        const modalidades = Array.isArray(data.modalidades) ? data.modalidades : [];
+        const graduacoesDist = Array.isArray(data.graduacoes_dist) ? data.graduacoes_dist : [];
+        const horariosDist = Array.isArray(data.horarios_dist) ? data.horarios_dist : [];
+        const baseAtivos = Math.max(Number(alunos.ativos) || 1, 1);
+
+        // Quando há múltiplas modalidades ativas, exibe comparativo entre elas com denominador = alunos ativos
+        if (modalidades.length > 1) {
+            if (tituloEl) tituloEl.textContent = 'Distribuição de Alunos por Modalidade';
+            if (subEl) subEl.textContent = `Base de ${baseAtivos} alunos ativos (atletas podem praticar mais de uma modalidade)`;
+            if (toggleEl) toggleEl.style.display = 'none';
+
             modContainer.innerHTML = modalidades.map(m => {
                 const totalMod = Number(m.total_alunos) || 0;
-                const pctWidth = Math.min(Math.round((totalMod / baseAtivos) * 100), 100);
-                const labelMod = `${totalMod} ${totalMod === 1 ? 'matrícula ativa' : 'matrículas ativas'}`;
+                const pct = Math.min(Math.round((totalMod / baseAtivos) * 100), 100);
+                const labelMod = `${totalMod} ${totalMod === 1 ? 'aluno ativo' : 'alunos ativos'} (${pct}%)`;
                 return `
                     <div style="margin-bottom: 14px;">
-                        <div style="display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; margin-bottom: 4px;">
-                            <span>${UI.escapeHtml(m.nome)}</span>
-                            <span style="color: var(--primary-light);">${labelMod}</span>
+                        <div style="display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; margin-bottom: 4px; gap: 8px;">
+                            <span style="color: #f8fafc;">${UI.escapeHtml(m.nome)}</span>
+                            <span style="color: var(--primary-light); white-space: nowrap;">${labelMod}</span>
+                        </div>
+                        <div style="width: 100%; height: 8px; background: var(--bg-input); border-radius: 4px; overflow: hidden;">
+                            <div style="width: ${pct}%; height: 100%; background: linear-gradient(90deg, var(--primary) 0%, var(--primary-light) 100%);"></div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+            return;
+        }
+
+        // Modalidade única: transforma o bloco em distribuição por Graduação (Prajied) ou Horário / Turma
+        const unicaMod = modalidades[0] || null;
+        const modNome = unicaMod ? unicaMod.nome : 'Academia';
+        const modTotal = unicaMod ? (Number(unicaMod.total_alunos) || 0) : baseAtivos;
+        const modPct = Math.min(Math.round((modTotal / baseAtivos) * 100), 100);
+
+        const canShowToggle = graduacoesDist.length > 0 && horariosDist.length > 0;
+        if (toggleEl) {
+            toggleEl.style.display = canShowToggle ? 'inline-flex' : 'none';
+            toggleEl.querySelectorAll('button[data-dist-mode]').forEach((btn) => {
+                btn.classList.toggle('active', btn.getAttribute('data-dist-mode') === this.distMode);
+            });
+        }
+
+        const activeMode = (this.distMode === 'horarios' && horariosDist.length > 0) || graduacoesDist.length === 0
+            ? 'horarios'
+            : 'graduacoes';
+
+        if (activeMode === 'horarios') {
+            if (tituloEl) tituloEl.textContent = `Presenças por Horário / Turma — ${modNome}`;
+            if (subEl) subEl.textContent = `${modTotal} de ${baseAtivos} alunos ativos (${modPct}%) em ${modNome} • Últimos 30 dias`;
+
+            if (horariosDist.length === 0) {
+                modContainer.innerHTML = `<div style="color: #94a3b8; font-size: 13px;">Nenhum check-in registrado nos últimos 30 dias.</div>`;
+                return;
+            }
+
+            const maxCheckins = Math.max(...horariosDist.map(h => Number(h.total_checkins) || 0), 1);
+            modContainer.innerHTML = horariosDist.map((h) => {
+                const tot = Number(h.total_checkins) || 0;
+                const unicos = Number(h.alunos_unicos) || 0;
+                const pctWidth = Math.max(Math.round((tot / maxCheckins) * 100), 6);
+                const labelTxt = `${tot} ${tot === 1 ? 'presença' : 'presenças'} • ${unicos} ${unicos === 1 ? 'aluno' : 'alunos'}`;
+                return `
+                    <div style="margin-bottom: 12px;">
+                        <div style="display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; margin-bottom: 4px; gap: 8px;">
+                            <span style="color: #f8fafc;">${UI.escapeHtml(h.label)}</span>
+                            <span style="color: var(--primary-light); white-space: nowrap;">${labelTxt}</span>
                         </div>
                         <div style="width: 100%; height: 8px; background: var(--bg-input); border-radius: 4px; overflow: hidden;">
                             <div style="width: ${pctWidth}%; height: 100%; background: linear-gradient(90deg, var(--primary) 0%, var(--primary-light) 100%);"></div>
@@ -235,7 +405,44 @@ const DashboardModule = {
                     </div>
                 `;
             }).join('');
+            return;
         }
+
+        // Modo Graduações (Prajied)
+        if (tituloEl) tituloEl.textContent = `Distribuição por Graduação (Prajied) — ${modNome}`;
+        if (subEl) subEl.textContent = `${modTotal} de ${baseAtivos} alunos ativos (${modPct}%) em ${modNome}`;
+
+        const gradRows = [...graduacoesDist];
+        const totalGraduados = gradRows.reduce((acc, g) => acc + (Number(g.total_alunos) || 0), 0);
+        if (baseAtivos > totalGraduados) {
+            gradRows.push({
+                id: 'sem-graduacao',
+                nome: 'Sem graduação registrada',
+                cor_hex_primaria: '#64748b',
+                total_alunos: baseAtivos - totalGraduados
+            });
+        }
+
+        modContainer.innerHTML = gradRows.map((g) => {
+            const totalG = Number(g.total_alunos) || 0;
+            const pct = Math.min(Math.round((totalG / baseAtivos) * 100), 100);
+            const cor = UI.sanitizeColor ? UI.sanitizeColor(g.cor_hex_primaria, '#38bdf8') : '#38bdf8';
+            const labelG = `${totalG} ${totalG === 1 ? 'aluno' : 'alunos'} (${pct}%)`;
+            return `
+                <div style="margin-bottom: 12px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 600; margin-bottom: 5px; gap: 8px;">
+                        <span style="display: inline-flex; align-items: center; gap: 7px; color: #f8fafc; min-width: 0;">
+                            <span style="width: 10px; height: 10px; border-radius: 3px; background: ${cor}; border: 1px solid rgba(255,255,255,0.28); flex-shrink: 0;"></span>
+                            <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${UI.escapeHtml(g.nome)}</span>
+                        </span>
+                        <span style="color: #e2e8f0; white-space: nowrap;">${labelG}</span>
+                    </div>
+                    <div style="width: 100%; height: 8px; background: var(--bg-input); border-radius: 4px; overflow: hidden;">
+                        <div style="width: ${pct}%; height: 100%; background: ${cor};"></div>
+                    </div>
+                </div>
+            `;
+        }).join('');
     }
 };
 
