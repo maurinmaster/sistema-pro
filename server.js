@@ -4,6 +4,7 @@ const express = require('express');
 const cors = require('cors');
 const path = require('path');
 const { resolveOrRestoreUpload } = require('./services/uploadStorage');
+const { guiaInterativoConfigService } = require('./services/guiaInterativoConfigService');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -118,6 +119,33 @@ app.get('/uploads/:folder/:filename', async (req, res, next) => {
         console.error('Erro ao servir arquivo de upload:', err);
         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
         return res.status(500).type('text/plain').send('Erro ao carregar arquivo.');
+    }
+});
+
+// Guia Interativo 8-Bit de Muay Thai (controlado pelo Admin e liberado para iframe SAMEORIGIN exclusivamente aqui)
+app.get(['/guia-interativo-muay-thai', '/guia-interativo-muay-thai/', '/guia-interativo-muay-thai/index.html'], async (req, res) => {
+    try {
+        const cfg = await guiaInterativoConfigService.getConfig();
+        if (!cfg.guia_ativo) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+            return res.status(403).type('text/html').send(
+                '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><title>Guia Indisponível</title></head>' +
+                '<body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#090d16;color:#f8fafc;font-family:sans-serif;text-align:center;padding:24px;">' +
+                '<div><h2 style="margin:0 0 8px;">Guia Interativo Desativado</h2>' +
+                '<p style="color:#94a3b8;margin:0;">Este guia está temporariamente desabilitado pela administração da academia.</p></div></body></html>'
+            );
+        }
+
+        res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+        res.setHeader(
+            'Content-Security-Policy',
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://ui-avatars.com https://images.unsplash.com; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'"
+        );
+        res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+        return res.sendFile(path.join(__dirname, 'public', 'guia-interativo-muay-thai', 'index.html'));
+    } catch (err) {
+        console.error('Erro ao servir Guia Interativo Muay Thai:', err);
+        return res.status(500).type('text/plain').send('Erro interno ao carregar Guia Interativo.');
     }
 });
 
@@ -245,6 +273,8 @@ if (process.env.NODE_ENV !== 'test') {
 
         const messageLogService = require('./services/messageLogService');
         messageLogService.ensureTable().catch(() => {});
+
+        guiaInterativoConfigService.ensureTables().catch(() => {});
     }, 1500);
     if (typeof bootstrapTimer.unref === 'function') {
         bootstrapTimer.unref();

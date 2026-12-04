@@ -955,6 +955,26 @@ async function runMigrations() {
             console.warn('⚠️ [Migrate] Aviso ao verificar coluna registro_avulso:', colErr.message);
         }
 
+        // Garante tabelas de controle do Guia Interativo 8-Bit (Muay Thai)
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS configuracoes_guia_interativo (
+                id INT UNSIGNED PRIMARY KEY DEFAULT 1,
+                guia_ativo TINYINT(1) NOT NULL DEFAULT 1,
+                balao_aviso_ativo TINYINT(1) NOT NULL DEFAULT 1,
+                balao_versao INT UNSIGNED NOT NULL DEFAULT 1,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        `);
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS guia_interativo_visualizacoes (
+                aluno_id BIGINT UNSIGNED NOT NULL,
+                balao_versao INT UNSIGNED NOT NULL DEFAULT 1,
+                visto_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (aluno_id, balao_versao),
+                INDEX idx_guia_visto_versao (balao_versao, visto_em)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        `);
+
         console.log('✅ Schema do banco de dados sincronizado com sucesso!');
     } catch (err) {
         console.error('❌ Erro ao executar migrations:', err.message);

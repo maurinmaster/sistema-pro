@@ -4965,6 +4965,82 @@ img.aluno-avatar-zoomable:hover {
     }
 }
 
+/* ============================================================
+   CONTROLE ADMIN: GUIA INTERATIVO 8-BIT (WIKI)
+   ============================================================ */
+.admin-guia-control-card {
+    padding: 16px 20px;
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    background: linear-gradient(135deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.84));
+}
+
+.admin-guia-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+}
+
+.admin-guia-status-pill {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 9px;
+    border-radius: 999px;
+}
+
+.admin-guia-status-pill.is-active {
+    background: rgba(34, 197, 94, 0.16);
+    color: #4ade80;
+    border: 1px solid rgba(34, 197, 94, 0.35);
+}
+
+.admin-guia-status-pill.is-inactive {
+    background: rgba(239, 68, 68, 0.16);
+    color: #fca5a5;
+    border: 1px solid rgba(239, 68, 68, 0.35);
+}
+
+.admin-guia-toggles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 12px;
+}
+
+.admin-guia-toggle-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    cursor: pointer;
+}
+
+.admin-guia-toggle-item input[type="checkbox"] {
+    width: 17px;
+    height: 17px;
+    margin-top: 2px;
+    accent-color: #38bdf8;
+    flex-shrink: 0;
+}
+
+.admin-guia-toggle-item strong {
+    display: block;
+    font-size: 13px;
+    color: #f8fafc;
+}
+
+.admin-guia-toggle-item small {
+    display: block;
+    font-size: 11.5px;
+    color: #94a3b8;
+    margin-top: 2px;
+}
+
+
 
 
 

@@ -6,6 +6,7 @@
 const WikiModule = {
     golpes: [],
     modalidades: [],
+    guiaConfig: null,
     currentGolpeVisualizacao: null,
     currentPassoIndex: 0,
     uploadsEmAndamento: 0,
@@ -167,6 +168,107 @@ const WikiModule = {
                 this.renderPassoVisualizacao();
             }
         });
+
+        // Controles do Guia Interativo 8-Bit (Admin)
+        document.getElementById('cfg-guia-interativo-ativo')?.addEventListener('change', () => this.saveGuiaConfig());
+        document.getElementById('cfg-guia-balao-ativo')?.addEventListener('change', () => this.saveGuiaConfig());
+        document.getElementById('btn-admin-abrir-guia')?.addEventListener('click', () => {
+            if (this.guiaConfig && !this.guiaConfig.guia_ativo) {
+                UI.showToast('Habilite o Guia Interativo primeiro para visualizá-lo.', 'warning');
+                return;
+            }
+            const url = this.guiaConfig?.url || '/guia-interativo-muay-thai/';
+            window.open(url, '_blank', 'noopener,noreferrer');
+        });
+        document.getElementById('btn-admin-resetar-balao-guia')?.addEventListener('click', () => this.resetGuiaViews());
+    },
+
+    async loadGuiaConfig() {
+        try {
+            const res = await API.get('/wiki-golpes/guia-interativo/config');
+            if (res?.success && res.data) {
+                this.guiaConfig = res.data;
+                this.renderGuiaConfig(res.data);
+            }
+        } catch (err) {
+            console.warn('Aviso ao carregar controle do Guia Interativo:', err.message);
+        }
+    },
+
+    renderGuiaConfig(cfg) {
+        if (!cfg) return;
+        const chkGuia = document.getElementById('cfg-guia-interativo-ativo');
+        const chkBalao = document.getElementById('cfg-guia-balao-ativo');
+        const badgeEl = document.getElementById('admin-guia-status-badge');
+        const infoEl = document.getElementById('admin-guia-views-info');
+        const resetBtn = document.getElementById('btn-admin-resetar-balao-guia');
+
+        const isAdmin = String(API.getUser()?.cargo || '').toLowerCase() === 'admin';
+        const guiaAtivo = Boolean(cfg.guia_ativo);
+        const balaoAtivo = Boolean(cfg.balao_aviso_ativo);
+        const totalViews = Number(cfg.total_visualizacoes || 0);
+
+        if (chkGuia) {
+            chkGuia.checked = guiaAtivo;
+            chkGuia.disabled = !isAdmin;
+        }
+        if (chkBalao) {
+            chkBalao.checked = balaoAtivo;
+            chkBalao.disabled = !isAdmin || !guiaAtivo;
+        }
+        if (resetBtn) {
+            resetBtn.style.display = isAdmin ? 'inline-flex' : 'none';
+            resetBtn.disabled = !guiaAtivo;
+        }
+        if (badgeEl) {
+            badgeEl.textContent = guiaAtivo ? 'Ativo' : 'Desativado';
+            badgeEl.className = `admin-guia-status-pill ${guiaAtivo ? 'is-active' : 'is-inactive'}`;
+        }
+        if (infoEl) {
+            const statusBalaoTxt = !guiaAtivo
+                ? 'Guia oculto na Wiki e balão pausado'
+                : (balaoAtivo ? 'Balão de aviso ativo ao logar' : 'Balão de aviso desativado');
+            infoEl.textContent = `${statusBalaoTxt} • ${totalViews} aluno(s) já clicaram nesta versão`;
+        }
+    },
+
+    async saveGuiaConfig() {
+        const chkGuia = document.getElementById('cfg-guia-interativo-ativo');
+        const chkBalao = document.getElementById('cfg-guia-balao-ativo');
+        if (!chkGuia || !chkBalao) return;
+
+        try {
+            const res = await API.put('/wiki-golpes/guia-interativo/config', {
+                guia_ativo: chkGuia.checked,
+                balao_aviso_ativo: chkBalao.checked
+            });
+            if (!res?.success || !res.data) {
+                throw new Error(res?.error || 'Falha ao atualizar controle do guia.');
+            }
+            this.guiaConfig = res.data;
+            this.renderGuiaConfig(res.data);
+            UI.showToast(res.message || 'Configuração do Guia Interativo salva!', 'success');
+        } catch (err) {
+            UI.showToast(err.message || 'Erro ao salvar controle do Guia Interativo.', 'error');
+            await this.loadGuiaConfig();
+        }
+    },
+
+    async resetGuiaViews() {
+        if (!confirm('Deseja reativar o balão de aviso do Guia Interativo para todos os alunos? Ele voltará a aparecer uma única vez para quem clicar.')) {
+            return;
+        }
+        try {
+            const res = await API.post('/wiki-golpes/guia-interativo/resetar-visualizacoes', {});
+            if (!res?.success || !res.data) {
+                throw new Error(res?.error || 'Falha ao reexibir balão.');
+            }
+            this.guiaConfig = res.data;
+            this.renderGuiaConfig(res.data);
+            UI.showToast(res.message || 'Balão reativado para todos os alunos!', 'success');
+        } catch (err) {
+            UI.showToast(err.message || 'Erro ao reexibir balão.', 'error');
+        }
     },
 
     /**
@@ -174,7 +276,10 @@ const WikiModule = {
      */
     async loadGolpes() {
         try {
-            await this.loadModalidadesSelect();
+            await Promise.all([
+                this.loadModalidadesSelect(),
+                this.loadGuiaConfig()
+            ]);
 
             const res = await API.get('/wiki-golpes');
             if (res && res.success) {

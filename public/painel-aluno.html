@@ -23,7 +23,7 @@
         href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
         rel="stylesheet">
 
-    <link rel="stylesheet" href="/css/painel-aluno.css?v=6.7">
+    <link rel="stylesheet" href="/css/painel-aluno.css?v=6.8">
     <script>
         window.__deferredPwaPrompt = null;
         window.addEventListener('beforeinstallprompt', function (e) {
@@ -310,6 +310,21 @@
                     <div class="wiki-status-badge-wrap">
                         <span class="curriculum-count-badge" id="wiki-spa-total-badge">0 técnicas disponíveis</span>
                     </div>
+                </div>
+
+                <!-- Card Destaque: Guia Interativo 8-Bit Muay Thai (controlado pelo Admin) -->
+                <div class="wiki-guia-banner-card" id="wiki-spa-guia-card" style="display: none;">
+                    <div class="wiki-guia-banner-left">
+                        <div class="wiki-guia-banner-icon">🕹️</div>
+                        <div>
+                            <div class="wiki-guia-banner-badge">CONTEÚDO INTERATIVO</div>
+                            <h3 class="wiki-guia-banner-title">Guia Interativo 8-Bit • Muay Thai</h3>
+                            <p class="wiki-guia-banner-desc">Aprenda e revise os tópicos do exame de graduação em um mapa retrô interativo.</p>
+                        </div>
+                    </div>
+                    <button type="button" class="wiki-guia-banner-btn" id="btn-wiki-abrir-guia">
+                        Abrir Guia Interativo
+                    </button>
                 </div>
 
                 <!-- Abas Deslizantes de Faixas (Carrossel Horizontal no mobile) -->
@@ -1543,6 +1558,18 @@
     </div>
 
     <!-- ================================================================= -->
+    <!-- BOTÃO / BALÃO FLUTUANTE AO LOGAR: GUIA INTERATIVO MUAY THAI       -->
+    <!-- ================================================================= -->
+    <div class="guia-floating-balloon" id="guia-interativo-balloon" role="button" tabindex="0" style="display: none;" aria-label="Abrir Guia Interativo de Muay Thai">
+        <div class="guia-floating-balloon-icon">🕹️</div>
+        <div class="guia-floating-balloon-text">
+            <strong>Guia Interativo de Muay Thai</strong>
+            <span>Novidade na Wiki! Toque para explorar o guia do exame</span>
+        </div>
+        <button type="button" class="convocacao-balloon-close" id="btn-close-guia-balloon" aria-label="Dispensar aviso por agora">&times;</button>
+    </div>
+
+    <!-- ================================================================= -->
     <!-- MODAL REMODELADO: CONVOCAÇÃO / ELEGIBILIDADE PARA GRADUAÇÃO       -->
     <!-- ================================================================= -->
     <div class="modal-backdrop" id="modal-convocacao-exame" style="display: none;">
@@ -1871,6 +1898,30 @@
         </div>
     </div>
 
+    <div class="modal-backdrop modal-guia-backdrop" id="modal-guia-interativo" style="display: none;">
+        <div class="modal-card modal-guia-fullscreen">
+            <div class="modal-guia-topbar">
+                <div style="display: flex; align-items: center; gap: 10px; min-width: 0;">
+                    <span style="font-size: 20px;">🕹️</span>
+                    <div style="min-width: 0;">
+                        <h3 style="margin: 0; font-size: 15px; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                            Guia Interativo 8-Bit • Muay Thai
+                        </h3>
+                    </div>
+                </div>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                    <a href="/guia-interativo-muay-thai/" target="_blank" rel="noopener noreferrer" class="modal-guia-ext-link">
+                        ↗ Nova Aba
+                    </a>
+                    <button type="button" class="modal-close-btn" id="btn-fechar-modal-guia" aria-label="Fechar Guia Interativo">&times;</button>
+                </div>
+            </div>
+            <div class="modal-guia-frame-wrap">
+                <iframe id="iframe-guia-interativo" title="Guia Interativo 8-Bit Muay Thai" src="about:blank" allowfullscreen></iframe>
+            </div>
+        </div>
+    </div>
+
     <!-- ================================================================= -->
     <!-- BARRA DE NAVEGAÇÃO INFERIOR FIXA MOBILE (5 TABS DO APP)           -->
     <!-- ================================================================= -->
@@ -1914,7 +1965,7 @@
 
     <!-- Script Principal do Painel -->
     <script src="/js/rpg-avaliacao.js?v=2.4"></script>
-    <script src="/js/painel-aluno.js?v=7.4"></script>
+    <script src="/js/painel-aluno.js?v=7.5"></script>
 </body>
 
 </html>

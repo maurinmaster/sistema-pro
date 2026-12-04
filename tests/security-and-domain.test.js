@@ -4508,6 +4508,121 @@ test('Check-in Fora da Grade, Registro Avulso/Particular e Agrupamento Único de
     assert.ok(indexHtmlSrc.includes('dashboard.js?v=1.6'));
 });
 
+test('Guia Interativo Muay Thai: Controle Admin, Regra de Balão Único, CSP Same-Origin e RBAC', async () => {
+    const guiaSvcMod = require('../services/guiaInterativoConfigService');
+    const {
+        normalizeGuiaConfig,
+        shouldShowGuiaBalloon,
+        guiaInterativoConfigService
+    } = guiaSvcMod;
+
+    // 1. Regras puras de configuração e exibição única do balão
+    assert.deepEqual(
+        normalizeGuiaConfig({ guia_ativo: false, balao_aviso_ativo: 'true', balao_versao: 3 }),
+        { guia_ativo: false, balao_aviso_ativo: true, balao_versao: 3 }
+    );
+    assert.equal(shouldShowGuiaBalloon({ guia_ativo: true, balao_aviso_ativo: true }, false), true);
+    assert.equal(shouldShowGuiaBalloon({ guia_ativo: true, balao_aviso_ativo: true }, true), false, 'Não deve reexibir após usuário clicar');
+    assert.equal(shouldShowGuiaBalloon({ guia_ativo: true, balao_aviso_ativo: false }, false), false);
+    assert.equal(shouldShowGuiaBalloon({ guia_ativo: false, balao_aviso_ativo: true }, false), false);
+
+    // 2. RBAC HTTP e cabeçalhos CSP/X-Frame-Options dedicados ao guia
+    const origGetConfig = guiaInterativoConfigService.getConfig.bind(guiaInterativoConfigService);
+    const server = app.listen(0);
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+        const noAuthCfg = await fetch(`${baseUrl}/api/wiki-golpes/guia-interativo/config`);
+        assert.equal(noAuthCfg.status, 401);
+
+        const noAuthPut = await fetch(`${baseUrl}/api/wiki-golpes/guia-interativo/config`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ guia_ativo: false })
+        });
+        assert.equal(noAuthPut.status, 401);
+
+        const noAuthReset = await fetch(`${baseUrl}/api/wiki-golpes/guia-interativo/resetar-visualizacoes`, { method: 'POST' });
+        assert.equal(noAuthReset.status, 401);
+
+        const noAuthVisto = await fetch(`${baseUrl}/api/aluno/guia-interativo/visto`, { method: 'POST' });
+        assert.equal(noAuthVisto.status, 401);
+
+        const alunoToken = jwt.sign(
+            { id: 90, nome: 'Aluno', cargo: 'aluno', tipo: 'aluno', aluno_id: 90 },
+            JWT_SECRET,
+            { algorithm: 'HS256', expiresIn: '5m' }
+        );
+        const profToken = jwt.sign(
+            { id: 91, nome: 'Professor', cargo: 'professor' },
+            JWT_SECRET,
+            { algorithm: 'HS256', expiresIn: '5m' }
+        );
+
+        const alunoGetCfg = await fetch(`${baseUrl}/api/wiki-golpes/guia-interativo/config`, {
+            headers: { Authorization: `Bearer ${alunoToken}` }
+        });
+        assert.equal(alunoGetCfg.status, 403);
+
+        const profPutCfg = await fetch(`${baseUrl}/api/wiki-golpes/guia-interativo/config`, {
+            method: 'PUT',
+            headers: { Authorization: `Bearer ${profToken}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ guia_ativo: false })
+        });
+        assert.equal(profPutCfg.status, 403);
+
+        const profReset = await fetch(`${baseUrl}/api/wiki-golpes/guia-interativo/resetar-visualizacoes`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${profToken}` }
+        });
+        assert.equal(profReset.status, 403);
+
+        // Quando ativo: /guia-interativo-muay-thai/ retorna 200 com SAMEORIGIN + frame-ancestors 'self'
+        guiaInterativoConfigService.getConfig = async () => ({ guia_ativo: true, balao_aviso_ativo: true, balao_versao: 1 });
+        const guiaOkRes = await fetch(`${baseUrl}/guia-interativo-muay-thai/`);
+        assert.equal(guiaOkRes.status, 200);
+        assert.equal(guiaOkRes.headers.get('x-frame-options'), 'SAMEORIGIN');
+        assert.ok(guiaOkRes.headers.get('content-security-policy')?.includes("frame-ancestors 'self'"));
+        const guiaHtml = await guiaOkRes.text();
+        assert.ok(guiaHtml.includes('Muay Thai Pro Combate'));
+
+        // Demais rotas continuam blindadas com DENY
+        const healthRes = await fetch(`${baseUrl}/api/health`);
+        assert.equal(healthRes.headers.get('x-frame-options'), 'DENY');
+        assert.ok(healthRes.headers.get('content-security-policy')?.includes("frame-ancestors 'none'"));
+
+        // Quando desativado pelo admin: retorna 403
+        guiaInterativoConfigService.getConfig = async () => ({ guia_ativo: false, balao_aviso_ativo: false, balao_versao: 1 });
+        const guiaOffRes = await fetch(`${baseUrl}/guia-interativo-muay-thai/`);
+        assert.equal(guiaOffRes.status, 403);
+    } finally {
+        guiaInterativoConfigService.getConfig = origGetConfig;
+        server.close();
+    }
+
+    // 3. Contratos de frontend
+    const indexHtml = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+    const wikiJs = fs.readFileSync(path.join(__dirname, '../public/js/wiki.js'), 'utf8');
+    const painelHtml = fs.readFileSync(path.join(__dirname, '../public/painel-aluno.html'), 'utf8');
+    const painelJs = fs.readFileSync(path.join(__dirname, '../public/js/painel-aluno.js'), 'utf8');
+    const wikiAlunoHtml = fs.readFileSync(path.join(__dirname, '../public/wiki-aluno.html'), 'utf8');
+
+    assert.ok(indexHtml.includes('id="admin-guia-interativo-card"'));
+    assert.ok(indexHtml.includes('id="cfg-guia-interativo-ativo"'));
+    assert.ok(indexHtml.includes('id="cfg-guia-balao-ativo"'));
+    assert.ok(indexHtml.includes('wiki.js?v=4.7'));
+    assert.ok(wikiJs.includes('loadGuiaConfig'));
+    assert.ok(painelHtml.includes('id="wiki-spa-guia-card"'));
+    assert.ok(painelHtml.includes('id="guia-interativo-balloon"'));
+    assert.ok(painelHtml.includes('id="modal-guia-interativo"'));
+    assert.ok(painelHtml.includes('painel-aluno.js?v=7.5'));
+    assert.ok(painelJs.includes('renderGuiaInterativoUI'));
+    assert.ok(painelJs.includes('abrirGuiaInterativo'));
+    assert.ok(wikiAlunoHtml.includes('id="wiki-page-guia-card"'));
+});
+
 test.after(async () => {
     try {
         await pool.end();

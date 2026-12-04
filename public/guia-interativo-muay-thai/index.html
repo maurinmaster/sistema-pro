@@ -1,0 +1,1829 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Muay Thai Pro Combate — Guia Interativo 8-Bit do Exame</title>
+<link rel="stylesheet" href="./fonts/fonts.css" />
+<style>
+  :root {
+    --navy: #1E2440;
+    --navy-dark: #101428;
+    --yellow: #FFE34D;
+    --pink: #E0345A;
+    --blue: #3FA9F5;
+    --green: #5DBB3A;
+    --ivory: #F6F1DF;
+    --border-gray: #C8CCD8;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #07080F;
+    font-family: 'VT323', monospace;
+    color: #F2F2F2;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #app {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+  #worldCanvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    cursor: crosshair;
+  }
+
+  /* CRT Overlay */
+  .crt-scanlines {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 40;
+    background: repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 2px,
+      rgba(0, 0, 0, 0.14) 2px,
+      rgba(0, 0, 0, 0.14) 3px
+    );
+  }
+  .crt-vignette {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 41;
+    background: radial-gradient(ellipse at center, rgba(0,0,0,0) 58%, rgba(0,0,0,0.52) 100%);
+  }
+  .crt-bezel {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 42;
+    border: 8px solid #07080F;
+    box-shadow: inset 0 0 0 2px #1B2038;
+  }
+  #app.no-crt .crt-scanlines,
+  #app.no-crt .crt-vignette { display: none; }
+
+  /* Top HUD */
+  .hud {
+    position: relative;
+    z-index: 20;
+    margin: 14px auto 0 auto;
+    width: min(1040px, calc(100% - 24px));
+    background: rgba(30, 36, 64, 0.94);
+    border: 3px solid var(--border-gray);
+    box-shadow: 5px 5px 0 #090B17;
+    padding: 8px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .hud-left {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .brand {
+    display: flex;
+    flex-direction: column;
+    line-height: 0.9;
+  }
+  .brand-top { font-size: 20px; color: #9BA4C4; letter-spacing: 0.08em; }
+  .brand-bot { font-size: 30px; color: var(--blue); text-shadow: 2px 2px 0 #090B17; }
+  .hud-stats {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .stat-coin {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 30px;
+    color: #F2F2F2;
+    text-shadow: 2px 2px 0 #090B17;
+  }
+  .stat-score {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    line-height: 0.85;
+  }
+  .stat-score small { font-size: 18px; color: var(--pink); letter-spacing: 0.08em; }
+  .stat-score span { font-size: 32px; color: var(--yellow); text-shadow: 2px 2px 0 #090B17; }
+
+  .hud-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .hud-btn {
+    font-family: 'VT323', monospace;
+    font-size: 22px;
+    line-height: 1;
+    padding: 6px 12px;
+    background: #14182E;
+    color: var(--ivory);
+    border: 2px solid #6E78A8;
+    box-shadow: 3px 3px 0 #090B17;
+    cursor: pointer;
+    transition: transform 0.06s;
+  }
+  .hud-btn:hover { border-color: var(--yellow); color: var(--yellow); }
+  .hud-btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #090B17; }
+  .hud-btn.on { background: #264A2E; border-color: #7CE850; color: #D8FFD0; }
+  .hud-btn.warn { background: #4F182A; border-color: var(--pink); color: #FFD0DB; }
+
+  /* UI Stage Container (Positioned in upper-middle so bottom platformer remains interactive!) */
+  .stage-shell {
+    position: relative;
+    z-index: 15;
+    width: min(860px, calc(100% - 24px));
+    margin: 12px auto 0 auto;
+    pointer-events: none;
+  }
+  .stage-shell > * { pointer-events: auto; }
+
+  .title-banner {
+    text-align: center;
+    margin-bottom: 8px;
+    pointer-events: none;
+  }
+  .title-main {
+    font-size: clamp(46px, 6.2vw, 72px);
+    line-height: 0.94;
+    color: var(--yellow);
+    text-shadow: -2px -2px 0 #14182E, 2px -2px 0 #14182E, -2px 2px 0 #14182E, 5px 5px 0 var(--pink);
+    letter-spacing: 0.04em;
+  }
+  .title-sub {
+    font-size: clamp(24px, 3vw, 34px);
+    line-height: 1;
+    color: #FFFFFF;
+    text-shadow: 2px 2px 0 #14182E;
+  }
+  .title-sub .blink-w { color: var(--yellow); }
+  .title-sub .blink-w.alt { color: var(--blue); }
+
+  /* Phase Board */
+  .rank-board {
+    background: var(--navy);
+    border: 3px solid var(--ivory);
+    box-shadow: 5px 5px 0 #090B17;
+    padding: 8px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .rank-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .rank-num {
+    font-size: clamp(28px, 3.6vw, 40px);
+    color: var(--yellow);
+    text-shadow: 2px 2px 0 var(--pink);
+    flex-shrink: 0;
+  }
+  .rank-name {
+    font-size: clamp(26px, 3.4vw, 38px);
+    color: #FFFFFF;
+    text-shadow: 2px 2px 0 var(--pink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .rank-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .topic-counter {
+    font-size: 24px;
+    color: var(--blue);
+    background: #101428;
+    border: 2px solid #4A5584;
+    padding: 2px 10px;
+  }
+
+  /* Single Topic Card */
+  .topic-card {
+    margin-top: 10px;
+    background: rgba(16, 20, 40, 0.94);
+    border: 3px solid var(--border-gray);
+    box-shadow: 7px 7px 0 #090B17;
+    padding: 16px 20px;
+  }
+  .topic-card.danger { border-color: #FF5B79; background: rgba(42, 14, 26, 0.95); }
+  .topic-card.ok { border-color: #6EE04B; background: rgba(14, 38, 24, 0.95); }
+  .topic-card.gold { border-color: var(--yellow); }
+
+  .progress-track {
+    width: 100%;
+    height: 10px;
+    background: #0B0E1E;
+    border: 2px solid #4A5584;
+    margin-bottom: 12px;
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--blue), var(--yellow));
+    transition: width 0.25s steps(8);
+  }
+
+  .topic-kicker-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+  .topic-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: clamp(24px, 2.8vw, 32px);
+    color: var(--yellow);
+    letter-spacing: 0.03em;
+  }
+  .topic-dots {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .tdot {
+    width: 10px;
+    height: 10px;
+    background: #333C66;
+    border: 1px solid #6E78A8;
+  }
+  .tdot.done { background: var(--blue); border-color: #A8E1FF; }
+  .tdot.active { background: var(--yellow); border-color: #FFFFFF; transform: scale(1.25); }
+
+  .topic-body {
+    font-family: 'Nunito', sans-serif;
+    font-weight: 700;
+    font-size: clamp(19px, 2.3vw, 25px);
+    line-height: 1.42;
+    color: #F4F6FC;
+    min-height: 82px;
+    padding: 12px 14px;
+    background: rgba(25, 31, 58, 0.72);
+    border-left: 5px solid var(--yellow);
+    cursor: pointer;
+  }
+  .topic-card.danger .topic-body { border-left-color: #FF5B79; background: rgba(65, 18, 35, 0.65); }
+  .topic-card.ok .topic-body { border-left-color: #6EE04B; background: rgba(18, 52, 32, 0.65); }
+  .topic-body strong { color: var(--yellow); font-weight: 800; }
+  .topic-card.danger .topic-body strong { color: #FF94A8; }
+  .topic-card.ok .topic-body strong { color: #96FF78; }
+
+  /* Interactive 5 Hearts Widget (Phase 4 Topic 14) */
+  .hearts-box {
+    margin-top: 12px;
+    padding: 10px 14px;
+    background: #1B1024;
+    border: 2px solid var(--pink);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .hearts-list {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .heart-btn {
+    background: transparent;
+    border: none;
+    padding: 2px;
+    cursor: pointer;
+    transition: transform 0.08s;
+  }
+  .heart-btn:hover { transform: scale(1.15); }
+  .hearts-hint {
+    font-size: 24px;
+    color: var(--yellow);
+  }
+
+  /* Navigation Bar */
+  .nav-row {
+    margin-top: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .nav-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .btn-arcade {
+    font-family: 'VT323', monospace;
+    font-size: clamp(26px, 3vw, 32px);
+    line-height: 1;
+    padding: 10px 20px;
+    border: 3px solid #FFFFFF;
+    box-shadow: 4px 4px 0 #090B17;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    transition: transform 0.06s;
+  }
+  .btn-arcade:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 #090B17; }
+  .btn-prev {
+    background: #232A4D;
+    color: var(--ivory);
+    border-color: #9BA4C4;
+  }
+  .btn-prev:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-next {
+    background: var(--pink);
+    color: #FFFFFF;
+    text-shadow: 2px 2px 0 #14182E;
+    animation: pulseNext 1.2s steps(2) infinite;
+  }
+  .btn-next.phase-end { background: #D9861C; }
+  .btn-next.finish { background: #2E7D32; border-color: var(--yellow); }
+  @keyframes pulseNext {
+    0%, 100% { box-shadow: 4px 4px 0 #090B17; }
+    50% { box-shadow: 4px 4px 0 #090B17, 0 0 14px rgba(255, 227, 77, 0.55); }
+  }
+
+  /* Interactive Bottom Hint Pill */
+  .play-hint {
+    position: absolute;
+    left: 50%;
+    bottom: 14px;
+    transform: translateX(-50%);
+    z-index: 16;
+    background: rgba(16, 20, 40, 0.86);
+    border: 2px solid #5D6799;
+    padding: 4px 14px;
+    font-size: 21px;
+    color: #D0D7F5;
+    white-space: nowrap;
+    max-width: calc(100% - 24px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    pointer-events: none;
+  }
+
+  /* Start Screen Overlay */
+  .overlay-modal {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    background: rgba(10, 12, 26, 0.78);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .start-box {
+    width: min(680px, 100%);
+    background: var(--navy);
+    border: 4px solid var(--ivory);
+    box-shadow: 10px 10px 0 #05060D;
+    padding: 28px 26px;
+    text-align: center;
+  }
+  .start-kicker {
+    font-size: 28px;
+    color: var(--blue);
+    letter-spacing: 0.08em;
+  }
+  .start-title {
+    font-size: clamp(54px, 8vw, 76px);
+    line-height: 0.94;
+    color: var(--yellow);
+    text-shadow: 4px 4px 0 var(--pink);
+    margin: 8px 0;
+  }
+  .start-desc {
+    font-family: 'Nunito', sans-serif;
+    font-weight: 700;
+    font-size: 19px;
+    line-height: 1.45;
+    color: #E2E6F8;
+    margin: 14px auto 20px auto;
+    max-width: 560px;
+  }
+  .start-features {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 10px;
+    margin-bottom: 22px;
+    text-align: left;
+  }
+  .sf-item {
+    background: #13172D;
+    border: 2px solid #4A5584;
+    padding: 8px 12px;
+    font-size: 21px;
+    color: var(--ivory);
+  }
+  .sf-item strong { color: var(--yellow); display: block; font-size: 23px; }
+
+  /* Map Modal */
+  .map-box {
+    width: min(820px, 100%);
+    max-height: 86vh;
+    overflow-y: auto;
+    background: var(--navy);
+    border: 4px solid var(--ivory);
+    box-shadow: 10px 10px 0 #05060D;
+    padding: 20px;
+  }
+  .map-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+    border-bottom: 2px solid #4A5584;
+    padding-bottom: 8px;
+  }
+  .map-head h2 { margin: 0; font-size: 36px; color: var(--yellow); }
+  .map-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 10px;
+  }
+  .map-item {
+    font-family: 'VT323', monospace;
+    text-align: left;
+    background: #14182E;
+    border: 2px solid #59638E;
+    padding: 10px 12px;
+    color: #F2F2F2;
+    cursor: pointer;
+    font-size: 22px;
+  }
+  .map-item:hover { border-color: var(--yellow); }
+  .map-item.cur { border-color: var(--yellow); background: #262E54; }
+  .map-item span { color: var(--yellow); display: block; font-size: 24px; }
+
+  /* Victory Screen */
+  .victory-card {
+    margin-top: 12px;
+    background: rgba(16, 28, 22, 0.95);
+    border: 4px solid var(--yellow);
+    box-shadow: 8px 8px 0 #090B17;
+    padding: 20px 22px;
+    text-align: center;
+  }
+  .victory-title {
+    font-size: clamp(40px, 5vw, 56px);
+    color: var(--yellow);
+    text-shadow: 3px 3px 0 var(--pink);
+  }
+  .victory-sub {
+    font-family: 'Nunito', sans-serif;
+    font-weight: 700;
+    font-size: 20px;
+    line-height: 1.45;
+    color: #EBFFEB;
+    margin: 10px auto 14px auto;
+    max-width: 640px;
+  }
+  .victory-summary {
+    display: inline-block;
+    background: #101A14;
+    border: 2px solid #5DBB3A;
+    padding: 10px 18px;
+    font-size: 25px;
+    color: #FFE34D;
+    margin-bottom: 16px;
+  }
+  .victory-actions {
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  /* Phase Flash Toast (sits below card in play area so it never blocks reading!) */
+  .phase-toast {
+    position: absolute;
+    left: 50%;
+    bottom: 58px;
+    transform: translateX(-50%);
+    z-index: 26;
+    background: #E0345A;
+    border: 3px solid var(--ivory);
+    box-shadow: 5px 5px 0 #090B17;
+    padding: 8px 20px;
+    font-size: clamp(22px, 3vw, 30px);
+    color: var(--yellow);
+    text-shadow: 2px 2px 0 #14182E;
+    white-space: nowrap;
+    max-width: calc(100% - 24px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    pointer-events: none;
+    display: none;
+  }
+
+  @media (max-width: 640px) {
+    .hud { padding: 8px 10px; }
+    .hud-btn { font-size: 19px; padding: 5px 8px; }
+    .rank-board { padding: 8px 10px; gap: 8px; }
+    .rank-num { font-size: 24px; }
+    .rank-name { font-size: 22px; white-space: normal; line-height: 1.05; }
+    .topic-counter { font-size: 20px; padding: 2px 6px; }
+    .topic-card { padding: 12px 14px; }
+    .topic-body { font-size: 18px; min-height: 76px; padding: 10px 12px; }
+    .play-hint { font-size: 17px; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="worldCanvas"></canvas>
+
+  <!-- HUD -->
+  <header class="hud">
+    <div class="hud-left">
+      <div class="brand">
+        <span class="brand-top">ACADEMIA</span>
+        <span class="brand-bot">PRO COMBATE</span>
+      </div>
+      <div class="hud-stats">
+        <div class="stat-coin" title="Moedas coletadas no jogo de fundo">
+          <svg width="24" height="24" viewBox="0 0 12 12" shape-rendering="crispEdges">
+            <rect x="3" y="1" width="6" height="10" fill="#F47A2B"/>
+            <rect x="2" y="2" width="8" height="8" fill="#FFC531"/>
+            <rect x="4" y="3" width="4" height="6" fill="#FFE34D"/>
+          </svg>
+          <span id="hudCoins">x00</span>
+        </div>
+        <div class="stat-score">
+          <small>PONTOS</small>
+          <span id="hudScore">00000</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="hud-controls">
+      <button class="hud-btn on" id="btnSound" title="Ligar/Desligar Música e Efeitos 8-bit">SOM: ON</button>
+      <button class="hud-btn" id="btnVoice" title="Ler cada tópico em voz alta (PT-BR)">VOZ: OFF</button>
+      <button class="hud-btn on" id="btnAuto" title="Lutador em modo automático ou controle manual">AUTO: ON</button>
+      <button class="hud-btn on" id="btnCrt" title="Efeito CRT e Scanlines">CRT: ON</button>
+      <button class="hud-btn" id="btnMap" title="Escolher qualquer fase">MAPA</button>
+    </div>
+  </header>
+
+  <!-- Main Topic Shell -->
+  <main class="stage-shell" id="stageShell">
+    <div class="title-banner">
+      <div class="title-main">MUAY THAI 8-BIT</div>
+      <div class="title-sub">EXAME DE GRADUAÇÃO <span class="blink-w" id="blinkWord">OFICIAL</span></div>
+    </div>
+
+    <div class="rank-board" id="rankBoard">
+      <div class="rank-left">
+        <span class="rank-num" id="phaseNum">#01</span>
+        <span class="rank-name" id="phaseName">APRESENTAÇÃO</span>
+      </div>
+      <div class="rank-right">
+        <span id="phaseBadge"></span>
+        <span class="topic-counter" id="topicCounter">01 / 60</span>
+      </div>
+    </div>
+
+    <!-- Topic Card (1 topic at a time, waits for user!) -->
+    <section class="topic-card" id="topicCard">
+      <div class="progress-track"><div class="progress-fill" id="progressFill" style="width:2%"></div></div>
+      <div class="topic-kicker-row">
+        <div class="topic-kicker" id="topicKicker"></div>
+        <div class="topic-dots" id="topicDots"></div>
+      </div>
+      <div class="topic-body" id="topicBody" title="Clique para revelar o texto completo instantaneamente"></div>
+      <div class="hearts-box" id="heartsBox" style="display:none;">
+        <div class="hearts-list" id="heartsList"></div>
+        <div class="hearts-hint" id="heartsHint">CLIQUE NOS CORAÇÕES PARA TESTAR (5 ERROS = FIM!)</div>
+      </div>
+      <div class="nav-row">
+        <div class="nav-left">
+          <button class="btn-arcade btn-prev" id="btnPrev">◀ ANTERIOR</button>
+        </div>
+        <button class="btn-arcade btn-next" id="btnNext">
+          <span id="btnNextLabel">PRÓXIMO</span>
+          <svg width="20" height="20" viewBox="0 0 12 12" shape-rendering="crispEdges">
+            <polygon points="2,1 11,6 2,11" fill="#FFE34D" stroke="#14182E" stroke-width="1"/>
+          </svg>
+        </button>
+      </div>
+    </section>
+
+    <!-- Victory Card (shown after completing topic 60) -->
+    <section class="victory-card" id="victoryCard" style="display:none;">
+      <div class="victory-title">GUIA 100% CONCLUÍDO!</div>
+      <div class="victory-sub">
+        Você revisou todas as <strong>60 regras e competências</strong> do Exame de Graduação da Academia Pro Combate!
+        Clique no céu para soltar fogos pixelados ou continue jogando no cenário abaixo.
+      </div>
+      <div class="victory-summary">
+        12/12/2026 (SÁBADO) • CHEGADA 16:45 • INÍCIO 17:00 • CAMISETA OFICIAL OU PRETA
+      </div>
+      <div class="victory-actions">
+        <button class="btn-arcade btn-next finish" id="btnRestart">↺ REINICIAR GUIA</button>
+        <button class="btn-arcade btn-prev" id="btnVictoryMap">MAPA DE FASES</button>
+      </div>
+    </section>
+  </main>
+
+  <div class="phase-toast" id="phaseToast">FASE 02 DESBLOQUEADA!</div>
+
+  <div class="play-hint" id="playHint">
+    INTERAÇÃO: Clique no fundo, moedas ou bloco [?] • Teclado: A/D mover, Espaço pular, Z golpear, X chutar, Enter próximo
+  </div>
+
+  <!-- Start Overlay -->
+  <div class="overlay-modal" id="startOverlay">
+    <div class="start-box">
+      <div class="start-kicker">ACADEMIA PRO COMBATE</div>
+      <div class="start-title">GUIA INTERATIVO<br>DE MUAY THAI</div>
+      <div class="start-desc">
+        Explore todas as regras do Exame de Graduação <strong>um tópico por vez</strong> no seu ritmo.
+        O cenário 8-bit e a trilha sonora reagem a cada clique e comando seu!
+      </div>
+      <div class="start-features">
+        <div class="sf-item"><strong>1 TÓPICO POR VEZ</strong>Só avança quando você clicar em PRÓXIMO.</div>
+        <div class="sf-item"><strong>CENÁRIO JOGÁVEL</strong>Pule, pegue moedas e acerte o bloco [?].</div>
+        <div class="sf-item"><strong>ÁUDIO 8-BIT VIVO</strong>Música chiptune + efeitos + voz opcional.</div>
+      </div>
+      <button class="btn-arcade btn-next" id="btnStart" style="font-size:38px; padding:14px 36px;">
+        <span>INICIAR GUIA</span>
+        <svg width="24" height="24" viewBox="0 0 12 12" shape-rendering="crispEdges">
+          <polygon points="2,1 11,6 2,11" fill="#FFE34D" stroke="#14182E" stroke-width="1"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- Phase Map Modal -->
+  <div class="overlay-modal" id="mapModal" style="display:none;">
+    <div class="map-box">
+      <div class="map-head">
+        <h2>MAPA DE FASES (16 MUNDOS)</h2>
+        <button class="hud-btn warn" id="btnCloseMap">FECHAR [ESC]</button>
+      </div>
+      <div class="map-grid" id="mapGrid"></div>
+    </div>
+  </div>
+
+  <!-- CRT Layers -->
+  <div class="crt-scanlines"></div>
+  <div class="crt-vignette"></div>
+  <div class="crt-bezel"></div>
+</div>
+
+<script>
+(function () {
+  // ---------- SVG Icons ----------
+  const SVG_CHECK = '<svg width="24" height="24" viewBox="0 0 10 10" shape-rendering="crispEdges"><rect width="10" height="10" fill="#2E7D32"/><rect x="1" y="1" width="8" height="8" fill="#5DBB3A"/><polygon points="2,5 4,7 8,3 7,2 4,5 3,4" fill="#FFF"/></svg>';
+  const SVG_CROSS = '<svg width="24" height="24" viewBox="0 0 10 10" shape-rendering="crispEdges"><rect width="10" height="10" fill="#8B1530"/><rect x="1" y="1" width="8" height="8" fill="#E0345A"/><polygon points="2,3 3,2 5,4 7,2 8,3 6,5 8,7 7,8 5,6 3,8 2,7 4,5" fill="#FFF"/></svg>';
+  const SVG_STAR  = '<svg width="24" height="24" viewBox="0 0 10 10" shape-rendering="crispEdges"><rect x="4" y="1" width="2" height="8" fill="#FFE34D"/><rect x="1" y="4" width="8" height="2" fill="#FFE34D"/><rect x="2" y="2" width="6" height="6" fill="#FFC531"/><rect x="4" y="4" width="2" height="2" fill="#FFF7B2"/></svg>';
+  const SVG_DOT   = '<svg width="22" height="22" viewBox="0 0 8 8" shape-rendering="crispEdges"><rect x="1" y="1" width="6" height="6" fill="#3FA9F5"/><rect x="2" y="2" width="4" height="4" fill="#A8E1FF"/></svg>';
+
+  function beltBadge(kind) {
+    if (kind === 'yellow') return '<svg width="56" height="26" viewBox="0 0 24 12" shape-rendering="crispEdges"><rect x="1" y="1" width="22" height="10" fill="#14182E"/><rect x="2" y="2" width="20" height="8" fill="#FFE34D"/><rect x="9" y="2" width="6" height="8" fill="#FFF59D"/></svg>';
+    if (kind === 'yb') return '<svg width="56" height="26" viewBox="0 0 24 12" shape-rendering="crispEdges"><rect x="1" y="1" width="22" height="10" fill="#14182E"/><rect x="2" y="2" width="20" height="4" fill="#FFE34D"/><rect x="2" y="6" width="20" height="4" fill="#F2F2F2"/></svg>';
+    if (kind === 'green') return '<svg width="56" height="26" viewBox="0 0 24 12" shape-rendering="crispEdges"><rect x="1" y="1" width="22" height="10" fill="#14182E"/><rect x="2" y="2" width="20" height="8" fill="#39B54A"/><rect x="9" y="2" width="6" height="8" fill="#7CE850"/></svg>';
+    return '';
+  }
+
+  // ---------- 16 Phases / 60 Topics (100% of PDF content) ----------
+  const PHASES = [
+    {
+      num: '#01', name: 'APRESENTAÇÃO', world: 'sunset', prajied: '#E0345A', mood: 'heroic', badge: '',
+      topics: [
+        { kicker: 'GUIA OFICIAL PRO COMBATE', tone: 'gold', ico: 'star', text: 'Este guia apresenta as <strong>normas, diretrizes e requisitos oficiais</strong> para o Exame de Graduação de Muay Thai da Academia Pro Combate.' },
+        { kicker: 'TRANSPARÊNCIA TOTAL', tone: '', ico: 'dot', text: 'Todo o regulamento foi estruturado de forma <strong>clara, objetiva e transparente</strong> para você chegar preparado no grande dia.' },
+        { kicker: 'LEMA DO EXAME', tone: 'ok', ico: 'check', text: '<strong>O trabalho duro e a dedicação sempre serão recompensados!</strong> Vamos conhecer cada regra passo a passo.' }
+      ]
+    },
+    {
+      num: '#02', name: 'OBJETIVOS DO EXAME', world: 'sunset', prajied: '#E0345A', mood: 'heroic', badge: '',
+      topics: [
+        { kicker: '1. GERAR MAIOR ENGAJAMENTO', tone: 'ok', ico: 'star', text: 'O professor espera promover a <strong>união, a camaradagem e o trabalho em equipe</strong> entre todos os alunos.' },
+        { kicker: '2. MOTIVAÇÃO CONTÍNUA', tone: 'ok', ico: 'star', text: 'Incentivar cada praticante a <strong>superar seus limites</strong> e evoluir constantemente nos treinos.' },
+        { kicker: '3. APRENDIZADO ESTRUTURADO', tone: '', ico: 'dot', text: 'Dividir as competências técnicas em <strong>etapas graduais e pedagógicas</strong> para facilitar o aprendizado.' },
+        { kicker: '4. VALORIZAÇÃO DA GRADUAÇÃO', tone: 'gold', ico: 'check', text: 'Garantir que a graduação seja uma conquista respeitada, valorizando reais <strong>competências técnicas, físicas e comportamentais</strong>.' }
+      ]
+    },
+    {
+      num: '#03', name: 'DATA, HORÁRIO E UNIFORME', world: 'dojo', prajied: '#3FA9F5', mood: 'heroic', badge: '',
+      topics: [
+        { kicker: 'DATA DO EXAME', tone: 'gold', ico: 'star', text: 'Reserve na agenda: o exame acontecerá no dia <strong>12 de dezembro de 2026 (Sábado)</strong>.' },
+        { kicker: 'HORÁRIO DE INÍCIO', tone: '', ico: 'dot', text: 'O início oficial do exame será às <strong>17:00 (dezessete horas)</strong>.' },
+        { kicker: 'CHEGADA OBRIGATÓRIA', tone: 'ok', ico: 'check', text: 'Os alunos deverão chegar com <strong>15 minutos de antecedência, às 16:45</strong>!' },
+        { kicker: 'FARDAMENTO / UNIFORME', tone: '', ico: 'dot', text: 'Compareça vestindo a <strong>camiseta oficial Pro Combate</strong>. Caso ainda não tenha, use obrigatoriamente uma <strong>camiseta preta neutra</strong>.' }
+      ]
+    },
+    {
+      num: '#04', name: 'PONTUAÇÃO DE FALTAS', world: 'lava', prajied: '#FF4F6D', mood: 'tense', badge: '',
+      topics: [
+        { kicker: 'AVALIAÇÃO RIGOROSA E CONTÍNUA', tone: '', ico: 'dot', text: 'A avaliação ocorrerá durante todo o exame: o professor observará <strong>técnica, disciplina e condicionamento físico</strong>.' },
+        { kicker: 'DESCONTO DE PONTOS', tone: 'danger', ico: 'cross', text: 'Pontos serão descontados sempre que forem identificados <strong>erros técnicos, comportamentais ou descumprimento de regras</strong>.' },
+        { kicker: 'LIMITE MÁXIMO: 5 ERROS', tone: 'danger', ico: 'cross', hearts: true, text: '<strong>ATENÇÃO:</strong> O aluno que acumular <strong>5 (cinco) erros</strong> ao longo do exame será automaticamente <strong>desclassificado</strong>!' }
+      ]
+    },
+    {
+      num: '#05', name: 'ATITUDES QUE SOMAM ERRO', world: 'lava', prajied: '#FF4F6D', mood: 'tense', badge: '',
+      topics: [
+        { kicker: 'ERRO 1 — EXECUÇÃO TÉCNICA', tone: 'danger', ico: 'cross', text: '<strong>Erros de execução</strong> nos movimentos exigidos para a sua graduação contabilizam perda de pontos.' },
+        { kicker: 'ERRO 2 — CONVERSAS PARALELAS', tone: 'danger', ico: 'cross', text: '<strong>Conversas paralelas</strong> durante a execução dos exercícios ou durante as explicações somam falta.' },
+        { kicker: 'ERRO 3 — DEIXAR DE FAZER', tone: 'danger', ico: 'cross', text: '<strong>Deixar de realizar</strong> qualquer exercício solicitado pelo professor gera ponto de falta.' },
+        { kicker: 'ERRO 4 — ATRASO TOLERÁVEL', tone: 'danger', ico: 'cross', text: 'Atrasar-se até 10 minutos após o início (<strong>chegada entre 17:01 e 17:10</strong>) é <strong>erro grave e soma ponto de falta</strong>.' }
+      ]
+    },
+    {
+      num: '#06', name: 'FALTAS GRAVES (ELIMINAÇÃO)', world: 'storm', prajied: '#E0345A', mood: 'tense', badge: '',
+      topics: [
+        { kicker: '1. ATRASO SUPERIOR A 10 MINUTOS', tone: 'danger', ico: 'cross', text: 'Chegada <strong>após as 17:10</strong> resulta em <strong>desclassificação automática e imediata</strong>.' },
+        { kicker: '2. DESRESPEITO', tone: 'danger', ico: 'cross', text: 'Tratar com <strong>desrespeito ou falta de cortesia</strong> qualquer colega ou professor encerra o exame na hora.' },
+        { kicker: '3. ABANDONO NÃO AUTORIZADO', tone: 'danger', ico: 'cross', text: 'Sair da área de exame sem autorização prévia do professor — <strong>isso inclui sair para beber água durante movimentos ou explicações</strong>!' }
+      ]
+    },
+    {
+      num: '#07', name: 'SAÚDE VS. CANSAÇO', world: 'snow', prajied: '#60C3FF', mood: 'mystery', badge: '',
+      topics: [
+        { kicker: 'QUESTÕES DE SAÚDE COMPROVADAS', tone: 'ok', ico: 'check', text: 'O abandono decorrente de <strong>problemas de saúde devidamente comprovados</strong> será tolerado, permitindo <strong>remarcar o exame sem prejuízo</strong>.' },
+        { kicker: 'DESISTÊNCIA POR CANSAÇO', tone: 'danger', ico: 'cross', text: '<strong>NÃO será aceita</strong> como justificativa de saúde! Cansaço excessivo simboliza falta de aptidão e gera <strong>erro grave por falta de condicionamento</strong>.' }
+      ]
+    },
+    {
+      num: '#08', name: 'PRAJIED AMARELO (1/2)', world: 'gold', prajied: '#FFE34D', mood: 'heroic', badge: 'yellow',
+      topics: [
+        { kicker: '1. CORDA (1 MIN ININTERRUPTO)', tone: 'gold', ico: 'star', text: '<strong>1 minuto de corda sem pausa.</strong> Se enroscar, retorne instantaneamente. Não saber pular (2 pés juntos ou alternando) <strong>conta como erro</strong>.' },
+        { kicker: '2. BASE DE LUTA', tone: '', ico: 'dot', text: 'Demonstrar <strong>posição correta dos pés, equilíbrio e guarda de Muay Thai</strong>.' },
+        { kicker: '3. BALANÇO', tone: '', ico: 'dot', text: 'Executar a <strong>transferência adequada de peso</strong> para frente e para trás.' },
+        { kicker: '4. MOVIMENTAÇÃO', tone: '', ico: 'dot', text: 'Deslocamento para frente, para trás e para os lados: <strong>10 execuções para cada direção</strong>.' }
+      ]
+    },
+    {
+      num: '#09', name: 'PRAJIED AMARELO (2/2)', world: 'gold', prajied: '#FFE34D', mood: 'heroic', badge: 'yellow',
+      topics: [
+        { kicker: '5. GOLPES DE PUNHO RETOS', tone: '', ico: 'dot', text: 'Executar <strong>Jab e Direto</strong> com boa postura: <strong>10 execuções de cada</strong>.' },
+        { kicker: '6. TEEP (CHUTE FRONTAL)', tone: '', ico: 'dot', text: 'Aplicar o chute frontal Teep: <strong>10 execuções com cada perna</strong>.' },
+        { kicker: '7. JOELHADA', tone: '', ico: 'dot', text: 'Aplicar joelhadas mantendo a guarda: <strong>10 execuções com cada perna</strong>.' },
+        { kicker: '8. SPARRING (2 MINUTOS)', tone: 'danger', ico: 'star', text: 'Neste nível iniciante, erros de golpes no sparring não contam falta. Porém, <strong>a NÃO participação resulta em desclassificação imediata</strong>!' }
+      ]
+    },
+    {
+      num: '#10', name: 'AMARELO E BRANCO (1/2)', world: 'skywhite', prajied: '#FFF59D', mood: 'heroic', badge: 'yb',
+      topics: [
+        { kicker: '1. CORDA (2 MIN ININTERRUPTOS)', tone: 'gold', ico: 'star', text: '<strong>2 minutos de corda sem pausa</strong>, com retomada instantânea em caso de enrosco. <strong>Dificuldade técnica conta como erro</strong>.' },
+        { kicker: '2. REVISÃO COMPLETA', tone: 'ok', ico: 'check', text: 'Executar corretamente <strong>todas as competências exigidas</strong> na primeira graduação (Prajied Amarelo).' },
+        { kicker: '3. GOLPES CURVOS DE PUNHO', tone: '', ico: 'dot', text: 'Aplicar <strong>Socos Cruzados e Ganchos</strong>: <strong>10 execuções de cada</strong>.' },
+        { kicker: '4. CHUTE CIRCULAR', tone: '', ico: 'dot', text: 'Executar o chute circular com giro de quadril: <strong>10 execuções com cada perna</strong>.' }
+      ]
+    },
+    {
+      num: '#11', name: 'AMARELO E BRANCO (2/2)', world: 'skywhite', prajied: '#FFF59D', mood: 'heroic', badge: 'yb',
+      topics: [
+        { kicker: '5. JOELHADA TROCANDO A BASE', tone: '', ico: 'dot', text: 'Executar a joelhada com troca de base: <strong>10 execuções</strong>.' },
+        { kicker: '6. DEFESA — BLOQUEIO DE CHUTE', tone: '', ico: 'dot', text: 'Realizar o bloqueio de chute (canela e guarda): <strong>10 execuções com cada perna</strong>.' },
+        { kicker: '7. APARADOR — COMBINAÇÃO 1', tone: 'gold', ico: 'star', text: 'No aparador de chutes: <strong>Jab + Direto + Chute Circular</strong>.' },
+        { kicker: '7. APARADOR — COMBINAÇÃO 2', tone: 'gold', ico: 'star', text: 'No aparador de chutes: <strong>Teep com o pé da frente + Direto + Cruzado da frente</strong>.' },
+        { kicker: '7. APARADOR — COMBINAÇÃO 3', tone: 'gold', ico: 'star', text: 'No aparador de chutes: <strong>Gancho + Cruzado + Direto</strong>.' },
+        { kicker: '8. SPARRING (2 MINUTOS)', tone: 'danger', ico: 'star', text: '<strong>2 minutos de sparring prático:</strong> a não participação resulta em <strong>desclassificação</strong>.' }
+      ]
+    },
+    {
+      num: '#12', name: 'PRAJIED VERDE (1/2)', world: 'jade', prajied: '#5DBB3A', mood: 'heroic', badge: 'green',
+      topics: [
+        { kicker: '1. CORDA (3 MIN ININTERRUPTOS)', tone: 'gold', ico: 'star', text: '<strong>3 minutos ininterruptos de corda</strong> sem pausa, mantendo salto contínuo.' },
+        { kicker: '2. REVISÃO COMPLETA', tone: 'ok', ico: 'check', text: 'Demonstrar <strong>domínio completo</strong> de todas as competências das fases anteriores.' },
+        { kicker: '3. COTOVELADAS RETAS', tone: '', ico: 'dot', text: 'Aplicar cotoveladas retas com precisão e proteção: <strong>10 execuções de cada lado</strong>.' },
+        { kicker: '4. CLINCHE (PEGADA 1)', tone: '', ico: 'dot', text: 'Executar a <strong>Pegada 1 de clinche</strong> com aplicação de <strong>travas para evitar e bloquear cotoveladas</strong>.' }
+      ]
+    },
+    {
+      num: '#13', name: 'PRAJIED VERDE (2/2)', world: 'jade', prajied: '#5DBB3A', mood: 'heroic', badge: 'green',
+      topics: [
+        { kicker: '5. APARADOR AVANÇADO — COMB. 1', tone: 'gold', ico: 'star', text: 'Combinação avançada 1: <strong>Jab + Direto + Chute Circular com o pé da frente</strong>.' },
+        { kicker: '5. APARADOR AVANÇADO — COMB. 2', tone: 'gold', ico: 'star', text: 'Combinação avançada 2: <strong>Direto + Joelhada + Cotovelada</strong>.' },
+        { kicker: '5. APARADOR AVANÇADO — COMB. 3', tone: 'gold', ico: 'star', text: 'Combinação avançada 3: <strong>Jab + Direto + Entrada na Pegada 1 de Clinche</strong>.' },
+        { kicker: '6. SPARRING (3 MIN) RIGOROSO', tone: 'danger', ico: 'cross', text: '<strong>ATENÇÃO:</strong> Avaliação técnica rigorosa! Erros de golpes e até <strong>erros em golpes básicos da primeira faixa</strong> contam como falta!' }
+      ]
+    },
+    {
+      num: '#14', name: 'BOAS PRÁTICAS — O QUE FAZER', world: 'jade', prajied: '#5DBB3A', mood: 'heroic', badge: '',
+      topics: [
+        { kicker: 'CHECKLIST DO BEM (1/5)', tone: 'ok', ico: 'check', text: '<strong>Chegar às 16:45</strong> (15 minutos antes do início às 17:00).' },
+        { kicker: 'CHECKLIST DO BEM (2/5)', tone: 'ok', ico: 'check', text: '<strong>Vestir camiseta oficial</strong> da Academia Pro Combate ou camiseta preta neutra.' },
+        { kicker: 'CHECKLIST DO BEM (3/5)', tone: 'ok', ico: 'check', text: '<strong>Pedir autorização</strong> prévia ao professor sempre que precisar beber água.' },
+        { kicker: 'CHECKLIST DO BEM (4/5)', tone: 'ok', ico: 'check', text: '<strong>Manter a guarda alta e o foco</strong> durante toda a avaliação.' },
+        { kicker: 'CHECKLIST DO BEM (5/5)', tone: 'ok', ico: 'check', text: '<strong>Dar o seu melhor</strong> com respeito, disciplina e espírito de equipe.' }
+      ]
+    },
+    {
+      num: '#15', name: 'O QUE EVITAR NO EXAME', world: 'lava', prajied: '#FF4F6D', mood: 'tense', badge: '',
+      topics: [
+        { kicker: 'ARMADILHA A EVITAR (1/5)', tone: 'danger', ico: 'cross', text: '<strong>Chegar após as 17:00</strong> (até 17:10 soma falta; após 17:10 = desclassificação imediata).' },
+        { kicker: 'ARMADILHA A EVITAR (2/5)', tone: 'danger', ico: 'cross', text: '<strong>Falar durante explicações ou exercícios</strong> — mantenha silêncio e atenção.' },
+        { kicker: 'ARMADILHA A EVITAR (3/5)', tone: 'danger', ico: 'cross', text: '<strong>Sair da área de exame sem permissão</strong> do professor.' },
+        { kicker: 'ARMADILHA A EVITAR (4/5)', tone: 'danger', ico: 'cross', text: '<strong>Desistir por cansaço físico</strong> (não é aceito como saúde e gera erro grave).' },
+        { kicker: 'ARMADILHA A EVITAR (5/5)', tone: 'danger', ico: 'cross', text: '<strong>Acumular 5 erros</strong> ao longo do exame (desclassificação automática).' }
+      ]
+    },
+    {
+      num: '#16', name: 'MENSAGEM FINAL', world: 'sunset', prajied: '#FFE34D', mood: 'heroic', badge: '',
+      topics: [
+        { kicker: 'BOA SORTE, GUERREIRO!', tone: 'gold', ico: 'star', text: '<strong>Desejamos um excelente exame a todos os alunos!</strong> Bons treinos e foco total na preparação!' }
+      ]
+    }
+  ];
+
+  // Flatten topic list for seamless index navigation
+  const ALL_TOPICS = [];
+  PHASES.forEach((ph, pIdx) => {
+    ph.topics.forEach((tp, tIdx) => {
+      ALL_TOPICS.push({ pIdx, tIdx, ph, tp });
+    });
+  });
+  const TOTAL_TOPICS = ALL_TOPICS.length;
+
+  // ---------- World Palettes (8 pixel worlds) ----------
+  const WORLDS = {
+    sunset:  { sky: ['#7A3E8C', '#E04A5A', '#F47A2B'], sun: '#FFD23F', mtn1: '#5B3A7E', mtn2: '#3E2A5E', pine: '#2E2448', grass: '#5DBB3A', grassDark: '#2E7D32', earth: '#7A4A2A', earthDark: '#4E2E1C', water: '#4FA8E0', castle: '#372352', accent: '#FFE34D' },
+    dojo:    { sky: ['#141838', '#252B5C', '#3E2A5E'], sun: '#F2E9B8', mtn1: '#1E244A', mtn2: '#141834', pine: '#0E1228', grass: '#3A7D5C', grassDark: '#1F4B36', earth: '#5A3A28', earthDark: '#362116', water: '#3A6EA5', castle: '#1B1633', accent: '#E0345A' },
+    lava:    { sky: ['#260A18', '#5E1828', '#9E2A2B'], sun: '#FF7B29', mtn1: '#421420', mtn2: '#2A0C15', pine: '#1C080E', grass: '#E04A2B', grassDark: '#942116', earth: '#4A2424', earthDark: '#291214', water: '#FF8C24', castle: '#2D101B', accent: '#FF6B35' },
+    storm:   { sky: ['#120E24', '#2C1B47', '#5E1D3A'], sun: '#C8B6FF', mtn1: '#23163B', mtn2: '#160D26', pine: '#0D0818', grass: '#4D5C78', grassDark: '#2C364A', earth: '#3F344D', earthDark: '#241D2E', water: '#3FA9F5', castle: '#19112A', accent: '#FFE34D' },
+    snow:    { sky: ['#1C3D6E', '#3A6EA5', '#6BAED6'], sun: '#F4FAFF', mtn1: '#4D7EA8', mtn2: '#2E547A', pine: '#1E3C5C', grass: '#EBF5FC', grassDark: '#A8CDE8', earth: '#5A6D82', earthDark: '#394657', water: '#4FA8E0', castle: '#2B4C70', accent: '#FFFFFF' },
+    gold:    { sky: ['#5C2D14', '#B85D19', '#F49D37'], sun: '#FFE34D', mtn1: '#7D3E1C', mtn2: '#4F2410', pine: '#36180B', grass: '#7DB839', grassDark: '#3E7A24', earth: '#7A4A2A', earthDark: '#4E2E1C', water: '#4FA8E0', castle: '#4A2614', accent: '#FFE34D' },
+    skywhite:{ sky: ['#2C4D75', '#6B8FB8', '#C9A959'], sun: '#FFF7CC', mtn1: '#506B8E', mtn2: '#334866', pine: '#24344D', grass: '#6AC445', grassDark: '#2F7D32', earth: '#7A5638', earthDark: '#4E3520', water: '#60C3FF', castle: '#394D6B', accent: '#FFFFFF' },
+    jade:    { sky: ['#0F2E28', '#1E5945', '#398A63'], sun: '#D9FF70', mtn1: '#184A3B', mtn2: '#0F3328', pine: '#092119', grass: '#5DBB3A', grassDark: '#256629', earth: '#5E462C', earthDark: '#382818', water: '#4FA8E0', castle: '#12382D', accent: '#7CE850' }
+  };
+
+  // ---------- Web Audio 8-Bit Chiptune & SFX Engine ----------
+  const Audio8Bit = {
+    ctx: null,
+    master: null,
+    enabled: true,
+    started: false,
+    step: 0,
+    timer: null,
+    mood: 'heroic',
+    noiseBuf: null,
+
+    init() {
+      if (this.ctx) {
+        if (this.ctx.state === 'suspended') this.ctx.resume();
+        return;
+      }
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      this.ctx = new AC();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = this.enabled ? 0.28 : 0;
+      this.master.connect(this.ctx.destination);
+
+      // Shared white noise buffer for percussion/punch
+      this.noiseBuf = this.ctx.createBuffer(1, this.ctx.sampleRate * 0.4, this.ctx.sampleRate);
+      const data = this.noiseBuf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+
+      this.started = true;
+      this.startMusicLoop();
+    },
+
+    setEnabled(on) {
+      this.enabled = on;
+      if (this.master && this.ctx) {
+        this.master.gain.setTargetAtTime(on ? 0.28 : 0, this.ctx.currentTime, 0.02);
+      }
+    },
+
+    midiToHz(m) { return 440 * Math.pow(2, (m - 69) / 12); },
+
+    tone(freq, dur, type = 'square', vol = 0.14, delay = 0, freqEnd = null) {
+      if (!this.ctx || !this.enabled) return;
+      const t0 = this.ctx.currentTime + delay;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t0);
+      if (freqEnd) osc.frequency.exponentialRampToValueAtTime(Math.max(30, freqEnd), t0 + dur);
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(vol, t0 + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+      osc.connect(g);
+      g.connect(this.master);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.02);
+    },
+
+    noiseHit(dur = 0.07, hp = 1200, vol = 0.12) {
+      if (!this.ctx || !this.enabled || !this.noiseBuf) return;
+      const t0 = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const filt = this.ctx.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.frequency.value = hp;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(vol, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+      src.connect(filt);
+      filt.connect(g);
+      g.connect(this.master);
+      src.start(t0);
+      src.stop(t0 + dur + 0.01);
+    },
+
+    startMusicLoop() {
+      if (this.timer) clearInterval(this.timer);
+      const HERO_MEL = [72, null, 76, 79, 84, null, 79, 76, 74, null, 77, 81, 79, null, 74, null];
+      const HERO_BAS = [48, 48, 55, 48, 53, 53, 57, 53, 50, 50, 57, 50, 55, 55, 43, 55];
+      const TENSE_MEL = [69, null, 72, 69, 68, null, 71, 68, 69, null, 72, 76, 75, null, 71, null];
+      const TENSE_BAS = [45, 45, 52, 45, 44, 44, 51, 44, 45, 45, 52, 45, 40, 40, 47, 40];
+
+      this.timer = setInterval(() => {
+        if (!this.ctx || !this.enabled || this.ctx.state !== 'running') return;
+        const idx = this.step % 16;
+        const isTense = this.mood === 'tense' || this.mood === 'mystery';
+        const mel = (isTense ? TENSE_MEL : HERO_MEL)[idx];
+        const bas = (isTense ? TENSE_BAS : HERO_BAS)[idx];
+        if (mel) this.tone(this.midiToHz(mel), 0.14, 'square', 0.055);
+        if (bas) this.tone(this.midiToHz(bas), 0.13, 'triangle', 0.09);
+        if (idx % 4 === 0) this.tone(110, 0.06, 'triangle', 0.11, 0, 42);
+        else if (idx % 4 === 2) this.noiseHit(0.045, 2600, 0.05);
+        this.step++;
+      }, 175);
+    },
+
+    sfx(kind) {
+      if (!this.ctx) this.init();
+      if (!this.enabled) return;
+      if (kind === 'coin') {
+        this.tone(987.77, 0.07, 'square', 0.18, 0);
+        this.tone(1318.51, 0.22, 'square', 0.18, 0.065);
+      } else if (kind === 'jump') {
+        this.tone(240, 0.18, 'square', 0.14, 0, 620);
+      } else if (kind === 'punch') {
+        this.noiseHit(0.09, 900, 0.22);
+        this.tone(180, 0.09, 'sawtooth', 0.16, 0, 65);
+      } else if (kind === 'powerup') {
+        [523, 659, 784, 1046, 1318].forEach((f, i) => this.tone(f, 0.09, 'square', 0.15, i * 0.055));
+      } else if (kind === 'next') {
+        this.tone(660, 0.06, 'square', 0.14, 0);
+        this.tone(880, 0.11, 'square', 0.14, 0.05);
+      } else if (kind === 'prev') {
+        this.tone(520, 0.07, 'square', 0.11, 0, 360);
+      } else if (kind === 'alert' || kind === 'hurt') {
+        this.tone(220, 0.11, 'sawtooth', 0.18, 0, 140);
+        this.tone(160, 0.16, 'sawtooth', 0.18, 0.11, 95);
+      } else if (kind === 'firework') {
+        this.noiseHit(0.14, 3400, 0.18);
+        this.tone(880, 0.16, 'triangle', 0.14, 0.04, 1400);
+      } else if (kind === 'victory') {
+        [523, 659, 784, 1046, 784, 1046, 1318].forEach((f, i) =>
+          this.tone(f, i === 6 ? 0.45 : 0.12, 'square', 0.18, i * 0.11)
+        );
+      }
+    }
+  };
+
+  // ---------- Optional Browser Voice (PT-BR) ----------
+  let voiceOn = false;
+  function speakTopic(text) {
+    if (!voiceOn || !('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const clean = text.replace(/<[^>]+>/g, '');
+    const u = new SpeechSynthesisUtterance(clean);
+    u.lang = 'pt-BR';
+    u.rate = 1.08;
+    const voices = window.speechSynthesis.getVoices();
+    const pt = voices.find((v) => /pt[-_]BR/i.test(v.lang)) || voices.find((v) => /^pt/i.test(v.lang));
+    if (pt) u.voice = pt;
+    window.speechSynthesis.speak(u);
+  }
+
+  // ---------- Interactive 8-Bit Pixel Canvas World ----------
+  const canvas = document.getElementById('worldCanvas');
+  const ctx = canvas.getContext('2d');
+  const SCALE = 4;
+  let LW = 320, LH = 200;
+
+  // Game state
+  let coinsCollected = 0;
+  let score = 0;
+  let autoPlay = true;
+  let victoryMode = false;
+  let currentWorldKey = 'sunset';
+  let currentPrajied = '#E0345A';
+
+  const keys = { left: false, right: false, up: false };
+  const fighter = {
+    x: 56, y: 120, vx: 0, vy: 0,
+    onGround: false, facingRight: true,
+    pose: 'idle', poseTimer: 0,
+    targetX: null
+  };
+
+  let platforms = [];
+  let coins = [];
+  let bonusBlock = { x: 160, y: 100, bump: 0 };
+  let particles = [];
+  let fireworks = [];
+  let lightningTimer = 0;
+  const snowflakes = Array.from({ length: 45 }, () => ({
+    x: Math.random() * 400, y: Math.random() * 250, spd: 18 + Math.random() * 20
+  }));
+
+  function rebuildLayout() {
+    LW = Math.max(120, Math.floor(window.innerWidth / SCALE));
+    LH = Math.max(180, Math.floor(window.innerHeight / SCALE));
+    canvas.width = LW;
+    canvas.height = LH;
+
+    const baseFloorY = LH - 26;
+    const midY = Math.max(Math.floor(LH * 0.64), baseFloorY - 46);
+    const highY = Math.max(Math.floor(LH * 0.54), midY - 26);
+
+    platforms = [
+      { x: 0, y: baseFloorY + 6, w: Math.floor(LW * 0.28), h: 26, solid: true },
+      { x: Math.floor(LW * 0.72), y: baseFloorY, w: Math.ceil(LW * 0.28), h: 32, solid: true },
+      { x: Math.floor(LW * 0.14), y: midY, w: Math.max(46, Math.floor(LW * 0.18)), h: 9 },
+      { x: Math.floor(LW * 0.41), y: baseFloorY - 18, w: Math.max(54, Math.floor(LW * 0.20)), h: 9 },
+      { x: Math.floor(LW * 0.65), y: highY, w: Math.max(48, Math.floor(LW * 0.18)), h: 9 }
+    ];
+
+    bonusBlock = { x: Math.floor(LW * 0.49), y: highY - 14, bump: 0 };
+
+    if (!coins.length) spawnCoins();
+    fighter.x = Math.min(Math.max(12, fighter.x), LW - 24);
+    fighter.y = Math.min(fighter.y, baseFloorY - 22);
+  }
+
+  function spawnCoins() {
+    coins = [
+      { x: Math.floor(LW * 0.20), y: platforms[2].y - 12, active: true },
+      { x: Math.floor(LW * 0.50), y: platforms[3].y - 12, active: true },
+      { x: Math.floor(LW * 0.72), y: platforms[4].y - 12, active: true },
+      { x: Math.floor(LW * 0.84), y: platforms[1].y - 14, active: true },
+      { x: Math.floor(LW * 0.10), y: platforms[0].y - 14, active: true }
+    ];
+  }
+
+  function addSparkles(x, y, col = '#FFE34D', count = 12) {
+    for (let i = 0; i < count; i++) {
+      const ang = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+      const spd = 24 + Math.random() * 55;
+      particles.push({
+        x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd - 15,
+        life: 0.55 + Math.random() * 0.25, maxLife: 0.75,
+        col: i % 2 === 0 ? col : '#FFFFFF', sz: i % 3 === 0 ? 2 : 1
+      });
+    }
+  }
+
+  function launchFirework(x, y) {
+    const cols = ['#FFE34D', '#FF4F6D', '#3FA9F5', '#7CE850', '#FFFFFF'];
+    for (let i = 0; i < 24; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 25 + Math.random() * 85;
+      fireworks.push({
+        x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd - 10,
+        life: 0.9 + Math.random() * 0.4, col: cols[i % cols.length], sz: Math.random() > 0.5 ? 2 : 1
+      });
+    }
+    Audio8Bit.sfx('firework');
+  }
+
+  function collectCoin(c) {
+    c.active = false;
+    coinsCollected++;
+    score += 1000;
+    updateHudStats();
+    addSparkles(c.x, c.y, '#FFE34D', 12);
+    Audio8Bit.sfx('coin');
+    // Respawn all coins smoothly once all are eaten
+    if (coins.every((k) => !k.active)) {
+      setTimeout(() => { spawnCoins(); }, 900);
+    }
+  }
+
+  function triggerBonusBlock() {
+    bonusBlock.bump = 0.22;
+    score += 500;
+    updateHudStats();
+    Audio8Bit.sfx('powerup');
+    addSparkles(bonusBlock.x + 6, bonusBlock.y + 6, '#FFE34D', 14);
+    for (let i = -1; i <= 1; i++) {
+      coins.push({
+        x: bonusBlock.x + 6 + i * 16,
+        y: bonusBlock.y - 16 - Math.abs(i) * 6,
+        active: true
+      });
+    }
+  }
+
+  function updateHudStats() {
+    document.getElementById('hudCoins').textContent = 'x' + String(coinsCollected).padStart(2, '0');
+    document.getElementById('hudScore').textContent = String(score).padStart(5, '0');
+  }
+
+  // Bayer 4x4 dithering helper
+  const BAYER4 = [[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]];
+
+  function drawWorld(t, dt) {
+    const p = WORLDS[currentWorldKey];
+    ctx.imageSmoothingEnabled = false;
+
+    // 1. Sky bands
+    const b1 = Math.floor(LH * 0.34);
+    const b2 = Math.floor(LH * 0.62);
+    ctx.fillStyle = p.sky[0]; ctx.fillRect(0, 0, LW, b1);
+    ctx.fillStyle = p.sky[1]; ctx.fillRect(0, b1, LW, b2 - b1);
+    ctx.fillStyle = p.sky[2]; ctx.fillRect(0, b2, LW, LH - b2);
+    // Dither seams
+    for (let y = b1 - 4; y < b1 + 4; y++) {
+      for (let x = 0; x < LW; x += 2) {
+        if ((BAYER4[y & 3][x & 3] / 16) < (y - (b1 - 4)) / 8) {
+          ctx.fillStyle = p.sky[1]; ctx.fillRect(x, y, 2, 1);
+        }
+      }
+    }
+
+    // 2. Striped Pixel Sun / Moon
+    const sx = Math.floor(LW * 0.18), sy = Math.floor(LH * 0.56), sr = Math.min(26, Math.floor(LW * 0.08));
+    ctx.fillStyle = p.sun;
+    for (let dy = -sr; dy <= sr; dy++) {
+      if (dy > 3 && (dy & 3) === 0) continue;
+      const w = Math.floor(Math.sqrt(sr * sr - dy * dy));
+      ctx.fillRect(sx - w, sy + dy, w * 2, 1);
+    }
+
+    // 3. Drifting Clouds
+    ctx.fillStyle = currentWorldKey === 'storm' ? '#3B2B59' : currentWorldKey === 'lava' ? '#702028' : '#FFF1D6';
+    for (let ci = 0; ci < 3; ci++) {
+      const cx = Math.floor(((t * (6 + ci * 2) + ci * 95) % (LW + 50)) - 40);
+      const cy = Math.floor(LH * 0.44) + ci * 14;
+      ctx.fillRect(cx, cy, 24, 4);
+      ctx.fillRect(cx + 4, cy - 3, 14, 3);
+    }
+
+    // 4. Mountains
+    const mBase = LH - 55;
+    ctx.fillStyle = p.mtn1;
+    for (let x = 0; x < LW; x++) {
+      const h = mBase - Math.floor(22 * Math.abs(Math.sin(x * 0.025)) + 10 * Math.cos(x * 0.06));
+      ctx.fillRect(x, h, 1, LH - h);
+    }
+    ctx.fillStyle = p.mtn2;
+    for (let x = 0; x < LW; x++) {
+      const h = mBase + 14 - Math.floor(16 * Math.abs(Math.sin(x * 0.036 + 1.1)));
+      ctx.fillRect(x, h, 1, LH - h);
+    }
+
+    // 5. Castle / Dojo Silhouette on right
+    const casX = LW - 56, casY = LH - 110;
+    ctx.fillStyle = p.castle;
+    ctx.fillRect(casX, casY, 48, 86);
+    ctx.fillRect(casX - 4, casY - 8, 12, 12);
+    ctx.fillRect(casX + 18, casY - 14, 14, 18);
+    ctx.fillStyle = p.accent;
+    ctx.fillRect(casX + 4, casY + 12, 4, 6);
+    ctx.fillRect(casX + 23, casY + 8, 4, 6);
+    ctx.fillRect(casX + 38, casY + 14, 4, 6);
+
+    // 6. Pine trees
+    ctx.fillStyle = p.pine;
+    for (let tx = 0; tx < LW; tx += 14) {
+      const th = 14 + ((tx * 7) % 9);
+      for (let row = 0; row < th; row++) {
+        const hw = Math.floor((row / th) * 6);
+        ctx.fillRect(tx + 6 - hw, LH - 34 - th + row, hw * 2 + 1, 1);
+      }
+    }
+
+    // 7. Water / Lava basin
+    const waterX = Math.floor(LW * 0.28);
+    const waterW = Math.floor(LW * 0.44);
+    ctx.fillStyle = p.water;
+    ctx.fillRect(waterX, LH - 16, waterW, 16);
+    ctx.fillStyle = currentWorldKey === 'lava' ? '#FFE34D' : '#A8E1FF';
+    const wShift = Math.floor(t * 10) % 12;
+    for (let wx = waterX + wShift; wx < waterX + waterW - 6; wx += 16) {
+      ctx.fillRect(wx, LH - 12, 6, 1);
+    }
+
+    // Waterfall on right cliff
+    const wfX = LW - 34, wfY = LH - 26;
+    ctx.fillStyle = p.water;
+    ctx.fillRect(wfX, wfY, 10, 26);
+    ctx.fillStyle = '#FFFFFF';
+    const wfOff = Math.floor(t * 20) % 6;
+    for (let wy = wfY + wfOff; wy < LH - 2; wy += 6) {
+      ctx.fillRect(wfX + 2, wy, 2, 3);
+      ctx.fillRect(wfX + 6, wy + 2, 2, 3);
+    }
+
+    // 8. Platforms
+    for (const pl of platforms) {
+      ctx.fillStyle = p.earthDark;
+      ctx.fillRect(pl.x, pl.y, pl.w, pl.h);
+      ctx.fillStyle = p.earth;
+      ctx.fillRect(pl.x + 1, pl.y + 2, pl.w - 2, pl.h - 3);
+      ctx.fillStyle = p.grassDark;
+      ctx.fillRect(pl.x, pl.y, pl.w, 4);
+      ctx.fillStyle = p.grass;
+      ctx.fillRect(pl.x, pl.y, pl.w, 2);
+    }
+
+    // 9. Interactive [?] Bonus Block
+    const byOffset = bonusBlock.bump > 0 ? -Math.round(Math.sin((bonusBlock.bump / 0.22) * Math.PI) * 6) : 0;
+    const bx = bonusBlock.x, by = bonusBlock.y + byOffset;
+    ctx.fillStyle = '#14182E'; ctx.fillRect(bx - 1, by - 1, 14, 14);
+    ctx.fillStyle = '#E0345A'; ctx.fillRect(bx, by, 12, 12);
+    ctx.fillStyle = '#FFE34D';
+    // Pixel "?" inside block
+    ctx.fillRect(bx + 4, by + 2, 4, 2);
+    ctx.fillRect(bx + 7, by + 4, 2, 2);
+    ctx.fillRect(bx + 5, by + 6, 2, 2);
+    ctx.fillRect(bx + 5, by + 9, 2, 2);
+
+    // 10. Spinning Coins
+    const spinFrame = Math.floor(t * 8) % 4;
+    const cWidths = [6, 4, 2, 4];
+    for (const c of coins) {
+      if (!c.active) continue;
+      const cw = cWidths[spinFrame];
+      const cx = Math.round(c.x - cw / 2);
+      const cy = Math.round(c.y - 4 + Math.sin(t * 4 + c.x) * 1.5);
+      ctx.fillStyle = '#E06010'; ctx.fillRect(cx - 1, cy, cw + 2, 8);
+      ctx.fillStyle = '#FFC531'; ctx.fillRect(cx, cy + 1, cw, 6);
+      if (cw >= 4) { ctx.fillStyle = '#FFF7B2'; ctx.fillRect(cx + 1, cy + 2, 1, 4); }
+    }
+
+    // 11. Weather effects
+    if (currentWorldKey === 'snow') {
+      ctx.fillStyle = '#FFFFFF';
+      for (const sn of snowflakes) {
+        sn.y = (sn.y + dt * sn.spd) % LH;
+        const sx2 = (sn.x + Math.sin(t * 2 + sn.y * 0.05) * 4 + LW) % LW;
+        ctx.fillRect(Math.floor(sx2), Math.floor(sn.y), 1, 1);
+      }
+    }
+    if (lightningTimer > 0 || (currentWorldKey === 'storm' && Math.floor(t * 4) % 17 === 3)) {
+      ctx.fillStyle = '#FFE34D';
+      const lx = Math.floor(LW * 0.78);
+      ctx.fillRect(lx, 20, 2, 28);
+      ctx.fillRect(lx - 4, 48, 6, 2);
+      ctx.fillRect(lx - 4, 50, 2, 24);
+    }
+
+    // 12. Update & Draw Fighter
+    updateFighter(t, dt);
+    drawFighter(ctx, fighter.x, fighter.y, fighter.pose, currentPrajied, fighter.facingRight);
+
+    // 13. Particles & Fireworks
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const pt = particles[i];
+      pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += 90 * dt;
+      pt.life -= dt;
+      if (pt.life <= 0) { particles.splice(i, 1); continue; }
+      ctx.fillStyle = pt.col;
+      ctx.fillRect(Math.round(pt.x), Math.round(pt.y), pt.sz, pt.sz);
+    }
+    for (let i = fireworks.length - 1; i >= 0; i--) {
+      const fw = fireworks[i];
+      fw.x += fw.vx * dt; fw.y += fw.vy * dt; fw.vy += 50 * dt;
+      fw.life -= dt;
+      if (fw.life <= 0) { fireworks.splice(i, 1); continue; }
+      ctx.fillStyle = fw.col;
+      ctx.fillRect(Math.round(fw.x), Math.round(fw.y), fw.sz, fw.sz);
+    }
+
+    // Victory periodic fireworks
+    if (victoryMode && Math.random() < dt * 1.4) {
+      launchFirework(24 + Math.random() * (LW - 48), 28 + Math.random() * (LH * 0.45));
+    }
+  }
+
+  function updateFighter(t, dt) {
+    if (bonusBlock.bump > 0) bonusBlock.bump = Math.max(0, bonusBlock.bump - dt);
+    if (lightningTimer > 0) lightningTimer = Math.max(0, lightningTimer - dt);
+    if (fighter.poseTimer > 0) fighter.poseTimer = Math.max(0, fighter.poseTimer - dt);
+
+    // Manual input overrides auto target
+    if (keys.left) {
+      fighter.vx = -72; fighter.facingRight = false; fighter.targetX = null;
+    } else if (keys.right) {
+      fighter.vx = 72; fighter.facingRight = true; fighter.targetX = null;
+    } else if (fighter.targetX !== null) {
+      const dx = fighter.targetX - fighter.x;
+      if (Math.abs(dx) < 5) { fighter.targetX = null; fighter.vx = 0; }
+      else { fighter.vx = dx > 0 ? 78 : -78; fighter.facingRight = dx > 0; }
+    } else if (autoPlay) {
+      // Gentle patrol & coin seeking in auto mode
+      const activeCoin = coins.find((c) => c.active);
+      if (activeCoin) {
+        const dx = activeCoin.x - (fighter.x + 8);
+        fighter.vx = Math.abs(dx) > 4 ? (dx > 0 ? 48 : -48) : 0;
+        if (Math.abs(dx) > 4) fighter.facingRight = dx > 0;
+        if (fighter.onGround && activeCoin.y < fighter.y - 4 && Math.abs(dx) < 38) {
+          fighter.vy = -135; fighter.onGround = false;
+        }
+      } else {
+        fighter.vx = 0;
+      }
+    } else {
+      fighter.vx *= 0.8;
+    }
+
+    if (keys.up && fighter.onGround) {
+      fighter.vy = -145;
+      fighter.onGround = false;
+      Audio8Bit.sfx('jump');
+    }
+
+    const prevY = fighter.y;
+    fighter.vy += 320 * dt; // gravity
+    fighter.x += fighter.vx * dt;
+    fighter.y += fighter.vy * dt;
+
+    // Wrap / clamp horizontal
+    if (fighter.x < 4) fighter.x = 4;
+    if (fighter.x > LW - 20) fighter.x = LW - 20;
+
+    // Platform collisions (one-way landing on top)
+    fighter.onGround = false;
+    const footX = fighter.x + 8;
+    const footY = fighter.y + 22;
+    const prevFootY = prevY + 22;
+    for (const pl of platforms) {
+      if (fighter.vy >= 0 && footX >= pl.x - 4 && footX <= pl.x + pl.w + 4) {
+        if (prevFootY <= pl.y + 4 && footY >= pl.y) {
+          fighter.y = pl.y - 22;
+          fighter.vy = 0;
+          fighter.onGround = true;
+          break;
+        }
+      }
+    }
+
+    // Safety floor above water/bottom
+    if (fighter.y > LH - 26) {
+      fighter.y = LH - 26;
+      fighter.vy = 0;
+      fighter.onGround = true;
+    }
+
+    // Hit [?] bonus block from below
+    if (fighter.vy < 0 && Math.abs((fighter.x + 8) - (bonusBlock.x + 6)) < 14 && Math.abs(fighter.y - (bonusBlock.y + 12)) < 10) {
+      fighter.vy = 20;
+      if (bonusBlock.bump <= 0) triggerBonusBlock();
+    }
+
+    // Collect coins by touching
+    for (const c of coins) {
+      if (c.active && Math.hypot((fighter.x + 8) - c.x, (fighter.y + 11) - c.y) < 14) {
+        collectCoin(c);
+      }
+    }
+
+    if (fighter.poseTimer <= 0) {
+      fighter.pose = !fighter.onGround ? 'jump' : (Math.abs(fighter.vx) > 8 && Math.floor(t * 8) % 2 === 0 ? 'walk' : 'idle');
+    }
+  }
+
+  function drawFighter(c, fx, fy, pose, prajiedColor, facingRight) {
+    const x = Math.round(fx), y = Math.round(fy);
+    c.save();
+    if (!facingRight) { c.translate(x + 9, y); c.scale(-1, 1); c.translate(-9, 0); }
+    else c.translate(x, y);
+
+    c.fillStyle = '#14182E'; c.fillRect(4, 0, 10, 10);
+    c.fillStyle = '#241814'; c.fillRect(5, 1, 8, 3);
+    c.fillStyle = prajiedColor; c.fillRect(4, 3, 10, 2); c.fillRect(2, 4, 2, 2);
+    c.fillStyle = '#F2B888'; c.fillRect(5, 5, 8, 5);
+    c.fillStyle = '#14182E'; c.fillRect(10, 6, 2, 2);
+    c.fillStyle = '#E0A070'; c.fillRect(5, 10, 8, 5);
+    c.fillStyle = prajiedColor; c.fillRect(3, 10, 2, 2); c.fillRect(13, 10, 2, 2);
+
+    c.fillStyle = '#E0345A';
+    if (pose === 'punch') { c.fillRect(14, 9, 6, 4); c.fillRect(2, 11, 3, 3); }
+    else if (pose === 'jump') { c.fillRect(13, 7, 4, 4); c.fillRect(2, 8, 4, 4); }
+    else { c.fillRect(12, 9, 4, 4); c.fillRect(3, 10, 4, 4); }
+
+    c.fillStyle = '#1E2440'; c.fillRect(4, 15, 10, 4);
+    c.fillStyle = prajiedColor; c.fillRect(4, 15, 10, 1);
+
+    c.fillStyle = '#E0A070';
+    if (pose === 'kick') { c.fillRect(5, 19, 3, 3); c.fillRect(12, 15, 7, 3); }
+    else if (pose === 'jump') { c.fillRect(4, 19, 3, 3); c.fillRect(11, 18, 4, 2); }
+    else if (pose === 'walk') { c.fillRect(4, 19, 3, 3); c.fillRect(11, 19, 3, 3); }
+    else { c.fillRect(5, 19, 3, 3); c.fillRect(10, 19, 3, 3); }
+    c.restore();
+  }
+
+  // ---------- Canvas Click / Touch Interaction ----------
+  canvas.addEventListener('pointerdown', (ev) => {
+    Audio8Bit.init();
+    const rect = canvas.getBoundingClientRect();
+    const lx = ((ev.clientX - rect.left) / rect.width) * LW;
+    const ly = ((ev.clientY - rect.top) / rect.height) * LH;
+
+    // 1. Clicked a coin directly?
+    for (const c of coins) {
+      if (c.active && Math.hypot(lx - c.x, ly - c.y) < 16) {
+        collectCoin(c);
+        return;
+      }
+    }
+    // 2. Clicked [?] bonus block?
+    if (lx >= bonusBlock.x - 6 && lx <= bonusBlock.x + 18 && ly >= bonusBlock.y - 6 && ly <= bonusBlock.y + 18) {
+      triggerBonusBlock();
+      return;
+    }
+    // 3. Clicked upper sky / castle / sun -> Fireworks or lightning!
+    if (ly < LH * 0.48 || (lx > LW - 64 && ly < LH - 30)) {
+      if (currentWorldKey === 'storm') {
+        lightningTimer = 0.25;
+        Audio8Bit.sfx('alert');
+      } else {
+        launchFirework(lx, ly);
+        score += 200;
+        updateHudStats();
+      }
+      return;
+    }
+    // 4. Otherwise jump fighter toward clicked spot!
+    autoPlay = false;
+    updateAutoBtn();
+    fighter.targetX = lx - 8;
+    fighter.facingRight = lx >= fighter.x;
+    if (fighter.onGround || ly < fighter.y) {
+      fighter.vy = -140;
+      fighter.onGround = false;
+      Audio8Bit.sfx('jump');
+    }
+    addSparkles(lx, ly, '#3FA9F5', 6);
+  });
+
+  // ---------- Topic Navigation & UI ----------
+  let curIndex = 0;
+  let typeTimer = null;
+  let typingFullHtml = '';
+  let toastTimer = null;
+
+  const phaseNumEl = document.getElementById('phaseNum');
+  const phaseNameEl = document.getElementById('phaseName');
+  const phaseBadgeEl = document.getElementById('phaseBadge');
+  const topicCounterEl = document.getElementById('topicCounter');
+  const topicCardEl = document.getElementById('topicCard');
+  const progressFillEl = document.getElementById('progressFill');
+  const topicKickerEl = document.getElementById('topicKicker');
+  const topicDotsEl = document.getElementById('topicDots');
+  const topicBodyEl = document.getElementById('topicBody');
+  const heartsBoxEl = document.getElementById('heartsBox');
+  const heartsListEl = document.getElementById('heartsList');
+  const heartsHintEl = document.getElementById('heartsHint');
+  const btnPrev = document.getElementById('btnPrev');
+  const btnNext = document.getElementById('btnNext');
+  const btnNextLabel = document.getElementById('btnNextLabel');
+  const victoryCardEl = document.getElementById('victoryCard');
+  const phaseToastEl = document.getElementById('phaseToast');
+
+  let lostHearts = 0;
+  function renderHearts() {
+    let h = '';
+    for (let i = 0; i < 5; i++) {
+      const alive = i >= lostHearts;
+      const fill = alive ? '#FF4F6D' : '#32263D';
+      const shine = alive ? '#FFB3C1' : '#453554';
+      h += `<button class="heart-btn" data-hi="${i}" title="Clique para simular falta">${
+        `<svg width="34" height="30" viewBox="0 0 13 11" shape-rendering="crispEdges">`
+        + `<rect x="2" y="1" width="3" height="2" fill="${fill}"/><rect x="8" y="1" width="3" height="2" fill="${fill}"/>`
+        + `<rect x="1" y="2" width="5" height="3" fill="${fill}"/><rect x="7" y="2" width="5" height="3" fill="${fill}"/>`
+        + `<rect x="1" y="4" width="11" height="2" fill="${fill}"/><rect x="2" y="6" width="9" height="2" fill="${fill}"/>`
+        + `<rect x="4" y="8" width="5" height="2" fill="${fill}"/><rect x="6" y="10" width="1" height="1" fill="${fill}"/>`
+        + `<rect x="2" y="2" width="2" height="1" fill="${shine}"/></svg>`
+      }</button>`;
+    }
+    heartsListEl.innerHTML = h;
+    heartsHintEl.textContent = lostHearts >= 5
+      ? '5 ERROS = DESCLASSIFICADO! (CLIQUE PARA RESETAR)'
+      : `FALTAS SIMULADAS: ${lostHearts}/5 (CLIQUE NOS CORAÇÕES)`;
+    heartsListEl.querySelectorAll('.heart-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        Audio8Bit.init();
+        if (lostHearts >= 5) {
+          lostHearts = 0;
+          Audio8Bit.sfx('powerup');
+        } else {
+          lostHearts++;
+          Audio8Bit.sfx('hurt');
+        }
+        renderHearts();
+      });
+    });
+  }
+
+  function showPhaseToast(msg) {
+    phaseToastEl.textContent = msg;
+    phaseToastEl.style.display = 'block';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { phaseToastEl.style.display = 'none'; }, 1250);
+  }
+
+  function finishTyping() {
+    if (typeTimer) {
+      clearInterval(typeTimer);
+      typeTimer = null;
+      topicBodyEl.innerHTML = typingFullHtml;
+    }
+  }
+
+  function renderCurrentTopic(animatePhase = false) {
+    victoryMode = false;
+    victoryCardEl.style.display = 'none';
+    topicCardEl.style.display = 'block';
+
+    const entry = ALL_TOPICS[curIndex];
+    const { pIdx, tIdx, ph, tp } = entry;
+
+    currentWorldKey = ph.world;
+    currentPrajied = ph.prajied;
+    Audio8Bit.mood = ph.mood;
+
+    phaseNumEl.textContent = ph.num;
+    phaseNameEl.textContent = ph.name;
+    phaseBadgeEl.innerHTML = beltBadge(ph.badge);
+    topicCounterEl.textContent = `${String(curIndex + 1).padStart(2, '0')} / ${TOTAL_TOPICS}`;
+    progressFillEl.style.width = `${Math.round(((curIndex + 1) / TOTAL_TOPICS) * 100)}%`;
+
+    topicCardEl.className = 'topic-card' + (tp.tone ? ' ' + tp.tone : '');
+    const icoSvg = tp.ico === 'check' ? SVG_CHECK : tp.ico === 'cross' ? SVG_CROSS : tp.ico === 'star' ? SVG_STAR : SVG_DOT;
+    topicKickerEl.innerHTML = `${icoSvg}<span>${tp.kicker}</span>`;
+
+    // Topic dots within this phase
+    let dotsHtml = '';
+    for (let i = 0; i < ph.topics.length; i++) {
+      const cls = i < tIdx ? 'tdot done' : i === tIdx ? 'tdot active' : 'tdot';
+      dotsHtml += `<span class="${cls}"></span>`;
+    }
+    topicDotsEl.innerHTML = dotsHtml;
+
+    // Interactive hearts widget on Phase 4 Topic 3
+    if (tp.hearts) {
+      lostHearts = 0;
+      heartsBoxEl.style.display = 'flex';
+      renderHearts();
+    } else {
+      heartsBoxEl.style.display = 'none';
+    }
+
+    // Typewriter reveal (safe over HTML tags)
+    clearInterval(typeTimer);
+    typingFullHtml = tp.text;
+    const tokens = tp.text.match(/<[^>]+>|[^<]/g) || [];
+    let pos = 0;
+    topicBodyEl.innerHTML = '';
+    typeTimer = setInterval(() => {
+      const stepEnd = Math.min(tokens.length, pos + 3);
+      while (pos < stepEnd) {
+        if (tokens[pos].startsWith('<')) pos++;
+        else pos++;
+      }
+      topicBodyEl.innerHTML = tokens.slice(0, pos).join('');
+      if (pos >= tokens.length) {
+        clearInterval(typeTimer);
+        typeTimer = null;
+        topicBodyEl.innerHTML = typingFullHtml;
+      }
+    }, 18);
+
+    // Next button label
+    btnPrev.disabled = curIndex === 0;
+    const isLastOfPhase = tIdx === ph.topics.length - 1;
+    const isVeryLast = curIndex === TOTAL_TOPICS - 1;
+    btnNext.className = 'btn-arcade btn-next' + (isVeryLast ? ' finish' : isLastOfPhase ? ' phase-end' : '');
+    btnNextLabel.textContent = isVeryLast ? 'FINALIZAR GUIA' : isLastOfPhase ? 'PRÓXIMA FASE' : 'PRÓXIMO';
+
+    if (animatePhase) {
+      Audio8Bit.sfx('powerup');
+      showPhaseToast(`FASE ${String(pIdx + 1).padStart(2, '0')}: ${ph.name}`);
+      triggerBonusBlock();
+    }
+
+    if (tp.tone === 'danger' && !animatePhase) Audio8Bit.sfx('alert');
+    speakTopic(tp.kicker + '. ' + tp.text);
+  }
+
+  function goNext() {
+    Audio8Bit.init();
+    finishTyping();
+    if (curIndex >= TOTAL_TOPICS - 1) {
+      // Enter Victory Screen!
+      victoryMode = true;
+      topicCardEl.style.display = 'none';
+      victoryCardEl.style.display = 'block';
+      phaseNumEl.textContent = '100%';
+      phaseNameEl.textContent = 'EXAME DOMINADO!';
+      Audio8Bit.sfx('victory');
+      launchFirework(LW * 0.3, LH * 0.35);
+      launchFirework(LW * 0.7, LH * 0.32);
+      speakTopic('Parabéns! Você concluiu todos os sessenta tópicos do Guia do Exame de Graduação da Academia Pro Combate!');
+      return;
+    }
+    const prevPhase = ALL_TOPICS[curIndex].pIdx;
+    curIndex++;
+    const nextPhase = ALL_TOPICS[curIndex].pIdx;
+    score += 250;
+    updateHudStats();
+    if (nextPhase !== prevPhase) {
+      renderCurrentTopic(true);
+    } else {
+      Audio8Bit.sfx('next');
+      renderCurrentTopic(false);
+    }
+  }
+
+  function goPrev() {
+    Audio8Bit.init();
+    finishTyping();
+    if (victoryMode) {
+      victoryMode = false;
+      renderCurrentTopic(false);
+      return;
+    }
+    if (curIndex > 0) {
+      curIndex--;
+      Audio8Bit.sfx('prev');
+      renderCurrentTopic(false);
+    }
+  }
+
+  // ---------- Phase Map Modal ----------
+  const mapModal = document.getElementById('mapModal');
+  const mapGrid = document.getElementById('mapGrid');
+  function openMap() {
+    Audio8Bit.init();
+    const curP = ALL_TOPICS[curIndex].pIdx;
+    mapGrid.innerHTML = PHASES.map((ph, idx) =>
+      `<button class="map-item ${idx === curP ? 'cur' : ''}" data-pidx="${idx}"><span>${ph.num} ${ph.name}</span>${ph.topics.length} tópico(s)</button>`
+    ).join('');
+    mapGrid.querySelectorAll('.map-item').forEach((b) => {
+      b.addEventListener('click', () => {
+        const targetPhase = Number(b.dataset.pidx);
+        curIndex = ALL_TOPICS.findIndex((t) => t.pIdx === targetPhase);
+        mapModal.style.display = 'none';
+        renderCurrentTopic(true);
+      });
+    });
+    mapModal.style.display = 'flex';
+  }
+
+  // ---------- Button & Keyboard Bindings ----------
+  topicBodyEl.addEventListener('click', finishTyping);
+  btnNext.addEventListener('click', goNext);
+  btnPrev.addEventListener('click', goPrev);
+  document.getElementById('btnStart').addEventListener('click', () => {
+    Audio8Bit.init();
+    Audio8Bit.sfx('powerup');
+    document.getElementById('startOverlay').style.display = 'none';
+    renderCurrentTopic(false);
+  });
+  document.getElementById('btnRestart').addEventListener('click', () => {
+    Audio8Bit.init();
+    curIndex = 0;
+    renderCurrentTopic(true);
+  });
+  document.getElementById('btnMap').addEventListener('click', openMap);
+  document.getElementById('btnVictoryMap').addEventListener('click', openMap);
+  document.getElementById('btnCloseMap').addEventListener('click', () => { mapModal.style.display = 'none'; });
+
+  const btnSound = document.getElementById('btnSound');
+  btnSound.addEventListener('click', () => {
+    Audio8Bit.init();
+    Audio8Bit.setEnabled(!Audio8Bit.enabled);
+    btnSound.textContent = Audio8Bit.enabled ? 'SOM: ON' : 'SOM: OFF';
+    btnSound.classList.toggle('on', Audio8Bit.enabled);
+  });
+
+  const btnVoice = document.getElementById('btnVoice');
+  btnVoice.addEventListener('click', () => {
+    Audio8Bit.init();
+    voiceOn = !voiceOn;
+    btnVoice.textContent = voiceOn ? 'VOZ: ON' : 'VOZ: OFF';
+    btnVoice.classList.toggle('on', voiceOn);
+    if (!voiceOn && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+    else if (!victoryMode) {
+      const tp = ALL_TOPICS[curIndex].tp;
+      speakTopic(tp.kicker + '. ' + tp.text);
+    }
+  });
+
+  const btnAuto = document.getElementById('btnAuto');
+  function updateAutoBtn() {
+    btnAuto.textContent = autoPlay ? 'AUTO: ON' : 'MANUAL';
+    btnAuto.classList.toggle('on', autoPlay);
+  }
+  btnAuto.addEventListener('click', () => {
+    Audio8Bit.init();
+    autoPlay = !autoPlay;
+    updateAutoBtn();
+    Audio8Bit.sfx('next');
+  });
+
+  const btnCrt = document.getElementById('btnCrt');
+  btnCrt.addEventListener('click', () => {
+    const app = document.getElementById('app');
+    const isOff = app.classList.toggle('no-crt');
+    btnCrt.textContent = isOff ? 'CRT: OFF' : 'CRT: ON';
+    btnCrt.classList.toggle('on', !isOff);
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && mapModal.style.display === 'flex') { mapModal.style.display = 'none'; return; }
+    if (document.getElementById('startOverlay').style.display !== 'none') {
+      if (e.key === 'Enter' || e.key === ' ') { document.getElementById('btnStart').click(); e.preventDefault(); }
+      return;
+    }
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') { keys.left = true; autoPlay = false; updateAutoBtn(); }
+    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') { keys.right = true; autoPlay = false; updateAutoBtn(); }
+    if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.key === ' ') {
+      keys.up = true; autoPlay = false; updateAutoBtn();
+      if (e.key === ' ') e.preventDefault();
+    }
+    if (e.key === 'z' || e.key === 'Z' || e.key === 'j' || e.key === 'J') {
+      Audio8Bit.init();
+      fighter.pose = 'punch'; fighter.poseTimer = 0.25;
+      Audio8Bit.sfx('punch');
+      addSparkles(fighter.x + (fighter.facingRight ? 18 : -2), fighter.y + 10, '#FF4F6D', 6);
+    }
+    if (e.key === 'x' || e.key === 'X' || e.key === 'k' || e.key === 'K') {
+      Audio8Bit.init();
+      fighter.pose = 'kick'; fighter.poseTimer = 0.28;
+      Audio8Bit.sfx('punch');
+      addSparkles(fighter.x + (fighter.facingRight ? 20 : -4), fighter.y + 16, '#FFE34D', 6);
+    }
+    if (e.key === 'Enter' || e.key === 'PageDown') {
+      e.preventDefault();
+      goNext();
+    } else if (e.key === 'Backspace' || e.key === 'PageUp') {
+      e.preventDefault();
+      goPrev();
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
+    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
+    if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.key === ' ') keys.up = false;
+  });
+
+  // ---------- Main Real-Time Loop ----------
+  window.addEventListener('resize', rebuildLayout);
+  rebuildLayout();
+  renderCurrentTopic(false);
+
+  const blinkWord = document.getElementById('blinkWord');
+  let lastTs = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - lastTs) / 1000);
+    lastTs = now;
+    const t = now / 1000;
+    blinkWord.classList.toggle('alt', Math.floor(t * 2) % 2 === 1);
+    drawWorld(t, dt);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

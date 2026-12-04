@@ -137,6 +137,7 @@ const WikiAlunoApp = {
             this.faixaAtual = data.faixa_atual;
             this.faixasAnteriores = data.faixas_anteriores || [];
             this.faixasProgresso = data.faixas_progresso || [];
+            this.renderGuiaBanner(data.guia_interativo);
 
             this.renderHeader();
             this.renderBeltTabs();
@@ -144,6 +145,35 @@ const WikiAlunoApp = {
 
         } catch (err) {
             console.error('Falha ao carregar wiki do aluno:', err);
+        }
+    },
+
+    renderGuiaBanner(guiaCfg) {
+        const card = document.getElementById('wiki-page-guia-card');
+        if (!card) return;
+        const ativo = Boolean(guiaCfg?.guia_ativo);
+        card.style.display = ativo ? 'flex' : 'none';
+        const btn = document.getElementById('btn-wiki-page-abrir-guia');
+        if (btn && ativo) {
+            btn.href = this.sanitizeUrl(guiaCfg?.url || '/guia-interativo-muay-thai/') || '/guia-interativo-muay-thai/';
+            if (!btn.dataset.boundGuiaClick) {
+                btn.dataset.boundGuiaClick = '1';
+                btn.addEventListener('click', () => {
+                    const alunoId = this.alunoData?.id || 0;
+                    const versao = Number(guiaCfg?.balao_versao || 1);
+                    localStorage.setItem(`guia_muay_thai_visto_${alunoId}_v${versao}`, '1');
+                    if (this.authToken && this.authToken !== 'null' && this.authToken !== 'undefined') {
+                        fetch('/api/aluno/guia-interativo/visto', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${this.authToken}`
+                            },
+                            body: JSON.stringify({})
+                        }).catch(() => {});
+                    }
+                });
+            }
         }
     },
 

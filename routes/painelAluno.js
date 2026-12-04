@@ -16,7 +16,8 @@ const paymentReconciliationService = require('../services/paymentReconciliationS
 const rpgEvaluationService = require('../services/rpgEvaluationService');
 const examEligibilityService = require('../services/examEligibilityService');
 const conquistasService = require('../services/conquistasService');
-const { createRateLimiter, isTokenRevoked } = require('../middlewares/auth');
+const { guiaInterativoConfigService, GUIA_INTERATIVO_URL } = require('../services/guiaInterativoConfigService');
+const { authenticateToken, createRateLimiter, isTokenRevoked } = require('../middlewares/auth');
 const { hasValidImageSignature, validatePhoneInput } = require('../services/domainRules');
 const { persistUploadedFile, removeUploadedFile, resolveOrRestoreUpload } = require('../services/uploadStorage');
 
@@ -952,6 +953,20 @@ router.get('/meu-painel', optionalAuth, async (req, res) => {
         };
 
         // Resposta consolidada para a interface
+        let guiaInterativoState = {
+            guia_ativo: true,
+            balao_aviso_ativo: true,
+            balao_versao: 1,
+            usuario_ja_clicou: false,
+            mostrar_balao: true,
+            url: GUIA_INTERATIVO_URL
+        };
+        try {
+            guiaInterativoState = await guiaInterativoConfigService.getAlunoGuiaState(aluno.id);
+        } catch {
+            // Não bloqueia o painel do aluno caso tabela ainda não exista
+        }
+
         res.json({
             success: true,
             aluno: {
@@ -1163,12 +1178,31 @@ router.get('/meu-painel', optionalAuth, async (req, res) => {
             golpes_faixa_atual: golpesFaixaAtual,
             faixas_progresso: faixasProgresso,
             faixa_atual: faixaAtualObj,
-            faixas_anteriores: faixasAnteriores
+            faixas_anteriores: faixasAnteriores,
+            guia_interativo: guiaInterativoState
         });
 
     } catch (err) {
         console.error('Erro ao carregar painel do aluno:', err);
         res.status(500).json({ success: false, error: 'Erro interno ao consultar painel do atleta.' });
+    }
+});
+
+/**
+ * POST /api/aluno/guia-interativo/visto
+ * Registra que o aluno clicou no balão ou abriu o Guia Interativo (para não exibir o balão novamente)
+ */
+router.post('/guia-interativo/visto', authenticateToken, async (req, res) => {
+    try {
+        const alunoId = resolvePortalAlunoId(req);
+        if (!alunoId) {
+            return res.status(400).json({ success: false, error: 'Aluno não identificado.' });
+        }
+        await guiaInterativoConfigService.markAlunoClicked(alunoId);
+        res.json({ success: true });
+    } catch (err) {
+        console.error('Erro ao registrar visualização do Guia Interativo:', err);
+        res.status(500).json({ success: false, error: 'Erro interno ao registrar visualização do guia.' });
     }
 });
 
@@ -1208,6 +1242,20 @@ router.get('/curriculo', optionalAuth, async (req, res) => {
             LIMIT 1
         `, [alunoId]);
 
+        let guiaInterativoCurriculo = {
+            guia_ativo: true,
+            balao_aviso_ativo: true,
+            balao_versao: 1,
+            usuario_ja_clicou: false,
+            mostrar_balao: true,
+            url: GUIA_INTERATIVO_URL
+        };
+        try {
+            guiaInterativoCurriculo = await guiaInterativoConfigService.getAlunoGuiaState(aluno.id);
+        } catch {
+            // fallback não-bloqueante
+        }
+
         if (graduacoes.length === 0) {
             return res.json({
                 success: true,
@@ -1220,7 +1268,8 @@ router.get('/curriculo', optionalAuth, async (req, res) => {
                 modalidade_nome: null,
                 faixa_atual: null,
                 faixas_anteriores: [],
-                faixas_progresso: []
+                faixas_progresso: [],
+                guia_interativo: guiaInterativoCurriculo
             });
         }
 
@@ -1315,7 +1364,8 @@ router.get('/curriculo', optionalAuth, async (req, res) => {
             },
             faixa_atual: faixaAtualObj,
             faixas_anteriores: faixasAnteriores,
-            faixas_progresso: faixasProgresso
+            faixas_progresso: faixasProgresso,
+            guia_interativo: guiaInterativoCurriculo
         });
     } catch (err) {
         console.error('Erro ao consultar currículo completo do atleta:', err);

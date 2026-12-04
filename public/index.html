@@ -15,7 +15,7 @@
     <!-- CSS Design Tokens & Components -->
     <link rel="stylesheet" href="/css/variables.css?v=3.7">
     <link rel="stylesheet" href="/css/animations.css?v=3.7">
-    <link rel="stylesheet" href="/css/style.css?v=6.5">
+    <link rel="stylesheet" href="/css/style.css?v=6.6">
     <link rel="stylesheet" href="/css/components.css?v=4.0">
     <link rel="stylesheet" href="/css/responsive.css?v=4.6">
 </head>
@@ -847,6 +847,48 @@
                             </svg>
                             <span>+ Novo Golpe / Movimento</span>
                         </button>
+                    </div>
+
+                    <!-- Controle Administrativo do Guia Interativo 8-Bit (Muay Thai) -->
+                    <div class="card admin-guia-control-card" id="admin-guia-interativo-card" style="margin-bottom: 18px;">
+                        <div class="admin-guia-header">
+                            <div>
+                                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                                    <h3 style="font-size: 15px; font-weight: 800; color: #ffffff; margin: 0;">
+                                        🕹️ Guia Interativo 8-Bit — Muay Thai
+                                    </h3>
+                                    <span id="admin-guia-status-badge" class="admin-guia-status-pill is-active">Ativo</span>
+                                </div>
+                                <p id="admin-guia-views-info" style="font-size: 12px; color: var(--text-muted); margin: 4px 0 0 0;">
+                                    Disponível na Wiki do aluno • 0 aluno(s) já clicaram no aviso
+                                </p>
+                            </div>
+                            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                                <button type="button" class="btn btn-secondary btn-sm" id="btn-admin-abrir-guia">
+                                    Visualizar Guia
+                                </button>
+                                <button type="button" class="btn btn-secondary btn-sm" id="btn-admin-resetar-balao-guia">
+                                    Reexibir Balão para Todos
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="admin-guia-toggles">
+                            <label class="admin-guia-toggle-item" for="cfg-guia-interativo-ativo">
+                                <input type="checkbox" id="cfg-guia-interativo-ativo" checked>
+                                <div>
+                                    <strong>Guia Interativo habilitado</strong>
+                                    <small>Exibe o Guia 8-Bit na Wiki do aluno e permite a abertura</small>
+                                </div>
+                            </label>
+                            <label class="admin-guia-toggle-item" for="cfg-guia-balao-ativo">
+                                <input type="checkbox" id="cfg-guia-balao-ativo" checked>
+                                <div>
+                                    <strong>Balão flutuante ao logar</strong>
+                                    <small>Aparece ao aluno logar (somente uma vez após clicar)</small>
+                                </div>
+                            </label>
+                        </div>
                     </div>
 
                     <!-- Barra de Filtros e Busca Rápida -->
@@ -4509,7 +4551,7 @@
     <script src="/js/checkins.js?v=2.3"></script>
     <script src="/js/graduacoes.js?v=1.1"></script>
     <script src="/js/planos.js?v=5.0"></script>
-    <script src="/js/wiki.js?v=4.6"></script>
+    <script src="/js/wiki.js?v=4.7"></script>
     <script src="/js/missoes.js?v=1.1"></script>
     <script src="/js/exames.js?v=4.3"></script>
     <script src="/js/mensagens-config.js?v=1.5"></script>

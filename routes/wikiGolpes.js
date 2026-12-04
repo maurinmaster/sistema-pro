@@ -12,6 +12,7 @@ const pool = require('../db/connection');
 const { authenticateToken, authorizeRoles } = require('../middlewares/auth');
 const { hasValidImageSignature } = require('../services/domainRules');
 const { persistUploadedFile } = require('../services/uploadStorage');
+const { guiaInterativoConfigService, GUIA_INTERATIVO_URL } = require('../services/guiaInterativoConfigService');
 
 // Diretório para fotos dos passos da Wiki
 const uploadWikiDir = path.join(__dirname, '../public/uploads/wiki');
@@ -173,6 +174,76 @@ router.get('/', authenticateToken, authorizeRoles('admin', 'professor', 'recepca
     } catch (err) {
         console.error('Erro ao listar golpes da wiki:', err);
         res.status(500).json({ success: false, error: 'Erro ao consultar a biblioteca de golpes.' });
+    }
+});
+
+/**
+ * GET /api/wiki-golpes/guia-interativo/config
+ * Lê configuração do Guia Interativo 8-Bit e contagem de visualizações do balão
+ */
+router.get('/guia-interativo/config', authenticateToken, authorizeRoles('admin', 'professor'), async (req, res) => {
+    try {
+        const cfg = await guiaInterativoConfigService.getConfig();
+        const stats = await guiaInterativoConfigService.getStats(cfg.balao_versao);
+        res.json({
+            success: true,
+            data: {
+                ...cfg,
+                total_visualizacoes: stats.total_visualizacoes,
+                url: GUIA_INTERATIVO_URL
+            }
+        });
+    } catch (err) {
+        console.error('Erro ao consultar configuração do Guia Interativo:', err);
+        res.status(500).json({ success: false, error: 'Erro interno ao consultar configuração do guia.' });
+    }
+});
+
+/**
+ * PUT /api/wiki-golpes/guia-interativo/config
+ * Habilita/desabilita o Guia Interativo e o balão flutuante de aviso (apenas admin)
+ */
+router.put('/guia-interativo/config', authenticateToken, authorizeRoles('admin'), async (req, res) => {
+    try {
+        if (!req.body || typeof req.body !== 'object') {
+            return res.status(400).json({ success: false, error: 'Payload inválido.' });
+        }
+        const saved = await guiaInterativoConfigService.saveConfig(req.body);
+        const stats = await guiaInterativoConfigService.getStats(saved.balao_versao);
+        res.json({
+            success: true,
+            message: 'Configurações do Guia Interativo atualizadas!',
+            data: {
+                ...saved,
+                total_visualizacoes: stats.total_visualizacoes,
+                url: GUIA_INTERATIVO_URL
+            }
+        });
+    } catch (err) {
+        console.error('Erro ao salvar configuração do Guia Interativo:', err);
+        res.status(500).json({ success: false, error: 'Erro interno ao salvar configuração do guia.' });
+    }
+});
+
+/**
+ * POST /api/wiki-golpes/guia-interativo/resetar-visualizacoes
+ * Incrementa a versão do balão para reexibir o aviso uma única vez aos alunos (apenas admin)
+ */
+router.post('/guia-interativo/resetar-visualizacoes', authenticateToken, authorizeRoles('admin'), async (req, res) => {
+    try {
+        const updated = await guiaInterativoConfigService.resetViews();
+        res.json({
+            success: true,
+            message: 'Balão de aviso reativado para todos os alunos!',
+            data: {
+                ...updated,
+                total_visualizacoes: 0,
+                url: GUIA_INTERATIVO_URL
+            }
+        });
+    } catch (err) {
+        console.error('Erro ao resetar visualizações do Guia Interativo:', err);
+        res.status(500).json({ success: false, error: 'Erro interno ao reativar o balão de aviso.' });
     }
 });
 

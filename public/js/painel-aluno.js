@@ -199,6 +199,37 @@ const PainelAlunoApp = {
             e.stopPropagation();
             const balloon = document.getElementById('convocacao-balloon');
             if (balloon) balloon.style.display = 'none';
+            this.updateGuiaBalloonPosition();
+        });
+
+        // Guia Interativo 8-Bit: Balão flutuante ao logar, Card na Wiki e Modal Iframe
+        const guiaBalloon = document.getElementById('guia-interativo-balloon');
+        if (guiaBalloon) {
+            guiaBalloon.addEventListener('click', () => this.abrirGuiaInterativo({ fromBalloon: true }));
+            guiaBalloon.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    this.abrirGuiaInterativo({ fromBalloon: true });
+                }
+            });
+        }
+        document.getElementById('btn-close-guia-balloon')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const alunoId = this.alunoData?.aluno?.id || 0;
+            const versao = this.alunoData?.guia_interativo?.balao_versao || 1;
+            sessionStorage.setItem(`guia_balloon_closed_${alunoId}_v${versao}`, '1');
+            if (guiaBalloon) guiaBalloon.style.display = 'none';
+        });
+        document.getElementById('btn-wiki-abrir-guia')?.addEventListener('click', () => {
+            this.abrirGuiaInterativo({ fromBalloon: false });
+        });
+        document.getElementById('btn-fechar-modal-guia')?.addEventListener('click', () => {
+            this.fecharGuiaInterativo();
+        });
+        document.getElementById('modal-guia-interativo')?.addEventListener('click', (e) => {
+            if (e.target && e.target.id === 'modal-guia-interativo') {
+                this.fecharGuiaInterativo();
+            }
         });
 
         document.getElementById('btn-convocacao-ciente')?.addEventListener('click', () => {
@@ -758,6 +789,9 @@ const PainelAlunoApp = {
 
         // 3.1. Currículo Técnico & Golpes da Faixa Atual
         this.renderCurriculoTecnico(data.graduacao);
+
+        // 3.2. Guia Interativo 8-Bit Muay Thai (Card na Wiki + Balão Flutuante único)
+        this.renderGuiaInterativoUI(data.guia_interativo, data.aluno);
 
         // 4. Card Inferior: Avisos / Próximo Compromisso (Upcoming)
         if (avisos_campanhas && avisos_campanhas.length > 0) {
@@ -5664,6 +5698,7 @@ const PainelAlunoApp = {
         } else {
             const balloon = document.getElementById('convocacao-balloon');
             if (balloon) balloon.style.display = 'none';
+            this.updateGuiaBalloonPosition();
         }
     },
 
@@ -5676,6 +5711,92 @@ const PainelAlunoApp = {
         if (titleEl) titleEl.textContent = `Elegível para ${proxNome}!`;
         if (subEl) subEl.textContent = `${exame.titulo || 'Exame de Graduação'} • Toque para abrir`;
         balloon.style.display = 'flex';
+        this.updateGuiaBalloonPosition();
+    },
+
+    updateGuiaBalloonPosition() {
+        const guiaBalloon = document.getElementById('guia-interativo-balloon');
+        const convBalloon = document.getElementById('convocacao-balloon');
+        if (!guiaBalloon) return;
+        const convVisible = Boolean(convBalloon && convBalloon.style.display !== 'none');
+        guiaBalloon.classList.toggle('with-convocacao-offset', convVisible);
+    },
+
+    renderGuiaInterativoUI(guiaCfg, aluno) {
+        const wikiCard = document.getElementById('wiki-spa-guia-card');
+        const balloon = document.getElementById('guia-interativo-balloon');
+        const guiaAtivo = Boolean(guiaCfg?.guia_ativo);
+
+        if (wikiCard) {
+            wikiCard.style.display = guiaAtivo ? 'flex' : 'none';
+        }
+
+        if (!balloon) return;
+
+        if (!guiaAtivo || !guiaCfg?.balao_aviso_ativo) {
+            balloon.style.display = 'none';
+            return;
+        }
+
+        const alunoId = aluno?.id || 0;
+        const versao = Number(guiaCfg?.balao_versao || 1);
+        const localKey = `guia_muay_thai_visto_${alunoId}_v${versao}`;
+        const sessionKey = `guia_balloon_closed_${alunoId}_v${versao}`;
+
+        const alreadyClicked = Boolean(guiaCfg?.usuario_ja_clicou) || localStorage.getItem(localKey) === '1';
+        const sessionDismissed = sessionStorage.getItem(sessionKey) === '1';
+
+        if (!alreadyClicked && !sessionDismissed) {
+            balloon.style.display = 'flex';
+            this.updateGuiaBalloonPosition();
+        } else {
+            balloon.style.display = 'none';
+        }
+    },
+
+    async abrirGuiaInterativo() {
+        const guiaCfg = this.alunoData?.guia_interativo;
+        if (guiaCfg && !guiaCfg.guia_ativo) {
+            this.showToast('O Guia Interativo está temporariamente desativado pela academia.', 'warning');
+            return;
+        }
+
+        const alunoId = this.alunoData?.aluno?.id || 0;
+        const versao = Number(guiaCfg?.balao_versao || 1);
+        const localKey = `guia_muay_thai_visto_${alunoId}_v${versao}`;
+        localStorage.setItem(localKey, '1');
+        if (this.alunoData?.guia_interativo) {
+            this.alunoData.guia_interativo.usuario_ja_clicou = true;
+            this.alunoData.guia_interativo.mostrar_balao = false;
+        }
+
+        const balloon = document.getElementById('guia-interativo-balloon');
+        if (balloon) balloon.style.display = 'none';
+
+        const token = this.getAuthToken();
+        if (token && token !== 'null' && token !== 'undefined') {
+            fetch('/api/aluno/guia-interativo/visto', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                },
+                body: JSON.stringify({})
+            }).catch(() => {});
+        }
+
+        const modal = document.getElementById('modal-guia-interativo');
+        const iframe = document.getElementById('iframe-guia-interativo');
+        const safeUrl = this.sanitizeUrl(guiaCfg?.url || '/guia-interativo-muay-thai/') || '/guia-interativo-muay-thai/';
+        if (iframe) iframe.src = safeUrl;
+        if (modal) modal.style.display = 'flex';
+    },
+
+    fecharGuiaInterativo() {
+        const modal = document.getElementById('modal-guia-interativo');
+        const iframe = document.getElementById('iframe-guia-interativo');
+        if (iframe) iframe.src = 'about:blank';
+        if (modal) modal.style.display = 'none';
     },
 
     abrirModalConvocacao(exame, graduacao, aluno) {
