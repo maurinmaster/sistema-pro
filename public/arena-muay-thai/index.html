@@ -760,7 +760,7 @@
       </div>
     </div>
     <div class="controls-hint">
-      Analógico (esq.): ◀/▶ mover, ▲ pular, ▼ defender (timing exato = PARRY!) • Golpes (dir.) • Teclado: W/A/S/D, J soco, K chute, L joelho, Espaço especial
+      Analógico (esq.): ◀/▶ mover, ▲ pular, ▼ defender (timing = PARRY!) • Trás+Chute = Teep • Perto+Soco = Cotovelo • Combos J-J-K • 2x ◀/▶ (ou Shift) = Esquiva • Espaço = Especial
     </div>
   </section>
 
@@ -827,10 +827,11 @@
     return data;
   };
 
-  // ---------- Áudio 8-Bit Web Audio API ----------
+  // ---------- Áudio 8-Bit Web Audio API Realista de Ringue ----------
   const Sound8Bit = {
     ctx: null,
     muted: false,
+    _noiseBuf: null,
     init() {
       if (this.muted) return;
       if (!this.ctx) {
@@ -839,6 +840,13 @@
       }
       if (this.ctx && this.ctx.state === 'suspended') {
         this.ctx.resume().catch(() => {});
+      }
+      if (this.ctx && !this._noiseBuf) {
+        const len = Math.floor(this.ctx.sampleRate * 0.6);
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+        this._noiseBuf = buf;
       }
     },
     tone(freq, dur = 0.08, type = 'square', vol = 0.08, slideTo = null) {
@@ -858,15 +866,78 @@
       osc.start(now);
       osc.stop(now + dur);
     },
+    noise(dur = 0.10, freq = 900, vol = 0.08, filterType = 'bandpass', q = 1.2) {
+      if (this.muted) return;
+      this.init();
+      if (!this.ctx || !this._noiseBuf) return;
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this._noiseBuf;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = filterType;
+      filter.frequency.setValueAtTime(freq, now);
+      filter.Q.setValueAtTime(q, now);
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(vol, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.ctx.destination);
+      src.start(now);
+      src.stop(now + dur);
+    },
     sfx(kind) {
-      if (kind === 'swing') this.tone(360, 0.06, 'triangle', 0.06, 170);
-      else if (kind === 'hit') this.tone(150, 0.11, 'sawtooth', 0.11, 55);
-      else if (kind === 'crit') { this.tone(520, 0.07, 'square', 0.1, 880); setTimeout(() => this.tone(140, 0.12, 'sawtooth', 0.11, 50), 40); }
-      else if (kind === 'block') this.tone(240, 0.06, 'square', 0.06, 160);
-      else if (kind === 'parry') { this.tone(660, 0.07, 'square', 0.1, 1120); setTimeout(() => this.tone(990, 0.12, 'square', 0.09, 1320), 60); }
-      else if (kind === 'special') { this.tone(300, 0.15, 'sawtooth', 0.11, 760); }
-      else if (kind === 'bell') { this.tone(880, 0.28, 'triangle', 0.12, 660); }
-      else if (kind === 'ko') { this.tone(260, 0.35, 'sawtooth', 0.12, 48); }
+      if (kind === 'swing') {
+        this.noise(0.06, 1500, 0.04, 'bandpass', 1.5);
+        this.tone(360, 0.055, 'triangle', 0.05, 160);
+      } else if (kind === 'jab' || kind === 'cross' || kind === 'elbow') {
+        this.noise(0.065, 1250, 0.085, 'bandpass', 1.1);
+        this.tone(kind === 'elbow' ? 210 : 185, 0.085, 'sawtooth', 0.10, 62);
+      } else if (kind === 'kick' || kind === 'knee') {
+        this.noise(0.095, 420, 0.11, 'lowpass', 1.4);
+        this.tone(125, 0.13, 'triangle', 0.13, 42);
+      } else if (kind === 'teep') {
+        this.noise(0.08, 340, 0.10, 'lowpass', 1.1);
+        this.tone(135, 0.11, 'sine', 0.12, 48);
+      } else if (kind === 'hit') {
+        this.noise(0.08, 700, 0.09, 'lowpass', 1.0);
+        this.tone(150, 0.11, 'sawtooth', 0.11, 55);
+      } else if (kind === 'crit') {
+        this.noise(0.11, 1400, 0.11, 'bandpass', 1.0);
+        this.tone(520, 0.07, 'square', 0.10, 880);
+        setTimeout(() => this.tone(135, 0.13, 'sawtooth', 0.12, 45), 38);
+      } else if (kind === 'block') {
+        this.noise(0.055, 520, 0.075, 'lowpass', 1.8);
+        this.tone(220, 0.055, 'square', 0.06, 140);
+      } else if (kind === 'check') {
+        this.noise(0.07, 2200, 0.11, 'bandpass', 2.4);
+        this.tone(720, 0.06, 'square', 0.09, 340);
+      } else if (kind === 'parry') {
+        this.tone(660, 0.07, 'square', 0.10, 1120);
+        setTimeout(() => this.tone(990, 0.12, 'square', 0.09, 1320), 60);
+      } else if (kind === 'counter') {
+        this.noise(0.09, 1800, 0.09, 'bandpass', 1.8);
+        this.tone(580, 0.08, 'square', 0.10, 960);
+        setTimeout(() => this.tone(175, 0.11, 'sawtooth', 0.11, 55), 40);
+      } else if (kind === 'guard_break') {
+        this.noise(0.16, 950, 0.12, 'bandpass', 0.9);
+        this.tone(240, 0.16, 'sawtooth', 0.12, 85);
+        setTimeout(() => this.tone(160, 0.18, 'square', 0.10, 62), 65);
+      } else if (kind === 'dash') {
+        this.noise(0.065, 1900, 0.045, 'highpass', 1.0);
+        this.tone(420, 0.045, 'triangle', 0.04, 240);
+      } else if (kind === 'crowd') {
+        this.noise(0.42, 920, 0.065, 'bandpass', 0.85);
+      } else if (kind === 'special') {
+        this.noise(0.14, 1100, 0.09, 'bandpass', 1.2);
+        this.tone(300, 0.15, 'sawtooth', 0.11, 760);
+      } else if (kind === 'bell') {
+        this.tone(880, 0.28, 'triangle', 0.12, 660);
+        setTimeout(() => this.tone(1320, 0.22, 'sine', 0.07, 980), 40);
+      } else if (kind === 'ko') {
+        this.noise(0.24, 320, 0.14, 'lowpass', 1.2);
+        this.tone(260, 0.36, 'sawtooth', 0.13, 45);
+      }
     }
   };
 
@@ -879,8 +950,10 @@
   function drawPixelFighter(ctx, cfg) {
     const {
       x, y, dir = 1, scale = 3.2,
-      pose = 'idle', prajiedCor = '#e2e8f0', luvaCor = '#ef4444',
+      pose = 'idle', attackPhase = null,
+      prajiedCor = '#e2e8f0', luvaCor = '#ef4444',
       tomPele = 'branca', isHurt = false, isStunned = false, isParryGlow = false,
+      isExhausted = false, hpPct = 1, isDashing = false,
       telegraphWarning = false, animT = 0
     } = cfg;
 
@@ -891,10 +964,17 @@
     const skinSet = SKIN_COLORS[tomPele === 'negra' ? 'negra' : 'branca'];
     const skin = isHurt ? '#fca5a5' : skinSet.skin;
     const shorts = luvaCor || '#ef4444';
-    const bob = pose === 'idle' ? Math.sin(animT * 7) * 0.8 : (pose === 'walk' ? Math.sin(animT * 14) * 1.2 : 0);
+    const tired = isExhausted || hpPct < 0.30;
+    const gingaRate = tired ? 4.2 : 6.5;
+    const gingaSin = Math.sin(animT * gingaRate);
+    const bob = pose === 'idle'
+      ? gingaSin * (tired ? 1.25 : 0.9)
+      : (pose === 'walk' ? Math.sin(animT * 14) * 1.2 : 0);
+    const guardDrop = tired ? 2.2 : 0;
+    const torsoLean = isDashing ? 2.5 : (attackPhase === 'windup' ? -2 : (attackPhase === 'active' && (pose === 'cross' || pose === 'elbow' || pose === 'knee' || pose === 'special') ? 2.5 : 0));
 
     // Sombra no chão
-    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillStyle = isDashing ? 'rgba(56,189,248,0.35)' : 'rgba(0,0,0,0.45)';
     ctx.fillRect(-10, -2, 20, 3);
 
     if (telegraphWarning) {
@@ -915,69 +995,151 @@
       return;
     }
 
-    // Pernas
+    // Pernas (inclui ginga, check de canela, teep frontal e fases do chute/joelho)
     ctx.fillStyle = skin;
-    if (pose === 'kick') {
+    if (pose === 'check') {
       ctx.fillRect(-5, -13, 4, 13);
-      ctx.fillRect(3, -18, 15, 4);
+      ctx.fillRect(3, -24, 4, 11);
+      ctx.fillRect(3, -24, 7, 4);
+    } else if (pose === 'kick') {
+      ctx.fillRect(-5, -13, 4, 13);
+      if (attackPhase === 'windup') {
+        ctx.fillRect(1, -18, 6, 5);
+        ctx.fillRect(1, -14, 4, 7);
+      } else if (attackPhase === 'recovery') {
+        ctx.fillRect(2, -16, 10, 4);
+      } else {
+        ctx.fillRect(3, -18, 16, 4);
+        ctx.fillStyle = '#fde68a';
+        ctx.fillRect(17, -18, 3, 4);
+      }
+    } else if (pose === 'teep') {
+      ctx.fillRect(-5, -13, 4, 13);
+      if (attackPhase === 'windup') {
+        ctx.fillRect(1, -20, 5, 6);
+        ctx.fillRect(1, -14, 4, 6);
+      } else if (attackPhase === 'recovery') {
+        ctx.fillRect(2, -19, 9, 4);
+      } else {
+        ctx.fillRect(3, -21, 17, 4);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(19, -22, 3, 6);
+      }
     } else if (pose === 'knee') {
       ctx.fillRect(-5, -13, 4, 13);
-      ctx.fillRect(3, -19, 8, 5);
-      ctx.fillRect(8, -15, 4, 7);
+      if (attackPhase === 'windup') {
+        ctx.fillRect(2, -16, 6, 4);
+        ctx.fillRect(6, -13, 4, 6);
+      } else {
+        const ext = attackPhase === 'recovery' ? 5 : 9;
+        ctx.fillRect(3, -21, ext, 5);
+        ctx.fillRect(ext, -17, 4, 8);
+      }
+    } else if (pose === 'idle') {
+      const lift = gingaSin > 0.25 ? 2.2 : 0;
+      ctx.fillRect(-5, -13, 4, 13);
+      ctx.fillRect(3, -13 - lift, 4, 13 - lift * 0.5);
     } else {
-      const stride = pose === 'walk' ? Math.sin(animT * 14) * 3 : 0;
+      const stride = pose === 'walk' ? Math.sin(animT * 14) * 3.2 : (isDashing ? 4 : 0);
       ctx.fillRect(-5 - stride, -13, 4, 13);
       ctx.fillRect(2 + stride, -13, 4, 13);
     }
 
     // Short de Muay Thai
     ctx.fillStyle = shorts;
-    ctx.fillRect(-6, -18 + bob, 13, 6);
+    ctx.fillRect(-6 + torsoLean * 0.4, -18 + bob, 13, 6);
     ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(-6, -18 + bob, 13, 2);
+    ctx.fillRect(-6 + torsoLean * 0.4, -18 + bob, 13, 2);
 
     // Tronco
     ctx.fillStyle = skin;
-    ctx.fillRect(-6, -29 + bob, 12, 11);
+    ctx.fillRect(-6 + torsoLean, -29 + bob, 12, 11);
 
     // Prajied no braço (faixa colorida visível)
     ctx.fillStyle = prajiedCor || '#e2e8f0';
-    ctx.fillRect(-7, -26 + bob, 4, 3);
+    ctx.fillRect(-7 + torsoLean, -26 + bob, 4, 3);
 
     // Cabeça e Mongkon/Cabelo
     ctx.fillStyle = skin;
-    ctx.fillRect(-5, -38 + bob, 10, 9);
+    ctx.fillRect(-5 + torsoLean, -38 + bob, 10, 9);
     ctx.fillStyle = '#0f172a';
-    ctx.fillRect(-5, -39 + bob, 10, 3);
+    ctx.fillRect(-5 + torsoLean, -39 + bob, 10, 3);
     ctx.fillStyle = prajiedCor || '#ffe34d';
-    ctx.fillRect(-5, -37 + bob, 10, 1.5);
+    ctx.fillRect(-5 + torsoLean, -37 + bob, 10, 1.5);
     // Olho
     ctx.fillStyle = '#090d16';
-    ctx.fillRect(2, -35 + bob, 2, 2);
+    ctx.fillRect(2 + torsoLean, -35 + bob, 2, 2);
 
-    // Braço / Luvas
-    ctx.fillStyle = skin;
-    if (pose === 'guard') {
-      ctx.fillRect(3, -33 + bob, 4, 8);
-      ctx.fillStyle = isParryGlow ? '#38bdf8' : shorts;
-      ctx.fillRect(3, -35 + bob, 6, 6);
-    } else if (pose === 'jab') {
-      ctx.fillRect(3, -28 + bob, 11, 3);
-      ctx.fillStyle = shorts;
-      ctx.fillRect(13, -29 + bob, 6, 5);
-    } else if (pose === 'special') {
-      ctx.fillRect(3, -31 + bob, 12, 4);
-      ctx.fillStyle = '#ffe34d';
-      ctx.fillRect(14, -32 + bob, 7, 6);
-    } else {
-      ctx.fillRect(-7, -25 + bob, 3, 5);
-      ctx.fillRect(4, -27 + bob, 4, 5);
-      ctx.fillStyle = shorts;
-      ctx.fillRect(6, -29 + bob, 5, 5);
-      ctx.fillRect(-6, -24 + bob, 4, 4);
+    // Gotículas de suor quando cansado ou com HP baixo
+    if (tired) {
+      const sweatDrop = (animT * 20) % 6;
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(-3 + torsoLean, -36 + sweatDrop, 1.5, 2.5);
     }
 
-    if (isStunned) {
+    // Braço / Luvas em 3 fases (preparação -> extensão -> retorno)
+    ctx.fillStyle = skin;
+    if (pose === 'guard' || pose === 'check') {
+      ctx.fillRect(3, -33 + bob + guardDrop, 4, 8);
+      ctx.fillStyle = isParryGlow ? '#38bdf8' : shorts;
+      ctx.fillRect(3, -35 + bob + guardDrop, 6, 6);
+    } else if (pose === 'guard_break') {
+      ctx.fillRect(-10, -29 + bob, 5, 4);
+      ctx.fillRect(6, -29 + bob, 5, 4);
+      ctx.fillStyle = shorts;
+      ctx.fillRect(-12, -30 + bob, 5, 5);
+      ctx.fillRect(9, -30 + bob, 5, 5);
+    } else if (pose === 'jab' || pose === 'cross') {
+      const isCross = pose === 'cross';
+      if (attackPhase === 'windup') {
+        ctx.fillRect(-4, -27 + bob, 7, 3);
+        ctx.fillStyle = shorts;
+        ctx.fillRect(1, -29 + bob, 6, 5);
+      } else if (attackPhase === 'recovery') {
+        ctx.fillRect(3, -28 + bob, 7, 3);
+        ctx.fillStyle = shorts;
+        ctx.fillRect(9, -29 + bob, 5, 5);
+      } else {
+        const reach = isCross ? 14 : 11;
+        ctx.fillRect(3 + torsoLean, -28 + bob, reach, 3);
+        ctx.fillStyle = isCross ? '#fb923c' : shorts;
+        ctx.fillRect(2 + torsoLean + reach, -30 + bob, 6, 5);
+      }
+    } else if (pose === 'elbow') {
+      if (attackPhase === 'windup') {
+        ctx.fillRect(-3, -29 + bob, 7, 4);
+        ctx.fillStyle = shorts;
+        ctx.fillRect(-4, -33 + bob, 5, 5);
+      } else if (attackPhase === 'recovery') {
+        ctx.fillRect(2, -30 + bob, 6, 4);
+        ctx.fillStyle = shorts;
+        ctx.fillRect(4, -33 + bob, 5, 5);
+      } else {
+        ctx.fillRect(2 + torsoLean, -31 + bob, 9, 4);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(9 + torsoLean, -32 + bob, 3, 4);
+        ctx.fillStyle = shorts;
+        ctx.fillRect(3 + torsoLean, -34 + bob, 5, 4);
+      }
+    } else if (pose === 'special') {
+      if (attackPhase === 'windup') {
+        ctx.fillRect(-5, -30 + bob, 8, 4);
+        ctx.fillStyle = '#ffe34d';
+        ctx.fillRect(-6, -32 + bob, 6, 6);
+      } else {
+        ctx.fillRect(3 + torsoLean, -31 + bob, 13, 4);
+        ctx.fillStyle = '#ffe34d';
+        ctx.fillRect(15 + torsoLean, -32 + bob, 7, 6);
+      }
+    } else {
+      ctx.fillRect(-7 + torsoLean, -25 + bob + guardDrop * 0.5, 3, 5);
+      ctx.fillRect(4 + torsoLean, -27 + bob + guardDrop, 4, 5);
+      ctx.fillStyle = shorts;
+      ctx.fillRect(6 + torsoLean, -29 + bob + guardDrop, 5, 5);
+      ctx.fillRect(-6 + torsoLean, -24 + bob + guardDrop * 0.5, 4, 4);
+    }
+
+    if (isStunned || pose === 'guard_break') {
       ctx.fillStyle = '#ffe34d';
       const sx = Math.sin(animT * 18) * 5;
       ctx.fillRect(sx - 1, -43, 2, 2);
@@ -1226,7 +1388,16 @@
 
   // ---------- Motor 2D 8-Bit da Luta ----------
   const inputState = { left: false, right: false, guard: false };
-  const arenaAnalog = { active: false, pointerId: null, x: 0, y: 0, jumpConsumed: false };
+  const arenaAnalog = {
+    active: false,
+    pointerId: null,
+    x: 0,
+    y: 0,
+    jumpConsumed: false,
+    lastReleaseMs: 0,
+    lastTapDir: 0,
+    flickConsumed: false
+  };
   let fightInstance = null;
 
   const arenaAnalogBase = document.getElementById('arenaAnalogBase');
@@ -1272,6 +1443,7 @@
       side,
       x: startX,
       y: 445,
+      vx: 0,
       vy: 0,
       dir: side === 'player' ? 1 : -1,
       hp: cs.maxHp,
@@ -1282,8 +1454,22 @@
       pose: 'idle',
       poseTimer: 0,
       attackType: null,
+      attackPhase: null,
+      attackElapsed: 0,
+      attackWindup: 0,
+      attackActive: 0,
       attackDuration: 0,
       attackHitDone: false,
+      comboBonus: 0,
+      comboStep: 0,
+      comboWindowTimer: 0,
+      isExhausted: false,
+      sweatTimer: 0,
+      checkTimer: 0,
+      dashTimer: 0,
+      dashCooldown: 0,
+      dashInvulnTimer: 0,
+      guardBrokenTimer: 0,
       cooldown: 0,
       guardStartMs: 0,
       wasGuarding: false,
@@ -1297,10 +1483,13 @@
   }
 
   const ATTACK_DEFS = {
-    jab: { label: 'SOCO', dmg: 9, cost: 12, range: 92, windup: 0.11, active: 0.10, recovery: 0.16, hitY: 'high', guardDmg: 4 },
-    kick: { label: 'CHUTE', dmg: 15, cost: 20, range: 118, windup: 0.19, active: 0.12, recovery: 0.24, hitY: 'low', guardDmg: 8 },
-    knee: { label: 'JOELHO', dmg: 18, cost: 26, range: 86, windup: 0.22, active: 0.12, recovery: 0.28, hitY: 'mid', guardDmg: 14 },
-    special: { label: 'ESPECIAL!', dmg: 29, cost: 0, range: 150, windup: 0.24, active: 0.18, recovery: 0.30, hitY: 'mid', guardDmg: 22 }
+    jab: { label: 'SOCO', dmg: 9, cost: 10, range: 92, windup: 0.10, active: 0.10, recovery: 0.14, hitY: 'high', guardDmg: 4, knockback: 130, hitstop: 0.042, shake: 3 },
+    cross: { label: 'DIRETO', dmg: 13, cost: 14, range: 100, windup: 0.12, active: 0.11, recovery: 0.17, hitY: 'high', guardDmg: 7, knockback: 200, hitstop: 0.055, shake: 5 },
+    elbow: { label: 'COTOVELO', dmg: 14, cost: 15, range: 74, windup: 0.09, active: 0.11, recovery: 0.16, hitY: 'high', guardDmg: 12, knockback: 150, hitstop: 0.060, shake: 6 },
+    kick: { label: 'CHUTE', dmg: 16, cost: 19, range: 122, windup: 0.18, active: 0.12, recovery: 0.22, hitY: 'low', guardDmg: 9, knockback: 260, hitstop: 0.068, shake: 7 },
+    teep: { label: 'TEEP', dmg: 8, cost: 12, range: 128, windup: 0.12, active: 0.11, recovery: 0.17, hitY: 'mid', guardDmg: 6, knockback: 460, hitstop: 0.055, shake: 5 },
+    knee: { label: 'JOELHO', dmg: 19, cost: 24, range: 90, windup: 0.20, active: 0.12, recovery: 0.24, hitY: 'mid', guardDmg: 16, knockback: 220, hitstop: 0.072, shake: 8 },
+    special: { label: 'ESPECIAL!', dmg: 30, cost: 0, range: 152, windup: 0.22, active: 0.18, recovery: 0.28, hitY: 'mid', guardDmg: 24, knockback: 380, hitstop: 0.095, shake: 11 }
   };
 
   function startCombatEngine() {
@@ -1356,8 +1545,10 @@
     const E = makeFighterActor(activeMatch.opponent, 'enemy', 710);
     const ai = activeMatch.ai_profile;
 
+    const MIN_BODY_DIST = 54;
     const particles = [];
     const floatTexts = [];
+    const strikeTrails = [];
     const telemetry = { parries: 0, criticos: 0, especiais_usados: 0, dano_causado: 0, startAtMs: Date.now() };
 
     let roundNum = 1;
@@ -1366,7 +1557,27 @@
     let phaseTimer = 1.2;
     let bannerText = 'ROUND 1 — LUTE!';
     let aiDecisionCooldown = 0.25;
+    let hitstopTimer = 0;
+    let shakeTime = 0;
+    let shakeIntensity = 0;
+    let koSlowMoTimer = 0;
+    let crowdFlashTimer = 0;
 
+    const triggerShake = (intensity = 5, duration = 0.16) => {
+      shakeIntensity = Math.max(shakeIntensity, intensity);
+      shakeTime = Math.max(shakeTime, duration);
+    };
+    const spawnStrikeTrail = (actor, kind, color) => {
+      strikeTrails.push({
+        x: actor.x + actor.dir * 26,
+        y: actor.y - (kind === 'kick' ? 58 : (kind === 'teep' ? 72 : 98)),
+        dir: actor.dir,
+        kind,
+        color: color || (kind === 'special' ? '#ffe34d' : '#f8fafc'),
+        life: 0.18,
+        maxLife: 0.18
+      });
+    };
     const addFloat = (x, y, text, color = '#ffe34d') => {
       floatTexts.push({ x, y, text, color, life: 0.85 });
     };
@@ -1382,11 +1593,54 @@
       }
     };
 
-    const launchAttack = (actor, type) => {
+    const isHoldingBackDir = (actor) => {
+      if (actor === P) {
+        const analogX = arenaAnalog.active ? arenaAnalog.x : 0;
+        const moveX = (inputState.right ? 1 : 0) - (inputState.left ? 1 : 0) + (Math.abs(analogX) > 0.28 ? analogX : 0);
+        return (actor.dir === 1 && moveX < -0.25) || (actor.dir === -1 && moveX > 0.25);
+      }
+      return false;
+    };
+
+    const resolveContextualAttack = (actor, requestedType, opponent, holdingBack = false) => {
+      const dist = Math.abs(actor.x - opponent.x);
+      if (requestedType === 'jab') {
+        if (dist <= 68 && actor.comboStep === 0) return 'elbow';
+        if (actor.comboStep === 1 && actor.comboWindowTimer > 0) return 'cross';
+        return 'jab';
+      }
+      if (requestedType === 'kick') {
+        return holdingBack ? 'teep' : 'kick';
+      }
+      return requestedType;
+    };
+
+    const triggerDash = (actor, moveDir) => {
+      if (statePhase !== 'fight') return false;
+      if (!moveDir || actor.stunTimer > 0 || actor.hurtTimer > 0 || actor.attackType || actor.y < WORLD_FLOOR_Y) return false;
+      if (actor.dashCooldown > 0 || actor.stamina < 10) return false;
+      actor.stamina = Math.max(0, actor.stamina - 10);
+      actor.dashTimer = 0.16;
+      actor.dashCooldown = 0.45;
+      actor.vx = Math.sign(moveDir) * 520 * actor.profile.combat_stats.moveSpeedMult;
+      if (Math.sign(moveDir) === -actor.dir) {
+        actor.dashInvulnTimer = 0.12;
+      }
+      Sound8Bit.sfx('dash');
+      addSparks(actor.x - Math.sign(moveDir) * 14, actor.y - 16, '#38bdf8', 4);
+      return true;
+    };
+
+    const launchAttack = (actor, requestedType, opts = {}) => {
       if (statePhase !== 'fight') return false;
       if (actor.stunTimer > 0 || actor.hurtTimer > 0 || actor.cooldown > 0 || actor.attackType) return false;
+
+      const opponent = actor === P ? E : P;
+      const holdingBack = opts.holdingBack !== undefined ? opts.holdingBack : isHoldingBackDir(actor);
+      const type = resolveContextualAttack(actor, requestedType, opponent, holdingBack);
       const def = ATTACK_DEFS[type];
       if (!def) return false;
+
       if (type === 'special') {
         if (actor.special < 100) return false;
         actor.special = 0;
@@ -1398,15 +1652,33 @@
         Sound8Bit.sfx('swing');
       }
 
-      const scale = actor.profile.combat_stats.cooldownScale;
+      const inComboChain = actor.comboWindowTimer > 0 && actor.comboStep > 0 && actor.comboStep < 3 && type !== 'special' && type !== 'teep';
+      const nextStep = inComboChain ? actor.comboStep + 1 : 1;
+      actor.comboStep = nextStep;
+      actor.comboBonus = inComboChain ? 0.15 : 0;
+      actor.comboWindowTimer = 0;
+
+      const fatigueMult = actor.isExhausted ? 1.22 : 1.0;
+      const scale = actor.profile.combat_stats.cooldownScale * fatigueMult;
+      const comboSpeed = inComboChain ? 0.82 : 1.0;
+
       actor.attackType = type;
       actor.attackHitDone = false;
-      actor.pose = type === 'jab' ? 'jab' : (type === 'kick' ? 'kick' : (type === 'knee' ? 'knee' : 'special'));
-      actor.attackDuration = (def.windup + def.active + def.recovery) * scale;
+      actor.attackPhase = 'windup';
+      actor.attackElapsed = 0;
+      actor.attackWindup = def.windup * scale * comboSpeed;
+      actor.attackActive = def.active * scale;
+      actor.attackDuration = actor.attackWindup + actor.attackActive + (def.recovery * scale);
+      actor.pose = type;
       actor.poseTimer = actor.attackDuration;
-      actor.cooldown = actor.attackDuration + (0.06 * scale);
+      actor.cooldown = actor.attackDuration + (inComboChain ? 0.02 * scale : 0.055 * scale);
       if (type === 'special') {
-        actor.x += actor.dir * 38;
+        actor.vx += actor.dir * 320;
+      } else if (type === 'cross' || type === 'knee') {
+        actor.vx += actor.dir * 120;
+      }
+      if (inComboChain) {
+        addFloat(actor.x, actor.y - 148, `COMBO x${nextStep}!`, '#38bdf8');
       }
       return true;
     };
@@ -1414,13 +1686,16 @@
     fightInstance = {
       triggerPlayerAction(act) {
         if (act === 'jump') {
-          if (statePhase === 'fight' && P.y >= 445 && !P.attackType && P.stunTimer <= 0 && P.stamina >= 8) {
+          if (statePhase === 'fight' && P.y >= WORLD_FLOOR_Y && !P.attackType && P.stunTimer <= 0 && P.stamina >= 8) {
             P.vy = -560;
             P.stamina -= 8;
           }
           return;
         }
         launchAttack(P, act);
+      },
+      triggerDash(moveDir) {
+        triggerDash(P, moveDir);
       },
       destroy() {
         cleanupFightListeners();
@@ -1429,16 +1704,24 @@
     };
 
     const resolveHit = (attacker, defender) => {
-      const def = ATTACK_DEFS[attacker.attackType];
+      const atkType = attacker.attackType;
+      const def = ATTACK_DEFS[atkType];
       if (!def) return;
       const dist = Math.abs(attacker.x - defender.x);
       if (dist > def.range) return;
       if (def.hitY === 'low' && defender.y < 395) return; // Salto esquiva chute baixo!
 
+      // Esquiva rápida (footwork step back)
+      if (defender.dashInvulnTimer > 0) {
+        addFloat(defender.x, defender.y - 130, 'ESQUIVA!', '#38bdf8');
+        addSparks(defender.x, defender.y - 70, '#38bdf8', 5);
+        return;
+      }
+
       const atkStats = attacker.profile.combat_stats;
       const defStats = defender.profile.combat_stats;
 
-      let dmg = def.dmg * atkStats.damageMult;
+      let dmg = def.dmg * atkStats.damageMult * (1 + (attacker.comboBonus || 0));
       const isCrit = Math.random() < atkStats.critChance;
       if (isCrit) {
         dmg *= 1.25;
@@ -1447,55 +1730,153 @@
       if (attacker.parryCounterUntil > performance.now()) {
         dmg *= (1 + atkStats.counterBonus);
         attacker.parryCounterUntil = 0;
-        addFloat(defender.x, defender.y - 145, 'CONTRA-ATAQUE!', '#38bdf8');
+        addFloat(defender.x, defender.y - 150, 'CONTRA-ATAQUE!', '#38bdf8');
       }
 
-      const isDefenderGuarding = defender.pose === 'guard' && defender.y >= 445;
+      // Counter Hit: interrompe preparação (windup) do adversário
+      const isCounterHit = Boolean(defender.attackType && defender.attackPhase === 'windup');
+      if (isCounterHit) {
+        dmg *= 1.25;
+        defender.attackType = null;
+        defender.attackPhase = null;
+        defender.poseTimer = 0;
+      }
+
+      const isDefenderGuarding = defender.pose === 'guard' && defender.y >= WORLD_FLOOR_Y && defender.guardBrokenTimer <= 0;
       const nowMs = performance.now();
       const parryWindow = defStats.parryWindowMs;
 
       if (isDefenderGuarding && (nowMs - defender.guardStartMs) <= parryWindow) {
         Sound8Bit.sfx('parry');
+        Sound8Bit.sfx('crowd');
+        crowdFlashTimer = 0.55;
+        hitstopTimer = 0.07;
+        triggerShake(6, 0.16);
         defender.stamina = Math.min(defender.maxStamina, defender.stamina + 22);
         defender.parryCounterUntil = nowMs + 1400;
         defender.special = Math.min(100, defender.special + 18 * defStats.specialChargeMult);
         attacker.stunTimer = 0.55;
         attacker.pose = 'idle';
+        attacker.attackType = null;
+        attacker.attackPhase = null;
         if (defender === P) telemetry.parries++;
         addSparks(defender.x, defender.y - 80, '#38bdf8', 12);
         addFloat(defender.x, defender.y - 135, 'PARRY PERFEITO!', '#38bdf8');
         return;
       }
 
+      // Check de Canela contra chutes baixos
+      if (isDefenderGuarding && def.hitY === 'low' && (((nowMs - defender.guardStartMs) <= parryWindow * 1.45) || (!defender.isExhausted && defender.stamina >= 35))) {
+        Sound8Bit.sfx('check');
+        Sound8Bit.sfx('crowd');
+        crowdFlashTimer = 0.4;
+        hitstopTimer = 0.065;
+        triggerShake(5, 0.15);
+        defender.checkTimer = 0.28;
+        defender.pose = 'check';
+        defender.stamina = Math.max(0, defender.stamina - 6);
+        defender.parryCounterUntil = nowMs + 1200;
+        const recoilDmg = Math.max(3, Math.round(3 + (defStats.damageMult - 1) * 8));
+        attacker.hp = Math.max(1, attacker.hp - recoilDmg);
+        attacker.stunTimer = 0.38;
+        attacker.vx = -attacker.dir * 190;
+        attacker.attackType = null;
+        attacker.attackPhase = null;
+        if (defender === P) telemetry.dano_causado += recoilDmg;
+        addSparks((attacker.x + defender.x) / 2, defender.y - 45, '#fde047', 10);
+        addFloat(defender.x, defender.y - 130, 'CHECK DE CANELA!', '#fde047');
+        return;
+      }
+
       if (isDefenderGuarding) {
-        const chip = Math.max(2, Math.round(dmg * 0.25 * atkStats.guardBreakMult));
+        const exhaustChip = defender.isExhausted ? 0.45 : 0.25;
+        const chip = Math.max(2, Math.round(dmg * exhaustChip * atkStats.guardBreakMult));
         defender.hp = Math.max(0, defender.hp - chip);
-        defender.stamina = Math.max(0, defender.stamina - def.guardDmg * atkStats.guardBreakMult);
+        const guardDrain = def.guardDmg * atkStats.guardBreakMult * (defender.isExhausted ? 1.4 : 1.0);
+        defender.stamina = Math.max(0, defender.stamina - guardDrain);
+        defender.vx = attacker.dir * (def.knockback * 0.45);
         if (attacker === P) telemetry.dano_causado += chip;
-        Sound8Bit.sfx('block');
-        addSparks((attacker.x + defender.x) / 2, defender.y - 80, '#94a3b8', 5);
-        addFloat(defender.x, defender.y - 120, `BLOQ -${chip}`, '#cbd5e1');
+
+        if (defender.stamina <= 0) {
+          defender.isExhausted = true;
+          defender.stunTimer = 0.85;
+          defender.guardBrokenTimer = 0.85;
+          defender.pose = 'guard_break';
+          defender.wasGuarding = false;
+          hitstopTimer = 0.085;
+          triggerShake(9, 0.22);
+          crowdFlashTimer = 0.5;
+          Sound8Bit.sfx('guard_break');
+          Sound8Bit.sfx('crowd');
+          addSparks(defender.x, defender.y - 80, '#f97316', 14);
+          addFloat(defender.x, defender.y - 140, 'GUARDA QUEBRADA!', '#f97316');
+        } else {
+          hitstopTimer = 0.028;
+          triggerShake(2.5, 0.09);
+          Sound8Bit.sfx('block');
+          addSparks((attacker.x + defender.x) / 2, defender.y - 80, '#94a3b8', 5);
+          addFloat(defender.x, defender.y - 120, `BLOQ -${chip}`, '#cbd5e1');
+        }
         return;
       }
 
       const finalDmg = Math.max(1, Math.round(dmg));
       defender.hp = Math.max(0, defender.hp - finalDmg);
-      defender.hurtTimer = 0.18;
+      defender.hurtTimer = isCounterHit ? 0.30 : 0.18;
       defender.pose = 'hit';
-      defender.x = Math.max(70, Math.min(890, defender.x + attacker.dir * (attacker.attackType === 'kick' ? 28 : 16)));
+      defender.vx = attacker.dir * (def.knockback || 180) * (isCounterHit ? 1.2 : 1.0);
       attacker.special = Math.min(100, attacker.special + 14 * atkStats.specialChargeMult);
       defender.special = Math.min(100, defender.special + 8 * defStats.specialChargeMult);
       if (attacker === P) telemetry.dano_causado += finalDmg;
 
-      Sound8Bit.sfx(isCrit ? 'crit' : 'hit');
-      addSparks(defender.x, defender.y - 85, isCrit ? '#ffe34d' : '#ef4444', isCrit ? 14 : 8);
-      addFloat(defender.x, defender.y - 125, `${isCrit ? 'CRIT ' : ''}-${finalDmg}`, isCrit ? '#ffe34d' : '#fca5a5');
+      hitstopTimer = Math.max(hitstopTimer, (def.hitstop || 0.05) + (isCounterHit || isCrit ? 0.025 : 0));
+      triggerShake((def.shake || 5) + (isCrit || isCounterHit ? 3 : 0), 0.18);
+
+      if (isCounterHit) {
+        Sound8Bit.sfx('counter');
+        addFloat(defender.x, defender.y - 150, 'COUNTER HIT!', '#fde047');
+      } else {
+        Sound8Bit.sfx(isCrit ? 'crit' : (ATTACK_DEFS[atkType] ? atkType : 'hit'));
+      }
+      if (atkType === 'special') {
+        Sound8Bit.sfx('crowd');
+        crowdFlashTimer = 0.6;
+      }
+      addSparks(defender.x, defender.y - 85, isCrit || isCounterHit ? '#ffe34d' : '#ef4444', isCrit ? 14 : 9);
+      addFloat(defender.x, defender.y - 125, `${isCrit ? 'CRIT ' : ''}-${finalDmg}`, isCrit || isCounterHit ? '#ffe34d' : '#fca5a5');
     };
 
     const resetRoundPositions = () => {
       resetArenaControls();
-      P.x = 250; P.y = 445; P.vy = 0; P.hp = P.maxHp; P.stamina = P.maxStamina; P.pose = 'idle'; P.attackType = null; P.stunTimer = 0;
-      E.x = 710; E.y = 445; E.vy = 0; E.hp = E.maxHp; E.stamina = E.maxStamina; E.pose = 'idle'; E.attackType = null; E.stunTimer = 0; E.telegraphTimer = 0; E.queuedAiAction = null;
+      strikeTrails.length = 0;
+      hitstopTimer = 0;
+      shakeTime = 0;
+      shakeIntensity = 0;
+      koSlowMoTimer = 0;
+      crowdFlashTimer = 0;
+      [P, E].forEach((a, idx) => {
+        a.x = idx === 0 ? 250 : 710;
+        a.y = WORLD_FLOOR_Y;
+        a.vx = 0;
+        a.vy = 0;
+        a.hp = a.maxHp;
+        a.stamina = a.maxStamina;
+        a.pose = 'idle';
+        a.attackType = null;
+        a.attackPhase = null;
+        a.comboStep = 0;
+        a.comboWindowTimer = 0;
+        a.isExhausted = false;
+        a.checkTimer = 0;
+        a.dashTimer = 0;
+        a.dashCooldown = 0;
+        a.dashInvulnTimer = 0;
+        a.guardBrokenTimer = 0;
+        a.stunTimer = 0;
+        a.hurtTimer = 0;
+        a.telegraphTimer = 0;
+        a.queuedAiAction = null;
+      });
       roundTimer = 60;
       statePhase = 'intro';
       phaseTimer = 1.25;
@@ -1543,12 +1924,31 @@
 
     let lastTime = performance.now();
     const tick = (now) => {
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      const rawDt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
+
+      if (shakeTime > 0) {
+        shakeTime = Math.max(0, shakeTime - rawDt);
+        if (shakeTime <= 0) shakeIntensity = 0;
+      }
+      if (crowdFlashTimer > 0) {
+        crowdFlashTimer = Math.max(0, crowdFlashTimer - rawDt);
+      }
+
+      let dt = rawDt;
+      if (koSlowMoTimer > 0) {
+        koSlowMoTimer = Math.max(0, koSlowMoTimer - rawDt);
+        dt = rawDt * 0.28;
+      }
+
+      if (hitstopTimer > 0) {
+        hitstopTimer = Math.max(0, hitstopTimer - rawDt);
+        dt = 0;
+      }
 
       // Atualiza fase
       if (statePhase === 'intro') {
-        phaseTimer -= dt;
+        phaseTimer -= rawDt;
         if (phaseTimer <= 0) statePhase = 'fight';
       } else if (statePhase === 'round_over') {
         phaseTimer -= dt;
@@ -1560,55 +1960,108 @@
           roundNum++;
           resetRoundPositions();
         }
-      } else if (statePhase === 'fight') {
+      } else if (statePhase === 'fight' && dt > 0) {
         roundTimer = Math.max(0, roundTimer - dt);
 
         // Atualiza face direction
         if (P.x < E.x) { P.dir = 1; E.dir = -1; }
         else { P.dir = -1; E.dir = 1; }
 
-        // Regeneração estamina & timers
+        // Regeneração, Fadiga realista, Física de empurrão & Ataque em 3 fases
         [P, E].forEach(a => {
           if (a.cooldown > 0) a.cooldown = Math.max(0, a.cooldown - dt);
           if (a.stunTimer > 0) a.stunTimer = Math.max(0, a.stunTimer - dt);
           if (a.hurtTimer > 0) a.hurtTimer = Math.max(0, a.hurtTimer - dt);
+          if (a.checkTimer > 0) a.checkTimer = Math.max(0, a.checkTimer - dt);
+          if (a.dashTimer > 0) a.dashTimer = Math.max(0, a.dashTimer - dt);
+          if (a.dashCooldown > 0) a.dashCooldown = Math.max(0, a.dashCooldown - dt);
+          if (a.dashInvulnTimer > 0) a.dashInvulnTimer = Math.max(0, a.dashInvulnTimer - dt);
+          if (a.guardBrokenTimer > 0) a.guardBrokenTimer = Math.max(0, a.guardBrokenTimer - dt);
+          if (a.comboWindowTimer > 0) {
+            a.comboWindowTimer = Math.max(0, a.comboWindowTimer - dt);
+            if (a.comboWindowTimer <= 0) a.comboStep = 0;
+          }
+
           if (a.pose !== 'guard' && !a.attackType) {
             a.stamina = Math.min(a.maxStamina, a.stamina + a.profile.combat_stats.staminaRegen * dt);
           }
-          if (a.y < 445 || a.vy !== 0) {
+
+          // Fadiga realista (abaixo de 20% entra em Ofegante até recuperar 30%)
+          if (!a.isExhausted && a.stamina < a.maxStamina * 0.20) {
+            a.isExhausted = true;
+          } else if (a.isExhausted && a.stamina >= a.maxStamina * 0.30) {
+            a.isExhausted = false;
+          }
+          if (a.isExhausted) {
+            a.sweatTimer -= dt;
+            if (a.sweatTimer <= 0) {
+              a.sweatTimer = 0.25;
+              particles.push({ x: a.x + (Math.random() - 0.5) * 14, y: a.y - 115, vx: (Math.random() - 0.5) * 35, vy: -30, color: '#38bdf8', life: 0.32 });
+            }
+          }
+
+          // Velocidade horizontal + desaceleração suave (knockback & dash)
+          if (Math.abs(a.vx) > 2) {
+            a.x = Math.max(60, Math.min(900, a.x + a.vx * dt));
+            a.vx *= Math.exp(-10 * dt);
+          } else {
+            a.vx = 0;
+          }
+
+          if (a.y < WORLD_FLOOR_Y || a.vy !== 0) {
             a.vy += 1550 * dt;
             a.y += a.vy * dt;
-            if (a.y >= 445) { a.y = 445; a.vy = 0; }
+            if (a.y >= WORLD_FLOOR_Y) { a.y = WORLD_FLOOR_Y; a.vy = 0; }
           }
+
           if (a.poseTimer > 0) {
             a.poseTimer -= dt;
-            if (a.attackType && !a.attackHitDone) {
-              const def = ATTACK_DEFS[a.attackType];
-              const windupScaled = def.windup * a.profile.combat_stats.cooldownScale;
-              if ((a.attackDuration - a.poseTimer) >= windupScaled) {
-                a.attackHitDone = true;
-                resolveHit(a, a === P ? E : P);
+            if (a.attackType) {
+              a.attackElapsed += dt;
+              if (a.attackElapsed < a.attackWindup) {
+                a.attackPhase = 'windup';
+              } else if (a.attackElapsed < a.attackWindup + a.attackActive) {
+                if (a.attackPhase !== 'active') {
+                  a.attackPhase = 'active';
+                  spawnStrikeTrail(a, a.attackType, a === P ? '#7dd3fc' : '#fca5a5');
+                }
+                if (!a.attackHitDone) {
+                  a.attackHitDone = true;
+                  resolveHit(a, a === P ? E : P);
+                }
+              } else {
+                a.attackPhase = 'recovery';
               }
             }
             if (a.poseTimer <= 0) {
+              if (a.attackType && a.comboStep < 3) {
+                a.comboWindowTimer = 0.36;
+              } else {
+                a.comboStep = 0;
+              }
               a.attackType = null;
+              a.attackPhase = null;
               a.pose = 'idle';
             }
+          } else if (a.guardBrokenTimer > 0) {
+            a.pose = 'guard_break';
+          } else if (a.checkTimer > 0) {
+            a.pose = 'check';
           }
         });
 
         // Controles Jogador (Teclado + Analógico Virtual)
-        if (P.stunTimer <= 0 && P.hurtTimer <= 0 && !P.attackType) {
+        if (P.stunTimer <= 0 && P.hurtTimer <= 0 && P.checkTimer <= 0 && P.guardBrokenTimer <= 0 && !P.attackType) {
           const wantGuard = inputState.guard || (arenaAnalog.active && arenaAnalog.y > 0.45);
           const analogAxisX = (arenaAnalog.active && Math.abs(arenaAnalog.x) > 0.20) ? arenaAnalog.x : 0;
 
-          if (wantGuard && P.y >= 445) {
+          if (wantGuard && P.y >= WORLD_FLOOR_Y) {
             if (!P.wasGuarding) P.guardStartMs = now;
             P.wasGuarding = true;
             P.pose = 'guard';
           } else {
             P.wasGuarding = false;
-            const speed = 250 * P.profile.combat_stats.moveSpeedMult;
+            const speed = 250 * P.profile.combat_stats.moveSpeedMult * (P.isExhausted ? 0.88 : 1.0);
             if (inputState.left && !inputState.right) {
               P.x = Math.max(60, P.x - speed * dt);
               P.pose = 'walk';
@@ -1633,43 +2086,51 @@
           specBtn.classList.toggle('is-ready', canSpec);
         }
 
-        // IA do Lutador Fantasma
+        // IA do Lutador Fantasma (com combos, teep, cotovelo e gestão de fôlego)
         if (E.telegraphTimer > 0) {
           E.telegraphTimer -= dt;
           if (E.telegraphTimer <= 0 && E.queuedAiAction) {
             const act = E.queuedAiAction;
+            const holdBack = Boolean(E.queuedAiBack);
             E.queuedAiAction = null;
-            launchAttack(E, act);
+            E.queuedAiBack = false;
+            launchAttack(E, act, { holdingBack: holdBack });
           }
-        } else if (E.stunTimer <= 0 && E.hurtTimer <= 0 && !E.attackType) {
+        } else if (E.stunTimer <= 0 && E.hurtTimer <= 0 && E.checkTimer <= 0 && E.guardBrokenTimer <= 0 && !E.attackType) {
           const dist = Math.abs(E.x - P.x);
           aiDecisionCooldown -= dt;
 
-          const eSpeed = 235 * E.profile.combat_stats.moveSpeedMult;
+          const eSpeed = 235 * E.profile.combat_stats.moveSpeedMult * (E.isExhausted ? 0.88 : 1.0);
           if (P.attackType && dist < 130 && Math.random() < ai.guardRate * dt * 12) {
             if (!E.wasGuarding) E.guardStartMs = now;
             E.wasGuarding = true;
             E.pose = 'guard';
           } else {
             E.wasGuarding = false;
-            if (dist > 95) {
+            if (E.isExhausted && dist < 155) {
+              E.x += (P.x > E.x ? -1 : 1) * eSpeed * 0.85 * dt;
+              E.pose = 'walk';
+            } else if (dist > 95) {
               if (Math.random() < ai.aggression || dist > 160) {
                 E.x += (P.x > E.x ? 1 : -1) * eSpeed * dt;
                 E.pose = 'walk';
               }
-            } else if (E.stamina < 20) {
-              E.x += (P.x > E.x ? -1 : 1) * eSpeed * 0.8 * dt;
-              E.pose = 'walk';
             } else {
               E.pose = 'idle';
             }
           }
 
-          if (aiDecisionCooldown <= 0 && dist <= 135 && E.pose !== 'guard') {
+          if (aiDecisionCooldown <= 0 && dist <= 135 && E.pose !== 'guard' && !E.isExhausted) {
             aiDecisionCooldown = ai.reactionMs / 1000;
             if (E.special >= 100 && Math.random() < ai.specialRate) {
               E.queuedAiAction = 'special';
               E.telegraphTimer = P.profile.combat_stats.telegraphBonusMs / 1000;
+            } else if (E.comboStep === 1 && E.comboWindowTimer > 0 && Math.random() < 0.72) {
+              launchAttack(E, Math.random() < 0.45 ? 'kick' : 'jab', { holdingBack: false });
+            } else if (dist < 115 && P.pose === 'walk' && P.dir * (E.x - P.x) < 0 && Math.random() < 0.25) {
+              E.queuedAiAction = 'kick';
+              E.queuedAiBack = true; // IA usa Teep para conter avanço
+              E.telegraphTimer = (P.profile.combat_stats.telegraphBonusMs * 0.8) / 1000;
             } else if (Math.random() < ai.aggression) {
               const r = Math.random();
               const chosen = dist < 80 && r < ai.kneeBias
@@ -1677,19 +2138,40 @@
                 : (r < ai.kickBias + 0.25 ? 'kick' : 'jab');
               if (chosen !== 'jab') {
                 E.queuedAiAction = chosen;
+                E.queuedAiBack = false;
                 E.telegraphTimer = (P.profile.combat_stats.telegraphBonusMs * 0.9) / 1000;
               } else {
-                launchAttack(E, 'jab');
+                launchAttack(E, 'jab', { holdingBack: false });
               }
             }
           }
           E.x = Math.max(60, Math.min(900, E.x));
         }
 
+        // Colisão Corporal Sólida (impede que os lutadores se atravessem)
+        const bodyDist = Math.abs(P.x - E.x);
+        if (bodyDist < MIN_BODY_DIST) {
+          const pushEach = (MIN_BODY_DIST - bodyDist) / 2;
+          const sign = P.x <= E.x ? -1 : 1;
+          P.x = Math.max(60, Math.min(900, P.x + sign * pushEach));
+          E.x = Math.max(60, Math.min(900, E.x - sign * pushEach));
+          const afterDist = Math.abs(P.x - E.x);
+          if (afterDist < MIN_BODY_DIST) {
+            if (P.x <= 61) E.x = Math.min(900, P.x + MIN_BODY_DIST);
+            else if (P.x >= 899) E.x = Math.max(60, P.x - MIN_BODY_DIST);
+            else if (E.x <= 61) P.x = Math.min(900, E.x + MIN_BODY_DIST);
+            else if (E.x >= 899) P.x = Math.max(60, E.x - MIN_BODY_DIST);
+          }
+        }
+
         // Verifica fim do round (HP 0 ou tempo 0)
         if (P.hp <= 0 || E.hp <= 0 || roundTimer <= 0) {
           statePhase = 'round_over';
-          phaseTimer = 1.8;
+          phaseTimer = 1.95;
+          koSlowMoTimer = 0.55;
+          hitstopTimer = Math.max(hitstopTimer, 0.14);
+          triggerShake(13, 0.35);
+          crowdFlashTimer = 0.85;
           if (E.hp <= 0 || (P.hp > 0 && roundTimer <= 0 && (P.hp / P.maxHp) >= (E.hp / E.maxHp))) {
             P.roundsWon++;
             E.pose = E.hp <= 0 ? 'ko' : 'idle';
@@ -1700,6 +2182,7 @@
             bannerText = P.hp <= 0 ? 'VOCÊ CAIU!' : 'FIM DO ROUND — ADVERSÁRIO VENCEU!';
           }
           Sound8Bit.sfx('ko');
+          Sound8Bit.sfx('crowd');
         }
       }
 
@@ -1733,14 +2216,18 @@
       smoothCamX += (targetCamX - smoothCamX) * Math.min(1, dt * 8);
       smoothCamZoom += (targetZoom - smoothCamZoom) * Math.min(1, dt * 8);
 
-      // Holofotes na tela cheia
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+      // Holofotes na tela cheia (pulsam junto com a torcida)
+      ctx.fillStyle = crowdFlashTimer > 0 ? 'rgba(255, 227, 77, 0.14)' : 'rgba(56, 189, 248, 0.08)';
       ctx.beginPath(); ctx.moveTo(viewW * 0.23, 0); ctx.lineTo(viewW * 0.08, floorScreenY); ctx.lineTo(viewW * 0.40, floorScreenY); ctx.fill();
       ctx.beginPath(); ctx.moveTo(viewW * 0.77, 0); ctx.lineTo(viewW * 0.60, floorScreenY); ctx.lineTo(viewW * 0.92, floorScreenY); ctx.fill();
 
+      // Tremor de câmera no impacto (Screen Shake)
+      const shakeX = shakeTime > 0 ? (Math.random() - 0.5) * shakeIntensity * 2 : 0;
+      const shakeY = shakeTime > 0 ? (Math.random() - 0.5) * shakeIntensity * 1.5 : 0;
+
       // Cena do Ringue em coordenadas do mundo (preserva 100% da proporção 8-bit)
       ctx.save();
-      ctx.translate(viewW / 2, floorScreenY);
+      ctx.translate(viewW / 2 + shakeX, floorScreenY + shakeY);
       ctx.scale(smoothCamZoom, smoothCamZoom);
       ctx.translate(-smoothCamX, -WORLD_FLOOR_Y);
 
@@ -1757,34 +2244,59 @@
       ctx.fillStyle = '#f8fafc'; ctx.fillRect(45, 355, 870, 5);
       ctx.fillStyle = '#2563eb'; ctx.fillRect(45, 395, 870, 5);
 
-      // Lutadores
+      // Rastros visuais dos golpes
+      for (let i = strikeTrails.length - 1; i >= 0; i--) {
+        const tr = strikeTrails[i];
+        tr.life -= rawDt;
+        if (tr.life <= 0) { strikeTrails.splice(i, 1); continue; }
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, tr.life / tr.maxLife);
+        ctx.strokeStyle = tr.color;
+        ctx.lineWidth = tr.kind === 'special' ? 7 : 5;
+        ctx.beginPath();
+        if (tr.kind === 'kick') {
+          ctx.arc(tr.x, tr.y, 44, tr.dir === 1 ? -1.1 : 2.1, tr.dir === 1 ? 0.5 : 4.2);
+        } else if (tr.kind === 'elbow' || tr.kind === 'knee') {
+          ctx.arc(tr.x, tr.y, 26, tr.dir === 1 ? -0.9 : 2.2, tr.dir === 1 ? 0.7 : 3.9);
+        } else {
+          const len = tr.kind === 'teep' ? 68 : (tr.kind === 'cross' ? 56 : 44);
+          ctx.moveTo(tr.x, tr.y);
+          ctx.lineTo(tr.x + tr.dir * len, tr.y);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Lutadores (3 fases, ginga, sinais de cansaço e dash)
       const animT = now / 1000;
       drawPixelFighter(ctx, {
-        x: P.x, y: P.y, dir: P.dir, scale: 3.4, pose: P.pose,
+        x: P.x, y: P.y, dir: P.dir, scale: 3.4, pose: P.pose, attackPhase: P.attackPhase,
         prajiedCor: P.profile.prajied_cor, luvaCor: P.profile.luva_cor, tomPele: P.profile.tom_pele,
         isHurt: P.hurtTimer > 0, isStunned: P.stunTimer > 0,
         isParryGlow: (now - P.guardStartMs) <= P.profile.combat_stats.parryWindowMs && P.pose === 'guard',
+        isExhausted: P.isExhausted, hpPct: P.hp / P.maxHp, isDashing: P.dashTimer > 0,
         animT
       });
       drawPixelFighter(ctx, {
-        x: E.x, y: E.y, dir: E.dir, scale: 3.4, pose: E.pose,
+        x: E.x, y: E.y, dir: E.dir, scale: 3.4, pose: E.pose, attackPhase: E.attackPhase,
         prajiedCor: E.profile.prajied_cor, luvaCor: E.profile.luva_cor, tomPele: E.profile.tom_pele,
         isHurt: E.hurtTimer > 0, isStunned: E.stunTimer > 0,
         telegraphWarning: E.telegraphTimer > 0,
+        isExhausted: E.isExhausted, hpPct: E.hp / E.maxHp, isDashing: E.dashTimer > 0,
         animT
       });
 
       // Partículas & textos no mundo
       for (let i = particles.length - 1; i >= 0; i--) {
         const pt = particles[i];
-        pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += 450 * dt; pt.life -= dt;
+        pt.x += pt.vx * rawDt; pt.y += pt.vy * rawDt; pt.vy += 450 * rawDt; pt.life -= rawDt;
         if (pt.life <= 0) { particles.splice(i, 1); continue; }
         ctx.fillStyle = pt.color;
         ctx.fillRect(Math.round(pt.x), Math.round(pt.y), 6, 6);
       }
       for (let i = floatTexts.length - 1; i >= 0; i--) {
         const ft = floatTexts[i];
-        ft.y -= 35 * dt; ft.life -= dt;
+        ft.y -= 35 * rawDt; ft.life -= rawDt;
         if (ft.life <= 0) { floatTexts.splice(i, 1); continue; }
         ctx.font = 'bold 26px VT323, monospace';
         ctx.textAlign = 'center';
@@ -1818,20 +2330,20 @@
       const specW = Math.round(barMaxW * 0.56);
 
       drawHudBar(padX, hudTop, barMaxW, hpH, P.hp / P.maxHp, P.hp / P.maxHp > 0.35 ? '#22c55e' : '#ef4444');
-      drawHudBar(padX, hudTop + hpH + 4, stamW, 9, P.stamina / P.maxStamina, '#38bdf8');
+      drawHudBar(padX, hudTop + hpH + 4, stamW, 9, P.stamina / P.maxStamina, P.isExhausted ? '#f97316' : '#38bdf8');
       drawHudBar(padX, hudTop + hpH + 16, specW, 7, P.special / 100, P.special >= 100 ? '#ffe34d' : '#f59e0b');
 
       const rightBarX = viewW - padX - barMaxW;
       drawHudBar(rightBarX, hudTop, barMaxW, hpH, E.hp / E.maxHp, E.hp / E.maxHp > 0.35 ? '#22c55e' : '#ef4444', true);
-      drawHudBar(viewW - padX - stamW, hudTop + hpH + 4, stamW, 9, E.stamina / E.maxStamina, '#38bdf8', true);
+      drawHudBar(viewW - padX - stamW, hudTop + hpH + 4, stamW, 9, E.stamina / E.maxStamina, E.isExhausted ? '#f97316' : '#38bdf8', true);
       drawHudBar(viewW - padX - specW, hudTop + hpH + 16, specW, 7, E.special / 100, E.special >= 100 ? '#ffe34d' : '#f59e0b', true);
 
       ctx.font = `bold ${isPortrait ? 19 : 22}px VT323, monospace`;
       ctx.fillStyle = '#f8fafc';
       ctx.textAlign = 'left';
-      ctx.fillText(`${P.profile.nome_curto} (${Math.ceil(P.hp)}/${P.maxHp})`, padX, hudTop + hpH + 42);
+      ctx.fillText(`${P.profile.nome_curto} (${Math.ceil(P.hp)}/${P.maxHp})${P.isExhausted ? ' • OFEGANTE' : ''}`, padX, hudTop + hpH + 42);
       ctx.textAlign = 'right';
-      ctx.fillText(`(${Math.ceil(E.hp)}/${E.maxHp}) ${E.profile.nome_curto}`, viewW - padX, hudTop + hpH + 42);
+      ctx.fillText(`${E.isExhausted ? 'OFEGANTE • ' : ''}(${Math.ceil(E.hp)}/${E.maxHp}) ${E.profile.nome_curto}`, viewW - padX, hudTop + hpH + 42);
 
       // Rounds dots
       for (let r = 0; r < 2; r++) {
@@ -1938,12 +2450,30 @@
     else showScreen('lobby');
   });
 
-  // Teclado
+  // Teclado (inclui 2x A/D ou Shift para Passo Rápido / Esquiva)
+  const lastKeyTap = { left: 0, right: 0 };
   window.addEventListener('keydown', (e) => {
     if (!screens.fight.classList.contains('active') || !fightInstance) return;
     if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(e.key)) e.preventDefault();
-    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') inputState.left = true;
-    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') inputState.right = true;
+    const nowTap = performance.now();
+    if ((e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') && !e.repeat) {
+      if (e.shiftKey || (nowTap - lastKeyTap.left) < 260) {
+        fightInstance.triggerDash(-1);
+        lastKeyTap.left = 0;
+      } else {
+        lastKeyTap.left = nowTap;
+      }
+      inputState.left = true;
+    }
+    if ((e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') && !e.repeat) {
+      if (e.shiftKey || (nowTap - lastKeyTap.right) < 260) {
+        fightInstance.triggerDash(1);
+        lastKeyTap.right = 0;
+      } else {
+        lastKeyTap.right = nowTap;
+      }
+      inputState.right = true;
+    }
     if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') inputState.guard = true;
     if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') fightInstance.triggerPlayerAction('jump');
     if (e.key === 'j' || e.key === 'J') fightInstance.triggerPlayerAction('jab');
@@ -1958,7 +2488,7 @@
     if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') inputState.guard = false;
   });
 
-  // Touch / Pointer (Analógico Esquerdo Multi-Touch + Cluster de Golpes Direito)
+  // Touch / Pointer (Analógico Esquerdo Multi-Touch + Passo Rápido + Cluster de Golpes Direito)
   function applyArenaAnalogPointer(e) {
     if (!arenaAnalogBase) return;
     const rect = arenaAnalogBase.getBoundingClientRect();
@@ -1981,6 +2511,18 @@
     } else if (arenaAnalog.y >= -0.30) {
       arenaAnalog.jumpConsumed = false;
     }
+
+    if (Math.abs(arenaAnalog.x) > 0.82 && !arenaAnalog.flickConsumed) {
+      const flickDir = arenaAnalog.x > 0 ? 1 : -1;
+      const nowFlick = performance.now();
+      if (arenaAnalog.lastTapDir === flickDir && (nowFlick - arenaAnalog.lastReleaseMs) < 240) {
+        arenaAnalog.flickConsumed = true;
+        if (fightInstance) fightInstance.triggerDash(flickDir);
+      }
+      arenaAnalog.lastTapDir = flickDir;
+    } else if (Math.abs(arenaAnalog.x) < 0.35) {
+      arenaAnalog.flickConsumed = false;
+    }
     updateArenaAnalogVisual(arenaAnalog.x, arenaAnalog.y, maxRadius);
   }
 
@@ -1991,6 +2533,7 @@
       Sound8Bit.init();
       arenaAnalog.active = true;
       arenaAnalog.pointerId = e.pointerId;
+      arenaAnalog.flickConsumed = false;
       if (typeof arenaAnalogBase.setPointerCapture === 'function') {
         try { arenaAnalogBase.setPointerCapture(e.pointerId); } catch {}
       }
@@ -2001,13 +2544,18 @@
       e.preventDefault();
       applyArenaAnalogPointer(e);
     });
-    arenaAnalogBase.addEventListener('pointerup', (e) => {
-      if (e.pointerId === arenaAnalog.pointerId) resetArenaAnalog();
+    const finishAnalogTouch = (e) => {
+      if (e.pointerId === arenaAnalog.pointerId) {
+        arenaAnalog.lastReleaseMs = performance.now();
+        resetArenaAnalog();
+      }
+    };
+    arenaAnalogBase.addEventListener('pointerup', finishAnalogTouch);
+    arenaAnalogBase.addEventListener('pointercancel', finishAnalogTouch);
+    arenaAnalogBase.addEventListener('lostpointercapture', () => {
+      arenaAnalog.lastReleaseMs = performance.now();
+      resetArenaAnalog();
     });
-    arenaAnalogBase.addEventListener('pointercancel', (e) => {
-      if (e.pointerId === arenaAnalog.pointerId) resetArenaAnalog();
-    });
-    arenaAnalogBase.addEventListener('lostpointercapture', resetArenaAnalog);
   }
 
   document.querySelectorAll('[data-tap]').forEach(btn => {

@@ -4872,6 +4872,20 @@ test('Arena 8-Bit PRO COMBATE: Controles Ergonômicos (Analógico Esquerdo + Gol
     assert.ok(html.includes('id="btnFightExit"'));
     assert.ok(html.includes('width: 78px;'));
     assert.ok(html.includes('width: 72px;'));
+    assert.ok(html.includes('hitstopTimer'));
+    assert.ok(html.includes('shakeTime'));
+    assert.ok(html.includes('koSlowMoTimer'));
+    assert.ok(html.includes('MIN_BODY_DIST'));
+    assert.ok(html.includes('strikeTrails'));
+    assert.ok(html.includes("pose === 'teep'"));
+    assert.ok(html.includes("pose === 'elbow'"));
+    assert.ok(html.includes("pose === 'cross'"));
+    assert.ok(html.includes('CHECK DE CANELA!'));
+    assert.ok(html.includes('GUARDA QUEBRADA!'));
+    assert.ok(html.includes('COUNTER HIT!'));
+    assert.ok(html.includes('ESQUIVA!'));
+    assert.ok(html.includes('isExhausted'));
+    assert.ok(html.includes('OFEGANTE'));
     assert.equal(html.includes('6/20'), false, 'Texto antigo de ficha 6/20 não deve permanecer na Arena');
     assert.equal(html.includes('data-hold='), false, 'Botões antigos de D-Pad em linha devem ter sido substituídos pelo analógico');
 
