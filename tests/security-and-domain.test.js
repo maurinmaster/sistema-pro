@@ -4777,6 +4777,31 @@ test('Arena 8-Bit PRO COMBATE: Conversão RPG -> Combate, Anti-Trapaça, CSP Sam
     assert.ok(painelJs.includes('abrirArenaCombate'));
 });
 
+test('Guia Interativo Muay Thai: Controles Analógico, Agachar e Golpes 8-Bit', () => {
+    const guiaPath = path.join(__dirname, '../public/guia-interativo-muay-thai/index.html');
+    const html = fs.readFileSync(guiaPath, 'utf8');
+
+    // 1. Contratos dos controles ergonômicos na tela
+    assert.ok(html.includes('id="touchGamepad"'));
+    assert.ok(html.includes('id="analogBase"'));
+    assert.ok(html.includes('id="analogKnob"'));
+    assert.ok(html.includes('id="btnAtkPunch"'));
+    assert.ok(html.includes('id="btnAtkKick"'));
+    assert.ok(html.includes('id="btnAtkKnee"'));
+    assert.ok(html.includes('id="btnAtkElbow"'));
+    assert.ok(html.includes('id="btnPad"'));
+    assert.ok(html.includes('performStrike'));
+    assert.ok(html.includes('dropThroughTimer'));
+    assert.ok(html.includes("pose === 'crouch'"));
+    assert.ok(html.includes("pose === 'knee'"));
+    assert.ok(html.includes("pose === 'elbow'"));
+
+    // 2. Valida sintaxe do script inline extraído (zero erros de compilação JS)
+    const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>\s*<\/body>/i);
+    assert.ok(scriptMatch && scriptMatch[1], 'Deve conter bloco <script> inline no guia');
+    assert.doesNotThrow(() => new Function(scriptMatch[1]), 'Script inline do guia deve compilar sem erros de sintaxe');
+});
+
 test.after(async () => {
     try {
         await pool.end();

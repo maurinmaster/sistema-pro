@@ -551,6 +551,141 @@
     display: none;
   }
 
+  /* Virtual Gamepad Controls (Left Analog + Right Strike Cluster) */
+  .touch-gamepad {
+    position: fixed;
+    inset: 0;
+    z-index: 24;
+    pointer-events: none;
+  }
+  .touch-gamepad.hidden { display: none; }
+
+  .analog-pad {
+    position: fixed;
+    left: 16px;
+    bottom: 16px;
+    width: 116px;
+    height: 116px;
+    border-radius: 50%;
+    background: radial-gradient(circle at center, rgba(30, 36, 64, 0.72) 0%, rgba(12, 16, 34, 0.88) 100%);
+    border: 3px solid rgba(200, 204, 216, 0.72);
+    box-shadow: 0 6px 0 #090B17, 0 0 18px rgba(63, 169, 245, 0.22);
+    pointer-events: auto;
+    touch-action: none;
+    user-select: none;
+  }
+  .analog-dir {
+    position: absolute;
+    font-size: 16px;
+    line-height: 1;
+    color: rgba(200, 204, 216, 0.55);
+    pointer-events: none;
+    transition: color 0.08s, transform 0.08s;
+  }
+  .analog-dir.active {
+    color: var(--yellow);
+    text-shadow: 0 0 8px rgba(255, 227, 77, 0.85);
+    transform: scale(1.2);
+  }
+  .analog-dir.dir-up { top: 6px; left: 50%; transform: translateX(-50%); }
+  .analog-dir.dir-up.active { transform: translateX(-50%) scale(1.2); }
+  .analog-dir.dir-down { bottom: 6px; left: 50%; transform: translateX(-50%); }
+  .analog-dir.dir-down.active { transform: translateX(-50%) scale(1.2); }
+  .analog-dir.dir-left { left: 8px; top: 50%; transform: translateY(-50%); }
+  .analog-dir.dir-left.active { transform: translateY(-50%) scale(1.2); }
+  .analog-dir.dir-right { right: 8px; top: 50%; transform: translateY(-50%); }
+  .analog-dir.dir-right.active { transform: translateY(-50%) scale(1.2); }
+
+  .analog-knob {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 48px;
+    height: 48px;
+    margin-left: -24px;
+    margin-top: -24px;
+    border-radius: 50%;
+    background: linear-gradient(145deg, #4B5B94 0%, #242B52 100%);
+    border: 3px solid #F6F1DF;
+    box-shadow: 0 4px 0 #090B17, inset 0 2px 0 rgba(255, 255, 255, 0.35);
+    pointer-events: none;
+    will-change: transform;
+  }
+
+  .strike-pad {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    width: 146px;
+    height: 132px;
+    pointer-events: auto;
+    touch-action: none;
+    user-select: none;
+  }
+  .atk-btn {
+    position: absolute;
+    width: 58px;
+    height: 58px;
+    border-radius: 50%;
+    border: 3px solid #F6F1DF;
+    box-shadow: 0 4px 0 #090B17;
+    font-family: 'VT323', monospace;
+    color: #FFFFFF;
+    text-shadow: 1px 1px 0 #090B17;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    line-height: 0.9;
+    cursor: pointer;
+    padding: 0;
+    touch-action: none;
+    transition: transform 0.06s, box-shadow 0.06s, filter 0.06s;
+  }
+  .atk-btn strong { font-size: 19px; letter-spacing: 0.03em; }
+  .atk-btn span { font-size: 13px; opacity: 0.92; }
+  .atk-btn.pressed,
+  .atk-btn:active {
+    transform: translateY(3px) scale(0.95);
+    box-shadow: 0 1px 0 #090B17, 0 0 12px rgba(255, 255, 255, 0.45);
+    filter: brightness(1.12);
+  }
+  .atk-punch {
+    left: 4px;
+    bottom: 2px;
+    width: 64px;
+    height: 64px;
+    background: linear-gradient(145deg, #F2436B 0%, #B81A3D 100%);
+  }
+  .atk-kick {
+    right: 0;
+    bottom: 18px;
+    width: 62px;
+    height: 62px;
+    background: linear-gradient(145deg, #FFE34D 0%, #D99B00 100%);
+    color: #14182E;
+    text-shadow: none;
+  }
+  .atk-knee {
+    left: 22px;
+    top: 2px;
+    width: 54px;
+    height: 54px;
+    background: linear-gradient(145deg, #4AB8FF 0%, #1F72B8 100%);
+  }
+  .atk-elbow {
+    right: 12px;
+    top: 0;
+    width: 54px;
+    height: 54px;
+    background: linear-gradient(145deg, #6CE046 0%, #2E8B28 100%);
+  }
+
+  @media (max-width: 860px) {
+    .play-hint { display: none; }
+    .phase-toast { bottom: 146px; }
+  }
+
   @media (max-width: 640px) {
     .hud { padding: 8px 10px; }
     .hud-btn { font-size: 19px; padding: 5px 8px; }
@@ -561,6 +696,12 @@
     .topic-card { padding: 12px 14px; }
     .topic-body { font-size: 18px; min-height: 76px; padding: 10px 12px; }
     .play-hint { font-size: 17px; }
+    .analog-pad { left: 10px; bottom: 12px; width: 108px; height: 108px; }
+    .analog-knob { width: 44px; height: 44px; margin-left: -22px; margin-top: -22px; }
+    .strike-pad { right: 10px; bottom: 12px; width: 136px; height: 124px; }
+    .atk-punch { width: 60px; height: 60px; }
+    .atk-kick { width: 58px; height: 58px; }
+    .atk-knee, .atk-elbow { width: 50px; height: 50px; }
   }
 </style>
 </head>
@@ -595,6 +736,7 @@
       <button class="hud-btn on" id="btnSound" title="Ligar/Desligar Música e Efeitos 8-bit">SOM: ON</button>
       <button class="hud-btn" id="btnVoice" title="Ler cada tópico em voz alta (PT-BR)">VOZ: OFF</button>
       <button class="hud-btn on" id="btnAuto" title="Lutador em modo automático ou controle manual">AUTO: ON</button>
+      <button class="hud-btn on" id="btnPad" title="Exibir ou ocultar controles analógico e golpes na tela">PAD: ON</button>
       <button class="hud-btn on" id="btnCrt" title="Efeito CRT e Scanlines">CRT: ON</button>
       <button class="hud-btn" id="btnMap" title="Escolher qualquer fase">MAPA</button>
     </div>
@@ -663,7 +805,37 @@
   <div class="phase-toast" id="phaseToast">FASE 02 DESBLOQUEADA!</div>
 
   <div class="play-hint" id="playHint">
-    INTERAÇÃO: Clique no fundo, moedas ou bloco [?] • Teclado: A/D mover, Espaço pular, Z golpear, X chutar, Enter próximo
+    CONTROLES: Analógico (esq.) / Botões de Golpes (dir.) • Teclado: W/A/S/D mover e agachar, Z soco, X chute, C joelho, V cotovelo
+  </div>
+
+  <!-- On-Screen Ergonomic Gamepad (Left Analog Stick + Right Thumb Strikes) -->
+  <div class="touch-gamepad" id="touchGamepad" aria-label="Controles na tela">
+    <div class="analog-pad" id="analogBase" aria-label="Controle analógico de movimento">
+      <span class="analog-dir dir-up" id="dirUp">▲</span>
+      <span class="analog-dir dir-down" id="dirDown">▼</span>
+      <span class="analog-dir dir-left" id="dirLeft">◀</span>
+      <span class="analog-dir dir-right" id="dirRight">▶</span>
+      <div class="analog-knob" id="analogKnob"></div>
+    </div>
+
+    <div class="strike-pad" aria-label="Botões de golpes">
+      <button type="button" class="atk-btn atk-knee" id="btnAtkKnee" data-strike="knee" title="Joelhada (C / L)">
+        <strong>JOELHO</strong>
+        <span>[C]</span>
+      </button>
+      <button type="button" class="atk-btn atk-elbow" id="btnAtkElbow" data-strike="elbow" title="Cotovelada (V / U)">
+        <strong>COTOV.</strong>
+        <span>[V]</span>
+      </button>
+      <button type="button" class="atk-btn atk-punch" id="btnAtkPunch" data-strike="punch" title="Soco (Z / J)">
+        <strong>SOCO</strong>
+        <span>[Z]</span>
+      </button>
+      <button type="button" class="atk-btn atk-kick" id="btnAtkKick" data-strike="kick" title="Chute (X / K)">
+        <strong>CHUTE</strong>
+        <span>[X]</span>
+      </button>
+    </div>
   </div>
 
   <!-- Start Overlay -->
@@ -1044,12 +1216,14 @@
   let currentWorldKey = 'sunset';
   let currentPrajied = '#E0345A';
 
-  const keys = { left: false, right: false, up: false };
+  const keys = { left: false, right: false, up: false, down: false };
+  const analog = { active: false, pointerId: null, x: 0, y: 0, jumpConsumed: false };
   const fighter = {
     x: 56, y: 120, vx: 0, vy: 0,
     onGround: false, facingRight: true,
     pose: 'idle', poseTimer: 0,
-    targetX: null
+    targetX: null,
+    dropThroughTimer: 0
   };
 
   let platforms = [];
@@ -1337,12 +1511,27 @@
     if (bonusBlock.bump > 0) bonusBlock.bump = Math.max(0, bonusBlock.bump - dt);
     if (lightningTimer > 0) lightningTimer = Math.max(0, lightningTimer - dt);
     if (fighter.poseTimer > 0) fighter.poseTimer = Math.max(0, fighter.poseTimer - dt);
+    if (fighter.dropThroughTimer > 0) fighter.dropThroughTimer = Math.max(0, fighter.dropThroughTimer - dt);
+
+    const stickLeft = analog.active && analog.x < -0.22;
+    const stickRight = analog.active && analog.x > 0.22;
+    const stickUp = analog.active && analog.y < -0.45;
+    const stickDown = analog.active && analog.y > 0.45;
+    if (!stickUp) analog.jumpConsumed = false;
+
+    const wantDown = keys.down || stickDown;
+    let crouching = false;
 
     // Manual input overrides auto target
     if (keys.left) {
       fighter.vx = -72; fighter.facingRight = false; fighter.targetX = null;
     } else if (keys.right) {
       fighter.vx = 72; fighter.facingRight = true; fighter.targetX = null;
+    } else if (stickLeft || stickRight) {
+      const mag = Math.min(1, Math.max(0.42, Math.abs(analog.x)));
+      fighter.vx = (analog.x < 0 ? -1 : 1) * 78 * mag;
+      fighter.facingRight = analog.x > 0;
+      fighter.targetX = null;
     } else if (fighter.targetX !== null) {
       const dx = fighter.targetX - fighter.x;
       if (Math.abs(dx) < 5) { fighter.targetX = null; fighter.vx = 0; }
@@ -1364,10 +1553,30 @@
       fighter.vx *= 0.8;
     }
 
-    if (keys.up && fighter.onGround) {
+    // Jump (Cima / Tecla W / Seta Cima / Espaço)
+    if ((keys.up || (stickUp && !analog.jumpConsumed)) && fighter.onGround) {
       fighter.vy = -145;
       fighter.onGround = false;
+      if (stickUp) analog.jumpConsumed = true;
       Audio8Bit.sfx('jump');
+    }
+
+    // Crouch or drop down from suspended platforms (Baixo / Tecla S / Seta Baixo)
+    if (wantDown && fighter.onGround) {
+      const footXCur = fighter.x + 8;
+      const footYCur = fighter.y + 22;
+      const standingNonSolid = platforms.find((pl) =>
+        !pl.solid && footXCur >= pl.x - 4 && footXCur <= pl.x + pl.w + 4 && Math.abs(footYCur - pl.y) <= 4
+      );
+      if (standingNonSolid) {
+        fighter.dropThroughTimer = 0.24;
+        fighter.y += 2;
+        fighter.vy = 28;
+        fighter.onGround = false;
+      } else {
+        crouching = true;
+        fighter.vx *= 0.45;
+      }
     }
 
     const prevY = fighter.y;
@@ -1379,12 +1588,13 @@
     if (fighter.x < 4) fighter.x = 4;
     if (fighter.x > LW - 20) fighter.x = LW - 20;
 
-    // Platform collisions (one-way landing on top)
+    // Platform collisions (one-way landing on top; skipped when dropping through non-solid platform)
     fighter.onGround = false;
     const footX = fighter.x + 8;
     const footY = fighter.y + 22;
     const prevFootY = prevY + 22;
     for (const pl of platforms) {
+      if (!pl.solid && fighter.dropThroughTimer > 0) continue;
       if (fighter.vy >= 0 && footX >= pl.x - 4 && footX <= pl.x + pl.w + 4) {
         if (prevFootY <= pl.y + 4 && footY >= pl.y) {
           fighter.y = pl.y - 22;
@@ -1416,15 +1626,19 @@
     }
 
     if (fighter.poseTimer <= 0) {
-      fighter.pose = !fighter.onGround ? 'jump' : (Math.abs(fighter.vx) > 8 && Math.floor(t * 8) % 2 === 0 ? 'walk' : 'idle');
+      if (!fighter.onGround) fighter.pose = 'jump';
+      else if (crouching) fighter.pose = 'crouch';
+      else if (Math.abs(fighter.vx) > 8 && Math.floor(t * 8) % 2 === 0) fighter.pose = 'walk';
+      else fighter.pose = 'idle';
     }
   }
 
   function drawFighter(c, fx, fy, pose, prajiedColor, facingRight) {
     const x = Math.round(fx), y = Math.round(fy);
+    const yOff = pose === 'crouch' ? 4 : 0;
     c.save();
-    if (!facingRight) { c.translate(x + 9, y); c.scale(-1, 1); c.translate(-9, 0); }
-    else c.translate(x, y);
+    if (!facingRight) { c.translate(x + 9, y + yOff); c.scale(-1, 1); c.translate(-9, 0); }
+    else c.translate(x, y + yOff);
 
     c.fillStyle = '#14182E'; c.fillRect(4, 0, 10, 10);
     c.fillStyle = '#241814'; c.fillRect(5, 1, 8, 3);
@@ -1436,14 +1650,21 @@
 
     c.fillStyle = '#E0345A';
     if (pose === 'punch') { c.fillRect(14, 9, 6, 4); c.fillRect(2, 11, 3, 3); }
-    else if (pose === 'jump') { c.fillRect(13, 7, 4, 4); c.fillRect(2, 8, 4, 4); }
+    else if (pose === 'elbow') {
+      c.fillStyle = '#E0A070'; c.fillRect(12, 8, 6, 3);
+      c.fillStyle = '#E0345A'; c.fillRect(10, 6, 4, 3); c.fillRect(2, 10, 4, 4);
+    }
+    else if (pose === 'crouch') { c.fillRect(12, 7, 4, 4); c.fillRect(4, 8, 4, 4); }
+    else if (pose === 'jump' || pose === 'knee') { c.fillRect(13, 7, 4, 4); c.fillRect(2, 8, 4, 4); }
     else { c.fillRect(12, 9, 4, 4); c.fillRect(3, 10, 4, 4); }
 
-    c.fillStyle = '#1E2440'; c.fillRect(4, 15, 10, 4);
+    c.fillStyle = '#1E2440'; c.fillRect(4, 15, 10, pose === 'crouch' ? 3 : 4);
     c.fillStyle = prajiedColor; c.fillRect(4, 15, 10, 1);
 
     c.fillStyle = '#E0A070';
     if (pose === 'kick') { c.fillRect(5, 19, 3, 3); c.fillRect(12, 15, 7, 3); }
+    else if (pose === 'knee') { c.fillRect(4, 19, 3, 3); c.fillRect(12, 13, 5, 3); c.fillRect(13, 16, 3, 2); }
+    else if (pose === 'crouch') { c.fillRect(4, 17, 4, 2); c.fillRect(10, 17, 4, 2); }
     else if (pose === 'jump') { c.fillRect(4, 19, 3, 3); c.fillRect(11, 18, 4, 2); }
     else if (pose === 'walk') { c.fillRect(4, 19, 3, 3); c.fillRect(11, 19, 3, 3); }
     else { c.fillRect(5, 19, 3, 3); c.fillRect(10, 19, 3, 3); }
@@ -1768,6 +1989,162 @@
     btnCrt.classList.toggle('on', !isOff);
   });
 
+  // ---------- Ergonomic Gamepad (Left Analog + Right Strike Buttons) ----------
+  const touchGamepadEl = document.getElementById('touchGamepad');
+  const btnPad = document.getElementById('btnPad');
+  let padVisible = true;
+  if (btnPad && touchGamepadEl) {
+    btnPad.addEventListener('click', () => {
+      Audio8Bit.init();
+      padVisible = !padVisible;
+      touchGamepadEl.classList.toggle('hidden', !padVisible);
+      btnPad.textContent = padVisible ? 'PAD: ON' : 'PAD: OFF';
+      btnPad.classList.toggle('on', padVisible);
+      Audio8Bit.sfx('next');
+    });
+  }
+
+  function performStrike(kind) {
+    Audio8Bit.init();
+    autoPlay = false;
+    updateAutoBtn();
+    const dir = fighter.facingRight ? 1 : -1;
+    let sparkCol = '#FF4F6D';
+    let sparkY = fighter.y + 10;
+    let sparkX = fighter.x + (fighter.facingRight ? 18 : -2);
+
+    if (kind === 'kick') {
+      fighter.pose = 'kick';
+      fighter.poseTimer = 0.28;
+      sparkCol = '#FFE34D';
+      sparkY = fighter.y + 16;
+      sparkX = fighter.x + (fighter.facingRight ? 20 : -4);
+    } else if (kind === 'knee') {
+      fighter.pose = 'knee';
+      fighter.poseTimer = 0.28;
+      fighter.vx = dir * 48;
+      sparkCol = '#3FA9F5';
+      sparkY = fighter.y + 14;
+      sparkX = fighter.x + (fighter.facingRight ? 18 : -2);
+    } else if (kind === 'elbow') {
+      fighter.pose = 'elbow';
+      fighter.poseTimer = 0.24;
+      sparkCol = '#5DBB3A';
+      sparkY = fighter.y + 8;
+      sparkX = fighter.x + (fighter.facingRight ? 17 : -1);
+    } else {
+      fighter.pose = 'punch';
+      fighter.poseTimer = 0.25;
+      sparkCol = '#FF4F6D';
+    }
+
+    Audio8Bit.sfx('punch');
+    addSparkles(sparkX, sparkY, sparkCol, 7);
+
+    // Strike collects nearby coins or bumps [?] block within reach
+    const strikeReachX = fighter.x + (fighter.facingRight ? 20 : -4);
+    const strikeReachY = fighter.y + 11;
+    for (const c of coins) {
+      if (c.active && Math.hypot(strikeReachX - c.x, strikeReachY - c.y) < 22) {
+        collectCoin(c);
+      }
+    }
+    if (Math.hypot(strikeReachX - (bonusBlock.x + 6), strikeReachY - (bonusBlock.y + 6)) < 22 && bonusBlock.bump <= 0) {
+      triggerBonusBlock();
+    }
+  }
+
+  const analogBase = document.getElementById('analogBase');
+  const analogKnob = document.getElementById('analogKnob');
+  const dirUpEl = document.getElementById('dirUp');
+  const dirDownEl = document.getElementById('dirDown');
+  const dirLeftEl = document.getElementById('dirLeft');
+  const dirRightEl = document.getElementById('dirRight');
+
+  function updateAnalogVisual(nx, ny, maxTravel) {
+    if (analogKnob) {
+      const px = Math.round(nx * maxTravel);
+      const py = Math.round(ny * maxTravel);
+      analogKnob.style.transform = `translate3d(${px}px, ${py}px, 0)`;
+    }
+    if (dirLeftEl) dirLeftEl.classList.toggle('active', analog.active && nx < -0.22);
+    if (dirRightEl) dirRightEl.classList.toggle('active', analog.active && nx > 0.22);
+    if (dirUpEl) dirUpEl.classList.toggle('active', analog.active && ny < -0.45);
+    if (dirDownEl) dirDownEl.classList.toggle('active', analog.active && ny > 0.45);
+  }
+
+  function applyAnalogPointer(ev) {
+    if (!analogBase) return;
+    const rect = analogBase.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const maxRadius = Math.max(24, rect.width * 0.32);
+    let dx = ev.clientX - cx;
+    let dy = ev.clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxRadius && dist > 0) {
+      dx = (dx / dist) * maxRadius;
+      dy = (dy / dist) * maxRadius;
+    }
+    analog.x = dx / maxRadius;
+    analog.y = dy / maxRadius;
+    updateAnalogVisual(analog.x, analog.y, maxRadius);
+  }
+
+  function resetAnalog() {
+    analog.active = false;
+    analog.pointerId = null;
+    analog.x = 0;
+    analog.y = 0;
+    analog.jumpConsumed = false;
+    updateAnalogVisual(0, 0, 0);
+  }
+
+  if (analogBase) {
+    analogBase.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      Audio8Bit.init();
+      autoPlay = false;
+      updateAutoBtn();
+      analog.active = true;
+      analog.pointerId = ev.pointerId;
+      if (typeof analogBase.setPointerCapture === 'function') {
+        try { analogBase.setPointerCapture(ev.pointerId); } catch {}
+      }
+      applyAnalogPointer(ev);
+    });
+    analogBase.addEventListener('pointermove', (ev) => {
+      if (!analog.active || ev.pointerId !== analog.pointerId) return;
+      ev.preventDefault();
+      applyAnalogPointer(ev);
+    });
+    analogBase.addEventListener('pointerup', (ev) => {
+      if (ev.pointerId === analog.pointerId) resetAnalog();
+    });
+    analogBase.addEventListener('pointercancel', (ev) => {
+      if (ev.pointerId === analog.pointerId) resetAnalog();
+    });
+    analogBase.addEventListener('lostpointercapture', resetAnalog);
+  }
+
+  document.querySelectorAll('.atk-btn[data-strike]').forEach((btn) => {
+    const kind = btn.getAttribute('data-strike');
+    btn.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      btn.classList.add('pressed');
+      performStrike(kind);
+    });
+    const release = (ev) => {
+      if (ev) ev.stopPropagation();
+      btn.classList.remove('pressed');
+    };
+    btn.addEventListener('pointerup', release);
+    btn.addEventListener('pointercancel', release);
+    btn.addEventListener('pointerleave', release);
+  });
+
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && mapModal.style.display === 'flex') { mapModal.style.display = 'none'; return; }
     if (document.getElementById('startOverlay').style.display !== 'none') {
@@ -1780,18 +2157,14 @@
       keys.up = true; autoPlay = false; updateAutoBtn();
       if (e.key === ' ') e.preventDefault();
     }
-    if (e.key === 'z' || e.key === 'Z' || e.key === 'j' || e.key === 'J') {
-      Audio8Bit.init();
-      fighter.pose = 'punch'; fighter.poseTimer = 0.25;
-      Audio8Bit.sfx('punch');
-      addSparkles(fighter.x + (fighter.facingRight ? 18 : -2), fighter.y + 10, '#FF4F6D', 6);
+    if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
+      keys.down = true; autoPlay = false; updateAutoBtn();
+      if (e.key === 'ArrowDown') e.preventDefault();
     }
-    if (e.key === 'x' || e.key === 'X' || e.key === 'k' || e.key === 'K') {
-      Audio8Bit.init();
-      fighter.pose = 'kick'; fighter.poseTimer = 0.28;
-      Audio8Bit.sfx('punch');
-      addSparkles(fighter.x + (fighter.facingRight ? 20 : -4), fighter.y + 16, '#FFE34D', 6);
-    }
+    if (e.key === 'z' || e.key === 'Z' || e.key === 'j' || e.key === 'J') performStrike('punch');
+    if (e.key === 'x' || e.key === 'X' || e.key === 'k' || e.key === 'K') performStrike('kick');
+    if (e.key === 'c' || e.key === 'C' || e.key === 'l' || e.key === 'L') performStrike('knee');
+    if (e.key === 'v' || e.key === 'V' || e.key === 'u' || e.key === 'U') performStrike('elbow');
     if (e.key === 'Enter' || e.key === 'PageDown') {
       e.preventDefault();
       goNext();
@@ -1805,6 +2178,7 @@
     if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
     if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
     if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.key === ' ') keys.up = false;
+    if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') keys.down = false;
   });
 
   // ---------- Main Real-Time Loop ----------
