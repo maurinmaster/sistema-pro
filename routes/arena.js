@@ -81,14 +81,17 @@ async function fetchLatestRpgByAlunoIds(alunoIds = []) {
                aad.nota_clinch_sparring, aad.nota_condicionamento, aad.observacoes
         FROM aluno_avaliacoes_desempenho aad
         WHERE aad.aluno_id IN (${placeholders})
-          AND (aad.modelo_avaliacao = 'rpg_muay_thai_v1' OR aad.modelo_avaliacao LIKE 'rpg_%')
+          AND (LOWER(TRIM(aad.modelo_avaliacao)) = 'rpg' OR LOWER(TRIM(aad.modelo_avaliacao)) LIKE 'rpg_%')
         ORDER BY aad.data_avaliacao DESC, aad.id DESC
     `, cleanIds);
 
     for (const row of rows) {
         const aid = Number(row.aluno_id);
         if (!map.has(aid)) {
-            map.set(aid, rpgEvaluationService.normalizeRpgRow(row));
+            const normalized = rpgEvaluationService.normalizeRpgRow(row);
+            if (normalized && normalized.is_rpg) {
+                map.set(aid, normalized);
+            }
         }
     }
     return map;
@@ -118,9 +121,9 @@ async function fetchAlunoWithBelt(alunoId) {
 }
 
 function buildSparringBotProfile(playerProfile) {
-    const p = playerProfile?.pilares || { inteligencia: 8, destreza: 8, agilidade: 8, forca: 8, vitalidade: 8 };
-    const avg = (p.inteligencia + p.destreza + p.agilidade + p.forca + p.vitalidade) / 5;
-    const clampBot = (val) => Math.max(5, Math.min(18, Number(val.toFixed(1))));
+    const p = playerProfile?.pilares || { inteligencia: 1, destreza: 1, agilidade: 1, forca: 1, vitalidade: 1 };
+    const avg = (Number(p.inteligencia || 1) + Number(p.destreza || 1) + Number(p.agilidade || 1) + Number(p.forca || 1) + Number(p.vitalidade || 1)) / 5;
+    const clampBot = (val) => Math.max(1, Math.min(18, Number(val.toFixed(1))));
     const botRow = {
         is_rpg: true,
         pilares: {

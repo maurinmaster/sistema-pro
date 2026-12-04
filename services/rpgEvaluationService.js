@@ -1082,7 +1082,8 @@ function safeParseCriteriaJson(rawJson) {
  * Normaliza registro de aluno_avaliacoes_desempenho (novo RPG ou legado).
  */
 function normalizeRpgRow(dbRow = {}) {
-    const isRpg = String(dbRow.modelo_avaliacao || '').toLowerCase() === 'rpg';
+    const modelLower = String(dbRow.modelo_avaliacao || '').trim().toLowerCase();
+    const isRpg = modelLower === 'rpg' || modelLower.startsWith('rpg_');
     const scoreTotal = Number(dbRow.score_total || 0);
     const rankInfo = classifyRpgRank(scoreTotal);
     const criteriosRaw = safeParseCriteriaJson(dbRow.criterios_json || dbRow.criterios);

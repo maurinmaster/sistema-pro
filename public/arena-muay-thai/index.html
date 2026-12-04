@@ -316,37 +316,96 @@
   }
 
   /* FIGHT SCREEN */
-  #screen-fight { max-width: 1040px; padding: 10px; }
+  body.is-fighting {
+    overflow: hidden;
+    height: 100dvh;
+  }
+  body.is-fighting .top-bar {
+    display: none;
+  }
+  #screen-fight {
+    max-width: 1040px;
+    padding: 10px;
+  }
+  body.is-fighting #screen-fight.active {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100dvh;
+    max-width: none;
+    padding: 0;
+    margin: 0;
+    gap: 0;
+    background: #05070e;
+    z-index: 30;
+    overflow: hidden;
+  }
+  .fight-floating-bar {
+    position: fixed;
+    top: max(6px, env(safe-area-inset-top));
+    left: 10px;
+    right: 10px;
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    z-index: 45;
+    pointer-events: none;
+  }
+  body.is-fighting .fight-floating-bar {
+    display: flex;
+  }
+  .fight-float-btn {
+    pointer-events: auto;
+    border: 1.5px solid rgba(148, 163, 184, 0.5);
+    background: rgba(15, 23, 42, 0.72);
+    backdrop-filter: blur(4px);
+    color: #f8fafc;
+    border-radius: 8px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  }
+  .fight-float-btn:active { transform: scale(0.95); }
   .fight-stage-wrap {
     position: relative;
     width: 100%;
+    height: 100%;
+    flex: 1;
     background: #05070e;
-    border: 3px solid #334155;
-    border-radius: 12px;
+    border: 0;
+    border-radius: 0;
     overflow: hidden;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
   }
   #fightCanvas {
     width: 100%;
-    height: auto;
-    aspect-ratio: 16 / 9;
+    height: 100%;
+    aspect-ratio: auto;
     display: block;
     image-rendering: pixelated;
     image-rendering: crisp-edges;
   }
   .touch-controls {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: max(14px, env(safe-area-inset-bottom));
     display: flex;
     justify-content: space-between;
     align-items: flex-end;
     gap: 16px;
-    padding: 12px 10px 6px 10px;
+    padding: 0 18px;
+    z-index: 40;
+    pointer-events: none;
     touch-action: none;
     user-select: none;
   }
+  .arena-analog-pad, .arena-strike-pad { pointer-events: auto; }
   .arena-analog-pad {
     position: relative;
-    width: 124px;
-    height: 124px;
+    width: 132px;
+    height: 132px;
     border-radius: 50%;
     background: radial-gradient(circle at center, rgba(30, 41, 59, 0.78) 0%, rgba(9, 13, 22, 0.92) 100%);
     border: 3px solid rgba(148, 163, 184, 0.72);
@@ -367,23 +426,23 @@
     color: var(--gold);
     text-shadow: 0 0 8px rgba(255, 227, 77, 0.85);
   }
-  .arena-analog-dir.dir-up { top: 7px; left: 50%; transform: translateX(-50%); }
+  .arena-analog-dir.dir-up { top: 8px; left: 50%; transform: translateX(-50%); }
   .arena-analog-dir.dir-up.active { transform: translateX(-50%) scale(1.18); }
-  .arena-analog-dir.dir-down { bottom: 6px; left: 50%; transform: translateX(-50%); font-size: 12px; }
+  .arena-analog-dir.dir-down { bottom: 7px; left: 50%; transform: translateX(-50%); font-size: 12px; }
   .arena-analog-dir.dir-down.active { transform: translateX(-50%) scale(1.15); }
-  .arena-analog-dir.dir-left { left: 8px; top: 50%; transform: translateY(-50%); }
+  .arena-analog-dir.dir-left { left: 9px; top: 50%; transform: translateY(-50%); }
   .arena-analog-dir.dir-left.active { transform: translateY(-50%) scale(1.18); }
-  .arena-analog-dir.dir-right { right: 8px; top: 50%; transform: translateY(-50%); }
+  .arena-analog-dir.dir-right { right: 9px; top: 50%; transform: translateY(-50%); }
   .arena-analog-dir.dir-right.active { transform: translateY(-50%) scale(1.18); }
 
   .arena-analog-knob {
     position: absolute;
     left: 50%;
     top: 50%;
-    width: 50px;
-    height: 50px;
-    margin-left: -25px;
-    margin-top: -25px;
+    width: 54px;
+    height: 54px;
+    margin-left: -27px;
+    margin-top: -27px;
     border-radius: 50%;
     background: linear-gradient(145deg, #475569 0%, #1e293b 100%);
     border: 3px solid #f8fafc;
@@ -394,8 +453,8 @@
 
   .arena-strike-pad {
     position: relative;
-    width: 158px;
-    height: 142px;
+    width: 212px;
+    height: 196px;
     touch-action: none;
     user-select: none;
     flex-shrink: 0;
@@ -407,7 +466,7 @@
     background: #1e293b;
     color: #f8fafc;
     font-family: 'VT323', monospace;
-    font-size: 19px;
+    font-size: 21px;
     font-weight: 700;
     line-height: 0.95;
     cursor: pointer;
@@ -422,10 +481,10 @@
   }
   .arcade-btn small {
     font-family: 'Nunito', sans-serif;
-    font-size: 9.5px;
+    font-size: 10px;
     font-weight: 800;
-    opacity: 0.88;
-    margin-top: 1px;
+    opacity: 0.9;
+    margin-top: 2px;
   }
   .arcade-btn:active, .arcade-btn.is-down {
     transform: translateY(3px) scale(0.95);
@@ -433,38 +492,39 @@
     filter: brightness(1.2);
   }
   .arcade-btn.atk-jab {
-    left: 2px;
-    bottom: 2px;
-    width: 66px;
-    height: 66px;
+    left: 0;
+    bottom: 0;
+    width: 78px;
+    height: 78px;
     background: linear-gradient(145deg, #2563eb 0%, #1d4ed8 100%);
     border-color: #93c5fd;
   }
   .arcade-btn.atk-kick {
     right: 0;
-    bottom: 20px;
-    width: 64px;
-    height: 64px;
+    bottom: 24px;
+    width: 76px;
+    height: 76px;
     background: linear-gradient(145deg, #f59e0b 0%, #b45309 100%);
     border-color: #fde68a;
   }
   .arcade-btn.atk-knee {
-    left: 22px;
-    top: 4px;
-    width: 56px;
-    height: 56px;
+    left: 16px;
+    top: 8px;
+    width: 68px;
+    height: 68px;
+    font-size: 19px;
     background: linear-gradient(145deg, #a855f7 0%, #7e22ce 100%);
     border-color: #e9d5ff;
   }
   .arcade-btn.atk-spec {
-    right: 10px;
+    right: 6px;
     top: 0;
-    width: 58px;
-    height: 58px;
+    width: 70px;
+    height: 70px;
     background: linear-gradient(145deg, #ef4444 0%, #b91c1c 100%);
     border-color: #fde047;
     color: #fef08a;
-    font-size: 16px;
+    font-size: 18px;
   }
   .arcade-btn.atk-spec:disabled { opacity: 0.35; cursor: not-allowed; }
   .arcade-btn.atk-spec.is-ready {
@@ -476,31 +536,42 @@
     to { transform: scale(1.06); filter: brightness(1.22); }
   }
   .controls-hint {
-    text-align: center;
-    font-size: 11.5px;
-    color: var(--muted);
-    margin-top: 6px;
+    position: fixed;
+    bottom: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 3px 12px;
+    border-radius: 999px;
+    background: rgba(9, 13, 22, 0.72);
+    font-size: 11px;
+    color: #cbd5e1;
+    white-space: nowrap;
+    z-index: 35;
+    pointer-events: none;
   }
   @media (max-width: 768px) {
-    #screen-fight { padding: 8px 8px 168px 8px; }
     .touch-controls {
-      position: fixed;
-      left: 0;
-      right: 0;
-      bottom: max(12px, env(safe-area-inset-bottom));
+      bottom: max(14px, env(safe-area-inset-bottom));
       padding: 0 12px;
-      z-index: 40;
-      pointer-events: none;
     }
-    .arena-analog-pad, .arena-strike-pad { pointer-events: auto; }
-    .arena-analog-pad { width: 114px; height: 114px; }
-    .arena-analog-knob { width: 46px; height: 46px; margin-left: -23px; margin-top: -23px; }
-    .arena-strike-pad { width: 146px; height: 132px; }
-    .arcade-btn.atk-jab { width: 60px; height: 60px; font-size: 18px; }
-    .arcade-btn.atk-kick { width: 58px; height: 58px; font-size: 18px; }
-    .arcade-btn.atk-knee { width: 52px; height: 52px; font-size: 17px; }
-    .arcade-btn.atk-spec { width: 54px; height: 54px; font-size: 15px; }
+    .arena-analog-pad { width: 124px; height: 124px; }
+    .arena-analog-knob { width: 50px; height: 50px; margin-left: -25px; margin-top: -25px; }
+    .arena-strike-pad { width: 192px; height: 182px; }
+    .arcade-btn.atk-jab { left: 0; bottom: 0; width: 72px; height: 72px; font-size: 20px; }
+    .arcade-btn.atk-kick { right: 0; bottom: 20px; width: 70px; height: 70px; font-size: 20px; }
+    .arcade-btn.atk-knee { left: 10px; top: 8px; width: 64px; height: 64px; font-size: 18px; }
+    .arcade-btn.atk-spec { right: 4px; top: 0; width: 66px; height: 66px; font-size: 17px; }
     .controls-hint { display: none; }
+  }
+  @media (max-width: 359px) {
+    .touch-controls { padding: 0 8px; }
+    .arena-analog-pad { width: 108px; height: 108px; }
+    .arena-analog-knob { width: 44px; height: 44px; margin-left: -22px; margin-top: -22px; }
+    .arena-strike-pad { width: 174px; height: 166px; }
+    .arcade-btn.atk-jab { width: 64px; height: 64px; font-size: 18px; }
+    .arcade-btn.atk-kick { width: 62px; height: 62px; font-size: 18px; }
+    .arcade-btn.atk-knee { width: 58px; height: 58px; font-size: 16px; }
+    .arcade-btn.atk-spec { width: 60px; height: 60px; font-size: 15px; }
   }
 
   /* RESULT SCREEN */
@@ -652,7 +723,11 @@
 
   <!-- TELA 3: COMBATE 2D -->
   <section class="screen" id="screen-fight">
-    <div class="fight-stage-wrap">
+    <div class="fight-floating-bar">
+      <button type="button" class="fight-float-btn" id="btnFightExit">← Sair</button>
+      <button type="button" class="fight-float-btn" id="btnFightSoundToggle">🔊 Som: ON</button>
+    </div>
+    <div class="fight-stage-wrap" id="fightStageWrap">
       <canvas id="fightCanvas" width="960" height="540"></canvas>
     </div>
 
@@ -929,6 +1004,7 @@
 
   function showScreen(name) {
     if (name !== 'fight') resetArenaControls();
+    document.body.classList.toggle('is-fighting', name === 'fight');
     Object.entries(screens).forEach(([key, el]) => {
       if (el) el.classList.toggle('active', key === name);
     });
@@ -944,7 +1020,7 @@
 
   function renderPillarBars(pilares) {
     return PILLAR_UI.map(p => {
-      const val = Number(pilares?.[p.key] ?? 6);
+      const val = Number(pilares?.[p.key] ?? 1);
       const pct = Math.min(100, Math.round((val / 20) * 100));
       return `
         <div class="stat-bar-row">
@@ -1006,7 +1082,7 @@
     const evalNote = document.getElementById('playerEvalNote');
     evalNote.textContent = p.avaliado_pelo_professor
       ? 'Atributos sincronizados com sua última Avaliação RPG do professor. Treine para evoluir!'
-      : 'Você ainda não tem Avaliação RPG — usando ficha base de Novato (6/20). Peça uma avaliação ao professor!';
+      : 'Você ainda não tem Avaliação RPG — usando ficha inicial de Novato (1/20 em cada atributo). Peça uma avaliação ao professor!';
 
     const chk = document.getElementById('chkAceitarDesafios');
     if (chk) chk.checked = Boolean(lobbyData.aceitar_desafios);
@@ -1233,8 +1309,49 @@
     showScreen('fight');
     Sound8Bit.sfx('bell');
 
+    const stageWrap = document.getElementById('fightStageWrap');
     const canvas = document.getElementById('fightCanvas');
     const ctx = canvas.getContext('2d');
+    const WORLD_FLOOR_Y = 445;
+    let viewW = 960;
+    let viewH = 540;
+    let isPortrait = false;
+    let smoothCamX = 480;
+    let smoothCamZoom = 1;
+
+    const syncCanvasResolution = () => {
+      const rect = stageWrap ? stageWrap.getBoundingClientRect() : { width: window.innerWidth, height: window.innerHeight };
+      const cw = Math.max(240, rect.width || window.innerWidth || 960);
+      const ch = Math.max(240, rect.height || window.innerHeight || 540);
+      const ratio = cw / ch;
+
+      if (ch > cw) {
+        isPortrait = true;
+        viewW = 540;
+        viewH = Math.max(540, Math.min(1300, Math.round(540 * (ch / cw))));
+      } else {
+        isPortrait = false;
+        if (ratio >= 16 / 9) {
+          viewH = 540;
+          viewW = Math.min(1280, Math.round(540 * ratio));
+        } else {
+          viewW = 960;
+          viewH = Math.max(540, Math.min(960, Math.round(960 * (ch / cw))));
+        }
+      }
+
+      if (canvas.width !== viewW) canvas.width = viewW;
+      if (canvas.height !== viewH) canvas.height = viewH;
+    };
+
+    syncCanvasResolution();
+    window.addEventListener('resize', syncCanvasResolution);
+    window.addEventListener('orientationchange', syncCanvasResolution);
+
+    const cleanupFightListeners = () => {
+      window.removeEventListener('resize', syncCanvasResolution);
+      window.removeEventListener('orientationchange', syncCanvasResolution);
+    };
     const P = makeFighterActor(activeMatch.player, 'player', 250);
     const E = makeFighterActor(activeMatch.opponent, 'enemy', 710);
     const ai = activeMatch.ai_profile;
@@ -1304,6 +1421,10 @@
           return;
         }
         launchAttack(P, act);
+      },
+      destroy() {
+        cleanupFightListeners();
+        if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
       }
     };
 
@@ -1383,9 +1504,11 @@
     };
 
     const endMatch = async () => {
+      cleanupFightListeners();
       resetArenaControls();
       statePhase = 'match_over';
       if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+      fightInstance = null;
       const durSec = Math.max(4, Math.min(590, Math.round((Date.now() - telemetry.startAtMs) / 1000)));
       const venceu = P.roundsWon >= 2;
       document.getElementById('resultTitle').textContent = venceu ? 'VITÓRIA!' : 'DERROTA!';
@@ -1580,25 +1703,56 @@
         }
       }
 
-      // ---------- Render Canvas ----------
-      ctx.clearRect(0, 0, 960, 540);
-      const grad = ctx.createLinearGradient(0, 0, 0, 540);
-      grad.addColorStop(0, '#0b1024');
-      grad.addColorStop(0.65, '#172554');
-      grad.addColorStop(1, '#090d16');
+      // ---------- Render Canvas (Tela Inteira com Proporção Vertical Preservada) ----------
+      ctx.clearRect(0, 0, viewW, viewH);
+      const grad = ctx.createLinearGradient(0, 0, 0, viewH);
+      grad.addColorStop(0, '#070b1a');
+      grad.addColorStop(0.55, '#132049');
+      grad.addColorStop(1, '#05070e');
       ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, 960, 540);
+      ctx.fillRect(0, 0, viewW, viewH);
 
-      // Holofotes & Torcida pixel
+      // Cálculo suave de câmera sem esticar ou cortar sprites
+      let targetCamX = 480;
+      let targetZoom = 1;
+      let floorScreenY = Math.round(viewH * 0.78);
+      if (isPortrait) {
+        const minX = Math.min(P.x, E.x);
+        const maxX = Math.max(P.x, E.x);
+        const midX = (minX + maxX) / 2;
+        const desiredSpan = Math.min(960, Math.max(460, (maxX - minX) + 230));
+        targetZoom = Math.min(1.08, viewW / desiredSpan);
+        const halfSpan = (viewW / targetZoom) / 2;
+        targetCamX = halfSpan >= 480 ? 480 : Math.max(halfSpan, Math.min(960 - halfSpan, midX));
+        floorScreenY = Math.round(viewH * 0.67);
+      } else {
+        targetCamX = 480;
+        targetZoom = Math.max(0.85, Math.min(viewW / 960, (viewH - 110) / 420));
+        floorScreenY = Math.round(viewH * 0.78);
+      }
+      smoothCamX += (targetCamX - smoothCamX) * Math.min(1, dt * 8);
+      smoothCamZoom += (targetZoom - smoothCamZoom) * Math.min(1, dt * 8);
+
+      // Holofotes na tela cheia
       ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
-      ctx.beginPath(); ctx.moveTo(220, 0); ctx.lineTo(120, 445); ctx.lineTo(360, 445); ctx.fill();
-      ctx.beginPath(); ctx.moveTo(740, 0); ctx.lineTo(600, 445); ctx.lineTo(840, 445); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(viewW * 0.23, 0); ctx.lineTo(viewW * 0.08, floorScreenY); ctx.lineTo(viewW * 0.40, floorScreenY); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(viewW * 0.77, 0); ctx.lineTo(viewW * 0.60, floorScreenY); ctx.lineTo(viewW * 0.92, floorScreenY); ctx.fill();
 
-      // Cordas do Ringue
+      // Cena do Ringue em coordenadas do mundo (preserva 100% da proporção 8-bit)
+      ctx.save();
+      ctx.translate(viewW / 2, floorScreenY);
+      ctx.scale(smoothCamZoom, smoothCamZoom);
+      ctx.translate(-smoothCamX, -WORLD_FLOOR_Y);
+
+      // Lona do Ringue estendida até a base da tela
       ctx.fillStyle = '#0f172a';
-      ctx.fillRect(40, 445, 880, 95);
+      ctx.fillRect(-200, WORLD_FLOOR_Y, 1360, 560);
       ctx.fillStyle = '#1e293b';
-      ctx.fillRect(40, 445, 880, 10);
+      ctx.fillRect(-200, WORLD_FLOOR_Y, 1360, 12);
+      // Postes e Cordas
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(36, 295, 12, 155);
+      ctx.fillRect(912, 295, 12, 155);
       ctx.fillStyle = '#dc2626'; ctx.fillRect(45, 315, 870, 5);
       ctx.fillStyle = '#f8fafc'; ctx.fillRect(45, 355, 870, 5);
       ctx.fillStyle = '#2563eb'; ctx.fillRect(45, 395, 870, 5);
@@ -1620,7 +1774,7 @@
         animT
       });
 
-      // Partículas & textos
+      // Partículas & textos no mundo
       for (let i = particles.length - 1; i >= 0; i--) {
         const pt = particles[i];
         pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += 450 * dt; pt.life -= dt;
@@ -1640,7 +1794,9 @@
         ctx.fillText(ft.text, ft.x, ft.y);
       }
 
-      // HUD Superior (HP, Estamina, Especial, Rounds, Relógio)
+      ctx.restore();
+
+      // HUD Superior Responsivo (abaixo dos botões flutuantes do topo)
       const drawHudBar = (x, y, w, h, pct, fill, alignRight = false) => {
         ctx.fillStyle = '#090d16';
         ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
@@ -1651,48 +1807,62 @@
         ctx.fillRect(alignRight ? (x + w - fw) : x, y, fw, h);
       };
 
-      drawHudBar(32, 24, 370, 22, P.hp / P.maxHp, P.hp / P.maxHp > 0.35 ? '#22c55e' : '#ef4444');
-      drawHudBar(32, 50, 260, 10, P.stamina / P.maxStamina, '#38bdf8');
-      drawHudBar(32, 64, 210, 8, P.special / 100, P.special >= 100 ? '#ffe34d' : '#f59e0b');
+      const padX = isPortrait ? 18 : 32;
+      const hudTop = isPortrait ? 48 : 42;
+      const timerW = isPortrait ? 58 : 72;
+      const timerH = isPortrait ? 40 : 48;
+      const timerX = Math.round((viewW - timerW) / 2);
+      const barMaxW = Math.max(120, timerX - padX - (isPortrait ? 12 : 34));
+      const hpH = isPortrait ? 18 : 22;
+      const stamW = Math.round(barMaxW * 0.72);
+      const specW = Math.round(barMaxW * 0.56);
 
-      drawHudBar(558, 24, 370, 22, E.hp / E.maxHp, E.hp / E.maxHp > 0.35 ? '#22c55e' : '#ef4444', true);
-      drawHudBar(668, 50, 260, 10, E.stamina / E.maxStamina, '#38bdf8', true);
-      drawHudBar(718, 64, 210, 8, E.special / 100, E.special >= 100 ? '#ffe34d' : '#f59e0b', true);
+      drawHudBar(padX, hudTop, barMaxW, hpH, P.hp / P.maxHp, P.hp / P.maxHp > 0.35 ? '#22c55e' : '#ef4444');
+      drawHudBar(padX, hudTop + hpH + 4, stamW, 9, P.stamina / P.maxStamina, '#38bdf8');
+      drawHudBar(padX, hudTop + hpH + 16, specW, 7, P.special / 100, P.special >= 100 ? '#ffe34d' : '#f59e0b');
 
-      ctx.font = 'bold 22px VT323, monospace';
+      const rightBarX = viewW - padX - barMaxW;
+      drawHudBar(rightBarX, hudTop, barMaxW, hpH, E.hp / E.maxHp, E.hp / E.maxHp > 0.35 ? '#22c55e' : '#ef4444', true);
+      drawHudBar(viewW - padX - stamW, hudTop + hpH + 4, stamW, 9, E.stamina / E.maxStamina, '#38bdf8', true);
+      drawHudBar(viewW - padX - specW, hudTop + hpH + 16, specW, 7, E.special / 100, E.special >= 100 ? '#ffe34d' : '#f59e0b', true);
+
+      ctx.font = `bold ${isPortrait ? 19 : 22}px VT323, monospace`;
       ctx.fillStyle = '#f8fafc';
       ctx.textAlign = 'left';
-      ctx.fillText(`${P.profile.nome_curto} (${Math.ceil(P.hp)}/${P.maxHp})`, 32, 92);
+      ctx.fillText(`${P.profile.nome_curto} (${Math.ceil(P.hp)}/${P.maxHp})`, padX, hudTop + hpH + 42);
       ctx.textAlign = 'right';
-      ctx.fillText(`(${Math.ceil(E.hp)}/${E.maxHp}) ${E.profile.nome_curto}`, 928, 92);
+      ctx.fillText(`(${Math.ceil(E.hp)}/${E.maxHp}) ${E.profile.nome_curto}`, viewW - padX, hudTop + hpH + 42);
 
       // Rounds dots
       for (let r = 0; r < 2; r++) {
         ctx.fillStyle = r < P.roundsWon ? '#ffe34d' : '#334155';
-        ctx.fillRect(360 + r * 18, 76, 12, 12);
+        ctx.fillRect(timerX - 18 - r * 16, hudTop + timerH + 6, 11, 11);
         ctx.fillStyle = r < E.roundsWon ? '#ffe34d' : '#334155';
-        ctx.fillRect(588 - r * 18, 76, 12, 12);
+        ctx.fillRect(timerX + timerW + 7 + r * 16, hudTop + timerH + 6, 11, 11);
       }
 
       // Timer central
       ctx.fillStyle = '#0f172a';
-      ctx.fillRect(444, 16, 72, 48);
+      ctx.fillRect(timerX, hudTop - 4, timerW, timerH);
       ctx.strokeStyle = '#ffe34d';
       ctx.lineWidth = 3;
-      ctx.strokeRect(444, 16, 72, 48);
-      ctx.font = 'bold 42px VT323, monospace';
+      ctx.strokeRect(timerX, hudTop - 4, timerW, timerH);
+      ctx.font = `bold ${isPortrait ? 34 : 42}px VT323, monospace`;
       ctx.fillStyle = '#ffe34d';
       ctx.textAlign = 'center';
-      ctx.fillText(String(Math.ceil(roundTimer)).padStart(2, '0'), 480, 52);
+      ctx.fillText(String(Math.ceil(roundTimer)).padStart(2, '0'), viewW / 2, hudTop + (isPortrait ? 27 : 32));
 
       if (statePhase === 'intro' || statePhase === 'round_over') {
-        ctx.fillStyle = 'rgba(7, 9, 19, 0.72)';
-        ctx.fillRect(180, 210, 600, 86);
+        const bw = Math.min(viewW - 40, 560);
+        const bx = (viewW - bw) / 2;
+        const by = Math.max(hudTop + 70, floorScreenY - 190);
+        ctx.fillStyle = 'rgba(7, 9, 19, 0.78)';
+        ctx.fillRect(bx, by, bw, 76);
         ctx.strokeStyle = '#ffe34d';
-        ctx.strokeRect(180, 210, 600, 86);
-        ctx.font = 'bold 46px VT323, monospace';
+        ctx.strokeRect(bx, by, bw, 76);
+        ctx.font = `bold ${isPortrait ? 32 : 44}px VT323, monospace`;
         ctx.fillStyle = '#ffe34d';
-        ctx.fillText(bannerText, 480, 267);
+        ctx.fillText(bannerText, viewW / 2, by + 48);
       }
 
       rafId = requestAnimationFrame(tick);
@@ -1702,9 +1872,28 @@
   }
 
   // ---------- Eventos UI e Controles ----------
+  const syncSoundButtons = () => {
+    const label = Sound8Bit.muted ? '🔇 Som: OFF' : '🔊 Som: ON';
+    const b1 = document.getElementById('btnSoundToggle');
+    const b2 = document.getElementById('btnFightSoundToggle');
+    if (b1) b1.textContent = label;
+    if (b2) b2.textContent = label;
+  };
   document.getElementById('btnSoundToggle').addEventListener('click', () => {
     Sound8Bit.muted = !Sound8Bit.muted;
-    document.getElementById('btnSoundToggle').textContent = Sound8Bit.muted ? '🔇 Som: OFF' : '🔊 Som: ON';
+    syncSoundButtons();
+  });
+  document.getElementById('btnFightSoundToggle').addEventListener('click', () => {
+    Sound8Bit.muted = !Sound8Bit.muted;
+    syncSoundButtons();
+  });
+  document.getElementById('btnFightExit').addEventListener('click', () => {
+    if (fightInstance && typeof fightInstance.destroy === 'function') {
+      fightInstance.destroy();
+    }
+    fightInstance = null;
+    resetArenaControls();
+    showScreen('lobby');
   });
   document.getElementById('btnRefreshLobby').addEventListener('click', () => loadLobby());
 

@@ -12,11 +12,11 @@ const DEFAULT_ARENA_CONFIG = {
 };
 
 const NOVICE_PILLARS = {
-    inteligencia: 6,
-    destreza: 6,
-    agilidade: 6,
-    forca: 6,
-    vitalidade: 6
+    inteligencia: 1,
+    destreza: 1,
+    agilidade: 1,
+    forca: 1,
+    vitalidade: 1
 };
 
 const PILLAR_TIPS = {
@@ -37,7 +37,7 @@ function toBoolFlag(value, fallback) {
     return Boolean(value);
 }
 
-function clampPillar(val, fallback = 6) {
+function clampPillar(val, fallback = 1) {
     const num = Number(val);
     if (!Number.isFinite(num)) return fallback;
     return Math.max(0, Math.min(20, Number(num.toFixed(2))));
@@ -101,7 +101,9 @@ function mapRpgToFighterStats(rpgNormalized = null) {
         avaliado_pelo_professor: isEvaluated,
         pilares,
         score_total: scoreTotal,
-        rank: isEvaluated && rpgNormalized.rank ? rpgNormalized.rank : rankInfo.rank,
+        rank: isEvaluated && (rpgNormalized.rank_combate || rpgNormalized.rank)
+            ? (rpgNormalized.rank_combate || rpgNormalized.rank)
+            : rankInfo.codigo,
         rank_titulo: isEvaluated && rpgNormalized.rank_titulo ? rpgNormalized.rank_titulo : rankInfo.titulo,
         arquetipo,
         combat_stats: {
@@ -186,7 +188,7 @@ function generateTrainingTip(playerProfile = {}, opponentProfile = {}, won = fal
     const oPilares = opponentProfile.pilares || NOVICE_PILLARS;
 
     if (!playerProfile.avaliado_pelo_professor) {
-        return 'Você lutou com a ficha base de Novato (6/20). Peça ao seu professor uma Avaliação RPG no tatame para desbloquear sua força, agilidade e precisão reais!';
+        return 'Você lutou com a ficha inicial de Novato (1/20 em cada atributo). Peça ao seu professor uma Avaliação RPG no tatame para desbloquear sua força, agilidade e precisão reais!';
     }
 
     const pillarNames = {

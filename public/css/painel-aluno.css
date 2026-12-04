@@ -10300,11 +10300,28 @@ body {
     background: #07080F;
 }
 
-#iframe-guia-interativo {
+#iframe-guia-interativo,
+#iframe-arena-combate {
     width: 100%;
     height: 100%;
     border: 0;
     display: block;
+}
+
+@media (max-width: 768px) {
+    #modal-arena-combate {
+        padding: 0;
+    }
+    #modal-arena-combate .modal-guia-fullscreen {
+        width: 100%;
+        height: 100dvh;
+        max-height: 100dvh;
+        border-radius: 0;
+        border: 0;
+    }
+    #modal-arena-combate .modal-guia-topbar {
+        padding: 6px 12px;
+    }
 }
 
 @media (max-width: 640px) {

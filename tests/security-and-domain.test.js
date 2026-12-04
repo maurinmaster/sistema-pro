@@ -4636,11 +4636,59 @@ test('Arena 8-Bit PRO COMBATE: Conversão RPG -> Combate, Anti-Trapaça, CSP Sam
         arenaCombatService
     } = arenaMod;
 
-    // 1. Conversão RPG -> Combate balanceada (~30% máx. vantagem) e ficha Novato sem avaliação
+    // 1. Conversão RPG -> Combate balanceada (~30% máx. vantagem) e ficha Novato (1pt/atributo) sem avaliação
+    const rpgEvalMod = require('../services/rpgEvaluationService');
+    assert.deepEqual(NOVICE_PILLARS, {
+        inteligencia: 1,
+        destreza: 1,
+        agilidade: 1,
+        forca: 1,
+        vitalidade: 1
+    });
+
     const noviceStats = mapRpgToFighterStats(null);
     assert.equal(noviceStats.avaliado_pelo_professor, false);
     assert.deepEqual(noviceStats.pilares, NOVICE_PILLARS);
+    assert.equal(noviceStats.rank, 'D');
     assert.ok(noviceStats.combat_stats.maxHp >= 100 && noviceStats.combat_stats.maxHp <= 135);
+    assert.match(generateTrainingTip(noviceStats, noviceStats, false), /1\/20/);
+
+    // Garante que avaliações gravadas com modelo_avaliacao = 'rpg' puxam os pilares individuais reais
+    const normA = rpgEvalMod.normalizeRpgRow({
+        modelo_avaliacao: 'rpg',
+        score_inteligencia: 16,
+        score_destreza: 14,
+        score_agilidade: 18,
+        score_forca: 12,
+        score_vitalidade: 15,
+        score_total: 75,
+        rank_combate: 'B',
+        rank_titulo: 'Combatente'
+    });
+    const normB = rpgEvalMod.normalizeRpgRow({
+        modelo_avaliacao: 'rpg',
+        score_inteligencia: 7,
+        score_destreza: 9,
+        score_agilidade: 6,
+        score_forca: 17,
+        score_vitalidade: 11,
+        score_total: 50,
+        rank_combate: 'C',
+        rank_titulo: 'Praticante'
+    });
+    const fighterA = mapRpgToFighterStats(normA);
+    const fighterB = mapRpgToFighterStats(normB);
+    assert.equal(fighterA.avaliado_pelo_professor, true);
+    assert.equal(fighterA.rank, 'B');
+    assert.deepEqual(fighterA.pilares, { inteligencia: 16, destreza: 14, agilidade: 18, forca: 12, vitalidade: 15 });
+    assert.equal(fighterB.avaliado_pelo_professor, true);
+    assert.equal(fighterB.rank, 'C');
+    assert.notDeepEqual(fighterA.pilares, fighterB.pilares);
+    assert.ok(fighterB.combat_stats.damageMult > fighterA.combat_stats.damageMult);
+    assert.ok(fighterA.combat_stats.moveSpeedMult > fighterB.combat_stats.moveSpeedMult);
+
+    const arenaRoutesSrc = fs.readFileSync(path.join(__dirname, '../routes/arena.js'), 'utf8');
+    assert.ok(arenaRoutesSrc.includes("= 'rpg'"), 'Query fetchLatestRpgByAlunoIds deve aceitar modelo_avaliacao = rpg');
 
     const maxStats = mapRpgToFighterStats({
         is_rpg: true,
@@ -4819,6 +4867,12 @@ test('Arena 8-Bit PRO COMBATE: Controles Ergonômicos (Analógico Esquerdo + Gol
     assert.ok(html.includes('id="btnSpecialTouch"'));
     assert.ok(html.includes('arenaAnalog'));
     assert.ok(html.includes('resetArenaControls'));
+    assert.ok(html.includes('body.is-fighting'));
+    assert.ok(html.includes('syncCanvasResolution'));
+    assert.ok(html.includes('id="btnFightExit"'));
+    assert.ok(html.includes('width: 78px;'));
+    assert.ok(html.includes('width: 72px;'));
+    assert.equal(html.includes('6/20'), false, 'Texto antigo de ficha 6/20 não deve permanecer na Arena');
     assert.equal(html.includes('data-hold='), false, 'Botões antigos de D-Pad em linha devem ter sido substituídos pelo analógico');
 
     const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>\s*<\/body>/i);
