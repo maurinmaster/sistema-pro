@@ -5,6 +5,7 @@
  */
 
 const express = require('express');
+const crypto = require('crypto');
 const router = express.Router();
 const jwt = require('jsonwebtoken');
 const pool = require('../db/connection');
@@ -829,23 +830,52 @@ router.post('/eventos/:id/convidar', authenticateToken, authorizeRoles('admin', 
                 const horarioFmt = evento.horario_inicio
                     ? String(evento.horario_inicio).substring(0, 5)
                     : 'A definir';
-                Promise.allSettled(
-                    uniqueInvitedIds.map(id => notificationConfigService.dispatchEvent('convite_exame', {
-                        alunoId: id,
-                        variables: {
-                            evento: evento.titulo,
-                            data: dataFmt,
-                            horario: horarioFmt,
-                            local: evento.local_evento || 'PRO COMBATE'
-                        },
-                        detalhes: [
-                            { label: 'Exame', value: evento.titulo },
-                            { label: 'Data', value: dataFmt },
-                            { label: 'Horário', value: horarioFmt },
-                            { label: 'Local', value: evento.local_evento || 'PRO COMBATE' }
-                        ]
-                    }))
-                ).catch(() => {});
+                const invitePayload = {
+                    variables: {
+                        evento: evento.titulo,
+                        data: dataFmt,
+                        horario: horarioFmt,
+                        local: evento.local_evento || 'PRO COMBATE'
+                    },
+                    detalhes: [
+                        { label: 'Exame', value: evento.titulo },
+                        { label: 'Data', value: dataFmt },
+                        { label: 'Horário', value: horarioFmt },
+                        { label: 'Local', value: evento.local_evento || 'PRO COMBATE' }
+                    ]
+                };
+
+                if (uniqueInvitedIds.length === 1) {
+                    notificationConfigService.dispatchEvent('convite_exame', {
+                        alunoId: uniqueInvitedIds[0],
+                        ...invitePayload
+                    }).catch(() => {});
+                } else {
+                    const isTestEnv = process.env.NODE_ENV === 'test';
+                    (async () => {
+                        for (let i = 0; i < uniqueInvitedIds.length; i++) {
+                            try {
+                                await notificationConfigService.dispatchEvent('convite_exame', {
+                                    alunoId: uniqueInvitedIds[i],
+                                    ...invitePayload,
+                                    whatsappOptions: isTestEnv
+                                        ? { simulateTyping: true, minGapMs: 0, maxGapMs: 0, typingDelayMs: 0 }
+                                        : { simulateTyping: true, minGapMs: 15000, maxGapMs: 30000 }
+                                });
+                            } catch {
+                                // Segue para o próximo convidado sem interromper lote
+                            }
+
+                            if (!isTestEnv && (i + 1) % 10 === 0 && i < uniqueInvitedIds.length - 1) {
+                                const restMs = crypto.randomInt(120000, 180001);
+                                await new Promise(resolve => {
+                                    const t = setTimeout(resolve, restMs);
+                                    if (typeof t.unref === 'function') t.unref();
+                                });
+                            }
+                        }
+                    })().catch(() => {});
+                }
             }
         } catch (emailErr) {
             console.warn('[Exames] Erro ao preparar notificações de convite:', emailErr.message);

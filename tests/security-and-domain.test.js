@@ -4318,6 +4318,110 @@ test('WhatsApp Envio em Massa Pausado (Anti-Bloqueio): Fila Sequencial, Pausa/Re
     assert.ok(BULK_PROFILES.seguro && BULK_PROFILES.ultra_seguro && BULK_PROFILES.moderado);
 });
 
+test('WhatsApp Automáticas (Anti-Rajada e Simulação de Digitação): Fila Global Serializada, Typing Proporcional e Convites de Exame', async () => {
+    const whatsappService = require('../services/whatsappService');
+
+    // 1. Duração proporcional de digitação sempre dentro de 1500..4500ms
+    const shortTyping = whatsappService.computeTypingDurationMs('Oi!');
+    const longTyping = whatsappService.computeTypingDurationMs('A'.repeat(250));
+    assert.ok(shortTyping >= 1500 && shortTyping <= 4500);
+    assert.ok(longTyping >= 1500 && longTyping <= 4500);
+    assert.ok(longTyping >= shortTyping, 'Texto longo deve resultar em digitação >= texto curto');
+
+    // 2. Fila global serializada (3 chamadas simultâneas saem 1 por vez, com digitação e gap 4..8s)
+    const origStatus = whatsappService.status;
+    const origSock = whatsappService.sock;
+    const origSleepFn = whatsappService._sleepFn;
+    const origLastSentAt = whatsappService._lastSentAtMs;
+    const origChain = whatsappService._dispatchChain;
+
+    const eventsLog = [];
+    const sleepDurations = [];
+    let activeNow = 0;
+    let maxConcurrency = 0;
+
+    try {
+        whatsappService.status = 'connected';
+        whatsappService._lastSentAtMs = 0;
+        whatsappService._dispatchChain = Promise.resolve();
+        whatsappService._sleepFn = async (ms) => {
+            sleepDurations.push(ms);
+        };
+        whatsappService.sock = {
+            async onWhatsApp(digits) {
+                return [{ exists: true, jid: `${digits}@s.whatsapp.net` }];
+            },
+            async sendPresenceUpdate(presence, jid) {
+                eventsLog.push({ type: 'presence', presence, jid });
+            },
+            async sendMessage(jid, payload) {
+                activeNow++;
+                maxConcurrency = Math.max(maxConcurrency, activeNow);
+                eventsLog.push({ type: 'message', jid, text: payload.text });
+                await new Promise(r => setTimeout(r, 8));
+                activeNow--;
+            }
+        };
+
+        const p1 = whatsappService.sendTextMessage('75991000001', 'Pagamento confirmado!', 'auto_pagamento_mensalidade');
+        const p2 = whatsappService.sendTextMessage('75991000002', 'Novo cadastro realizado!', 'auto_novo_cadastro_aluno');
+        const p3 = whatsappService.sendTextMessage('75991000003', 'Matrícula confirmada com sucesso!', 'auto_matricula_confirmada');
+
+        const results = await Promise.all([p1, p2, p3]);
+        assert.ok(results.every(r => r.success === true));
+        assert.equal(maxConcurrency, 1, 'Envios automáticos simultâneos devem ser estritamente serializados');
+
+        // Cada mensagem deve seguir: composing -> paused -> message
+        assert.equal(eventsLog.length, 9);
+        for (let idx = 0; idx < 3; idx++) {
+            const base = idx * 3;
+            assert.equal(eventsLog[base].type, 'presence');
+            assert.equal(eventsLog[base].presence, 'composing');
+            assert.equal(eventsLog[base + 1].type, 'presence');
+            assert.equal(eventsLog[base + 1].presence, 'paused');
+            assert.equal(eventsLog[base + 2].type, 'message');
+            assert.equal(eventsLog[base].jid, eventsLog[base + 1].jid);
+            assert.equal(eventsLog[base].jid, eventsLog[base + 2].jid);
+        }
+
+        // Sleeps esperados: typing1, gap(1->2), typing2, gap(2->3), typing3 = 5 sleeps
+        assert.equal(sleepDurations.length, 5);
+        assert.ok(sleepDurations[0] >= 1500 && sleepDurations[0] <= 4500);
+        assert.ok(sleepDurations[1] >= 3500 && sleepDurations[1] <= 8000, `Gap 1->2 esperado ~4-8s, obtido ${sleepDurations[1]}`);
+        assert.ok(sleepDurations[2] >= 1500 && sleepDurations[2] <= 4500);
+        assert.ok(sleepDurations[3] >= 3500 && sleepDurations[3] <= 8000, `Gap 2->3 esperado ~4-8s, obtido ${sleepDurations[3]}`);
+        assert.ok(sleepDurations[4] >= 1500 && sleepDurations[4] <= 4500);
+
+        // 3. skipGlobalGap: true (usado pela fila em massa) não soma intervalo extra de gap global, mas mantém digitação
+        sleepDurations.length = 0;
+        const massaRes = await whatsappService.sendTextMessage('75991000004', 'Aviso em massa', 'manual_massa', {
+            simulateTyping: true,
+            skipGlobalGap: true
+        });
+        assert.equal(massaRes.success, true);
+        assert.equal(sleepDurations.length, 1);
+        assert.ok(sleepDurations[0] >= 1500 && sleepDurations[0] <= 4500);
+    } finally {
+        whatsappService.status = origStatus;
+        whatsappService.sock = origSock;
+        whatsappService._sleepFn = origSleepFn;
+        whatsappService._lastSentAtMs = origLastSentAt;
+        whatsappService._dispatchChain = origChain;
+    }
+
+    // 4. Contratos em notificationConfigService, examesGraduacao e index.html
+    const notifSvcSrc = fs.readFileSync(path.join(__dirname, '../services/notificationConfigService.js'), 'utf8');
+    const examesSrc = fs.readFileSync(path.join(__dirname, '../routes/examesGraduacao.js'), 'utf8');
+    const indexHtml = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+
+    assert.ok(notifSvcSrc.includes('tipo: `auto_${eventKey}`'));
+    assert.ok(notifSvcSrc.includes('tipo') && notifSvcSrc.includes('auto_admin_${eventKey}'));
+    assert.ok(notifSvcSrc.includes('simulateTyping: true'));
+    assert.equal(examesSrc.includes('Promise.allSettled(\n                    uniqueInvitedIds.map'), false);
+    assert.ok(examesSrc.includes('minGapMs: 15000'));
+    assert.ok(indexHtml.includes('id="msg-servicos-antiban-banner"'));
+});
+
 test.after(async () => {
     try {
         await pool.end();

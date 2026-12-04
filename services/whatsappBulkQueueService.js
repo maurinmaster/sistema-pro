@@ -474,7 +474,8 @@ class WhatsAppBulkQueueService {
             let result;
             try {
                 result = await sendFn(item.telefone, item.texto, 'manual_massa', {
-                    simulateTyping: Boolean(profile.simulateTyping)
+                    simulateTyping: Boolean(profile.simulateTyping),
+                    skipGlobalGap: true
                 });
             } catch (err) {
                 result = { success: false, error: err?.message || 'Erro de envio' };

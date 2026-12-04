@@ -577,6 +577,9 @@ class NotificationConfigService {
                 ...(context.variables || {})
             };
 
+            const waOpts = (context.whatsappOptions && typeof context.whatsappOptions === 'object')
+                ? context.whatsappOptions
+                : {};
             const tarefas = [];
 
             // 1. Envios para o Aluno
@@ -587,7 +590,11 @@ class NotificationConfigService {
                 });
 
                 if (rule.aluno_whatsapp && context.alunoId) {
-                    tarefas.push(whatsappService.notifyAluno(context.alunoId, msgAluno));
+                    tarefas.push(whatsappService.notifyAluno(context.alunoId, msgAluno, {
+                        tipo: `auto_${eventKey}`,
+                        simulateTyping: true,
+                        ...waOpts
+                    }));
                 }
 
                 if (rule.aluno_email && aluno.email && String(aluno.email).includes('@')) {
@@ -619,7 +626,10 @@ class NotificationConfigService {
                 if (rule.admin_whatsapp) {
                     const adminPhones = this.parseRecipientList(config.admin_whatsapp);
                     for (const phone of adminPhones) {
-                        tarefas.push(whatsappService.sendTextMessage(phone, msgAdmin));
+                        tarefas.push(whatsappService.sendTextMessage(phone, msgAdmin, `auto_admin_${eventKey}`, {
+                            simulateTyping: true,
+                            ...waOpts
+                        }));
                     }
                 }
 

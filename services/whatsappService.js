@@ -8,6 +8,16 @@ const whatsappAuthStore = require('./whatsappAuthStore');
 
 const AUTH_DIR = path.join(__dirname, '../storage/whatsapp-auth');
 const MAX_RECONNECT_ATTEMPTS = 12;
+const DEFAULT_AUTO_MIN_GAP_MS = 4000;
+const DEFAULT_AUTO_MAX_GAP_MS = 8000;
+
+function computeTypingDurationMs(text) {
+    const cleanLen = typeof text === 'string' ? text.trim().length : 0;
+    const baseMs = 1500 + Math.round(cleanLen * 18);
+    const clampedBase = Math.min(4500, Math.max(1500, baseMs));
+    const jitter = crypto.randomInt(-350, 351);
+    return Math.min(4500, Math.max(1500, clampedBase + jitter));
+}
 
 const silentLogger = {
     level: 'silent',
@@ -48,6 +58,41 @@ class WhatsAppService {
         this.reconnectAttempts = 0;
         this.reconnectTimer = null;
         this.schemaChecked = false;
+        this._dispatchChain = Promise.resolve();
+        this._pendingSends = 0;
+        this._lastSentAtMs = 0;
+        this._sleepFn = null;
+    }
+
+    computeTypingDurationMs(text) {
+        return computeTypingDurationMs(text);
+    }
+
+    async _sleep(ms) {
+        const duration = Math.max(0, Math.floor(Number(ms) || 0));
+        if (duration <= 0) return;
+        if (typeof this._sleepFn === 'function') {
+            await this._sleepFn(duration);
+            return;
+        }
+        await new Promise(resolve => {
+            const t = setTimeout(resolve, duration);
+            if (typeof t.unref === 'function') t.unref();
+        });
+    }
+
+    _enqueueSerialized(taskFn) {
+        this._pendingSends++;
+        const runTask = async () => {
+            try {
+                return await taskFn();
+            } finally {
+                this._pendingSends = Math.max(0, this._pendingSends - 1);
+            }
+        };
+        const nextPromise = this._dispatchChain.then(runTask, runTask);
+        this._dispatchChain = nextPromise.catch(() => {});
+        return nextPromise;
     }
 
     getAuthSecret() {
@@ -125,7 +170,8 @@ class WhatsAppService {
             connectedPhone: this.connectedPhone,
             connectedName: this.connectedName,
             lastError: this.lastError,
-            hasSavedSession: Boolean(this.hasSavedSession)
+            hasSavedSession: Boolean(this.hasSavedSession),
+            pending_sends: this._pendingSends
         };
     }
 
@@ -437,60 +483,87 @@ class WhatsAppService {
             return { success: false, skipped: true, reason: 'Mensagem vazia.' };
         }
 
-        try {
-            let targetJid = `${digits}@s.whatsapp.net`;
+        return this._enqueueSerialized(async () => {
+            if (this.status !== 'connected' || !this.sock) {
+                messageLogService.recordLog({
+                    canal: 'whatsapp',
+                    tipo,
+                    destinatario: digits,
+                    assunto: summary,
+                    status: 'ignorado',
+                    erro_detalhe: 'WhatsApp não conectado.'
+                }).catch(() => {});
+                return { success: false, skipped: true, reason: 'WhatsApp não conectado.' };
+            }
+
+            if (this._lastSentAtMs > 0 && options?.skipGlobalGap !== true) {
+                const minGap = Number.isFinite(Number(options?.minGapMs))
+                    ? Math.max(0, Number(options.minGapMs))
+                    : DEFAULT_AUTO_MIN_GAP_MS;
+                const maxGap = Number.isFinite(Number(options?.maxGapMs))
+                    ? Math.max(minGap, Number(options.maxGapMs))
+                    : Math.max(minGap, DEFAULT_AUTO_MAX_GAP_MS);
+                const targetGap = maxGap > minGap ? crypto.randomInt(minGap, maxGap + 1) : minGap;
+                const elapsed = Date.now() - this._lastSentAtMs;
+                if (elapsed < targetGap) {
+                    await this._sleep(targetGap - elapsed);
+                }
+            }
+
             try {
-                const check = await this.sock.onWhatsApp(digits);
-                if (Array.isArray(check) && check[0]?.exists && check[0]?.jid) {
-                    targetJid = check[0].jid;
-                }
-            } catch {
-                // Usa JID padrão se consulta onWhatsApp falhar
-            }
-
-            if (options && options.simulateTyping === true && typeof this.sock.sendPresenceUpdate === 'function') {
+                let targetJid = `${digits}@s.whatsapp.net`;
                 try {
-                    const typingMs = Number.isFinite(Number(options.typingDelayMs))
-                        ? Math.max(0, Number(options.typingDelayMs))
-                        : crypto.randomInt(1500, 3001);
-                    await this.sock.sendPresenceUpdate('composing', targetJid);
-                    if (typingMs > 0) {
-                        await new Promise(resolve => {
-                            const t = setTimeout(resolve, typingMs);
-                            if (typeof t.unref === 'function') t.unref();
-                        });
+                    const check = await this.sock.onWhatsApp(digits);
+                    if (Array.isArray(check) && check[0]?.exists && check[0]?.jid) {
+                        targetJid = check[0].jid;
                     }
-                    await this.sock.sendPresenceUpdate('paused', targetJid);
                 } catch {
-                    // Simulação de digitação não-bloqueante
+                    // Usa JID padrão se consulta onWhatsApp falhar
                 }
-            }
 
-            await this.sock.sendMessage(targetJid, { text: cleanText });
-            messageLogService.recordLog({
-                canal: 'whatsapp',
-                tipo,
-                destinatario: digits,
-                assunto: summary,
-                status: 'enviado',
-                message_id: targetJid
-            }).catch(() => {});
-            return { success: true, jid: targetJid };
-        } catch (err) {
-            console.warn(`[WhatsApp] Falha ao enviar mensagem para ${digits}:`, err.message);
-            messageLogService.recordLog({
-                canal: 'whatsapp',
-                tipo,
-                destinatario: digits,
-                assunto: summary,
-                status: 'erro',
-                erro_detalhe: err.message
-            }).catch(() => {});
-            return { success: false, error: err.message };
-        }
+                const shouldSimulateTyping = options?.simulateTyping !== false;
+                if (shouldSimulateTyping && this.sock && typeof this.sock.sendPresenceUpdate === 'function') {
+                    try {
+                        const typingMs = Number.isFinite(Number(options?.typingDelayMs))
+                            ? Math.max(0, Number(options.typingDelayMs))
+                            : computeTypingDurationMs(cleanText);
+                        await this.sock.sendPresenceUpdate('composing', targetJid);
+                        if (typingMs > 0) {
+                            await this._sleep(typingMs);
+                        }
+                        await this.sock.sendPresenceUpdate('paused', targetJid);
+                    } catch {
+                        // Simulação de digitação não-bloqueante
+                    }
+                }
+
+                await this.sock.sendMessage(targetJid, { text: cleanText });
+                this._lastSentAtMs = Date.now();
+                messageLogService.recordLog({
+                    canal: 'whatsapp',
+                    tipo,
+                    destinatario: digits,
+                    assunto: summary,
+                    status: 'enviado',
+                    message_id: targetJid
+                }).catch(() => {});
+                return { success: true, jid: targetJid };
+            } catch (err) {
+                console.warn(`[WhatsApp] Falha ao enviar mensagem para ${digits}:`, err.message);
+                messageLogService.recordLog({
+                    canal: 'whatsapp',
+                    tipo,
+                    destinatario: digits,
+                    assunto: summary,
+                    status: 'erro',
+                    erro_detalhe: err.message
+                }).catch(() => {});
+                return { success: false, error: err.message };
+            }
+        });
     }
 
-    async notifyAluno(alunoId, messageBuilder) {
+    async notifyAluno(alunoId, messageBuilder, options = {}) {
         try {
             await this.ensureWhatsAppColumn();
             const [rows] = await pool.query(
@@ -504,7 +577,7 @@ class WhatsAppService {
             if (aluno.receber_whatsapp === 0 || aluno.receber_whatsapp === false) {
                 messageLogService.recordLog({
                     canal: 'whatsapp',
-                    tipo: 'whatsapp_aluno',
+                    tipo: options?.tipo || 'whatsapp_aluno',
                     destinatario: aluno.telefone_whatsapp || aluno.nome_completo,
                     assunto: 'Envio automático bloqueado por preferência',
                     status: 'ignorado',
@@ -514,7 +587,11 @@ class WhatsAppService {
             }
 
             const text = typeof messageBuilder === 'function' ? messageBuilder(aluno) : messageBuilder;
-            return await this.sendTextMessage(aluno.telefone_whatsapp, text, 'whatsapp_aluno');
+            const tipo = typeof options?.tipo === 'string' && options.tipo.trim() ? options.tipo.trim() : 'whatsapp_aluno';
+            return await this.sendTextMessage(aluno.telefone_whatsapp, text, tipo, {
+                simulateTyping: options?.simulateTyping !== false,
+                ...options
+            });
         } catch (err) {
             console.warn('[WhatsApp] Erro ao notificar aluno:', err.message);
             return { success: false, error: err.message };
