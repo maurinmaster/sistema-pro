@@ -9,7 +9,7 @@ const multer = require('multer');
 
 const pool = require('../db/connection');
 const { authenticateToken, createRateLimiter, revokeToken, revokeUserSessions, JWT_SECRET } = require('../middlewares/auth');
-const { calculateAge, validateMinorGuardian, hasValidImageSignature } = require('../services/domainRules');
+const { calculateAge, validateMinorGuardian, hasValidImageSignature, formatPhoneFlexible, validatePhoneInput } = require('../services/domainRules');
 const { persistUploadedFile } = require('../services/uploadStorage');
 const emailService = require('../services/emailService');
 const notificationConfigService = require('../services/notificationConfigService');
@@ -442,10 +442,18 @@ router.post('/cadastro-aluno', cadastroRateLimiter, async (req, res) => {
             return res.status(400).json({ success: false, error: 'A senha de acesso deve ter pelo menos 6 caracteres.' });
         }
 
-        if (!telefone_whatsapp || !String(telefone_whatsapp).trim()) {
+        const whatsCheck = validatePhoneInput(telefone_whatsapp);
+        if (!whatsCheck.valid) {
             await conn.rollback();
-            return res.status(400).json({ success: false, error: 'O telefone / WhatsApp é obrigatório para notificações.' });
+            return res.status(400).json({ success: false, error: whatsCheck.error });
         }
+        const formattedWhats = whatsCheck.formatted;
+        const formattedRespTel = guardianValidation.isMinor && responsavel_telefone
+            ? (formatPhoneFlexible(responsavel_telefone) || String(responsavel_telefone).trim()).slice(0, 20)
+            : null;
+        const formattedEmergFone = contato_emergencia_fone
+            ? (formatPhoneFlexible(contato_emergencia_fone) || String(contato_emergencia_fone).trim()).slice(0, 20)
+            : null;
 
         if (!foto_perfil_url || typeof foto_perfil_url !== 'string' || !foto_perfil_url.trim()) {
             await conn.rollback();
@@ -504,12 +512,12 @@ router.post('/cadastro-aluno', cadastroRateLimiter, async (req, res) => {
             generoFinal,
             normalizedEmail,
             senhaHash,
-            telefone_whatsapp.trim(),
+            formattedWhats,
             guardianValidation.isMinor ? String(responsavel_nome).trim() : null,
             guardianValidation.isMinor && responsavel_cpf ? String(responsavel_cpf).trim() : null,
-            guardianValidation.isMinor ? String(responsavel_telefone).trim() : null,
+            formattedRespTel,
             contato_emergencia_nome ? String(contato_emergencia_nome).trim() : null,
-            contato_emergencia_fone ? String(contato_emergencia_fone).trim() : null,
+            formattedEmergFone,
             tipo_sanguineo ? String(tipo_sanguineo).trim() : null,
             observacoes_medicas ? String(observacoes_medicas).trim() : null,
             fotoFinalUrl,

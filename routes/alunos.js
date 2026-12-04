@@ -7,7 +7,7 @@ const bcrypt = require('bcryptjs');
 const multer = require('multer');
 const pool = require('../db/connection');
 const { authenticateToken, authorizeRoles, revokeUserSessions } = require('../middlewares/auth');
-const { validateMinorGuardian, hasValidImageSignature, parseDueDay } = require('../services/domainRules');
+const { validateMinorGuardian, hasValidImageSignature, parseDueDay, formatPhoneFlexible } = require('../services/domainRules');
 const { persistUploadedFile, removeUploadedFile, detectImageMimeFromFile } = require('../services/uploadStorage');
 const MatriculaService = require('../services/matriculaService');
 const emailService = require('../services/emailService');
@@ -932,13 +932,13 @@ router.post('/', authenticateToken, authorizeRoles('admin', 'recepcao'), async (
             genero || 'Outro',
             normalizedEmail,
             passwordHash,
-            telefone_whatsapp.trim(),
+            (formatPhoneFlexible(telefone_whatsapp) || String(telefone_whatsapp).trim()).slice(0, 20),
             receberWhatsappFlag,
             responsavel_nome ? responsavel_nome.trim() : null,
             responsavel_cpf ? responsavel_cpf.trim() : null,
-            responsavel_telefone ? responsavel_telefone.trim() : null,
+            responsavel_telefone ? (formatPhoneFlexible(responsavel_telefone) || String(responsavel_telefone).trim()).slice(0, 20) : null,
             contato_emergencia_nome ? contato_emergencia_nome.trim() : null,
-            contato_emergencia_fone ? contato_emergencia_fone.trim() : null,
+            contato_emergencia_fone ? (formatPhoneFlexible(contato_emergencia_fone) || String(contato_emergencia_fone).trim()).slice(0, 20) : null,
             tipo_sanguineo || null,
             observacoes_medicas ? observacoes_medicas.trim() : null,
             foto_perfil_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(nome_completo)}&background=0284c7&color=fff&size=200`,
@@ -1093,13 +1093,13 @@ router.put('/:id', authenticateToken, authorizeRoles('admin', 'recepcao'), async
             data_nascimento,
             genero || 'Outro',
             normalizedEmail,
-            telefone_whatsapp.trim(),
+            (formatPhoneFlexible(telefone_whatsapp) || String(telefone_whatsapp).trim()).slice(0, 20),
             receberWhatsappFlag,
             responsavel_nome ? responsavel_nome.trim() : null,
             responsavel_cpf ? responsavel_cpf.trim() : null,
-            responsavel_telefone ? responsavel_telefone.trim() : null,
+            responsavel_telefone ? (formatPhoneFlexible(responsavel_telefone) || String(responsavel_telefone).trim()).slice(0, 20) : null,
             contato_emergencia_nome ? contato_emergencia_nome.trim() : null,
-            contato_emergencia_fone ? contato_emergencia_fone.trim() : null,
+            contato_emergencia_fone ? (formatPhoneFlexible(contato_emergencia_fone) || String(contato_emergencia_fone).trim()).slice(0, 20) : null,
             tipo_sanguineo || null,
             observacoes_medicas ? observacoes_medicas.trim() : null,
             foto_perfil_url || null,

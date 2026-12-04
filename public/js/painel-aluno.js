@@ -304,15 +304,41 @@ const PainelAlunoApp = {
             if (wrap) wrap.style.display = 'none';
         });
         document.getElementById('input-conta-telefone')?.addEventListener('input', (e) => {
-            let v = e.target.value.replace(/\D/g, '').slice(0, 11);
-            if (v.length > 6) {
-                v = v.length === 11
-                    ? `(${v.slice(0, 2)}) ${v.slice(2, 7)}-${v.slice(7)}`
-                    : `(${v.slice(0, 2)}) ${v.slice(2, 6)}-${v.slice(6)}`;
-            } else if (v.length > 2) {
-                v = `(${v.slice(0, 2)}) ${v.slice(2)}`;
+            const rawStr = String(e.target.value || '').trim();
+            if (!rawStr) {
+                e.target.value = '';
+                return;
             }
-            e.target.value = v;
+            const hasPlus = rawStr.startsWith('+');
+            const digitsAll = rawStr.replace(/\D/g, '');
+            if (!digitsAll) {
+                e.target.value = hasPlus ? '+' : '';
+                return;
+            }
+            const isBrazilWithDdi = (
+                (digitsAll.startsWith('55') && digitsAll.length >= 12) ||
+                (hasPlus && digitsAll.startsWith('55'))
+            );
+            if (isBrazilWithDdi) {
+                const br = digitsAll.slice(0, 13);
+                const ddi = br.slice(0, 2);
+                const rest = br.slice(2);
+                if (rest.length === 0) e.target.value = `+${ddi}`;
+                else if (rest.length <= 2) e.target.value = `+${ddi} (${rest}`;
+                else if (rest.length <= 6) e.target.value = `+${ddi} (${rest.slice(0, 2)}) ${rest.slice(2)}`;
+                else if (rest.length <= 10) e.target.value = `+${ddi} (${rest.slice(0, 2)}) ${rest.slice(2, 6)}-${rest.slice(6)}`;
+                else e.target.value = `+${ddi} (${rest.slice(0, 2)}) ${rest.slice(2, 7)}-${rest.slice(7, 11)}`;
+                return;
+            }
+            if ((hasPlus && !digitsAll.startsWith('55')) || digitsAll.length > 11) {
+                e.target.value = `+${digitsAll.slice(0, 15)}`;
+                return;
+            }
+            const v = digitsAll.slice(0, 11);
+            if (v.length <= 2) e.target.value = `(${v}`;
+            else if (v.length <= 6) e.target.value = `(${v.slice(0, 2)}) ${v.slice(2)}`;
+            else if (v.length <= 10) e.target.value = `(${v.slice(0, 2)}) ${v.slice(2, 6)}-${v.slice(6)}`;
+            else e.target.value = `(${v.slice(0, 2)}) ${v.slice(2, 7)}-${v.slice(7, 11)}`;
         });
         document.getElementById('btn-salvar-telefone')?.addEventListener('click', () => {
             this.saveTelefoneAluno();
@@ -3628,9 +3654,13 @@ const PainelAlunoApp = {
         if (!input) return;
 
         const telefone = input.value.trim();
+        const hasPlus = telefone.startsWith('+');
         const digits = telefone.replace(/\D/g, '');
-        if (digits.length < 10 || digits.length > 11) {
-            alert('Informe um telefone/WhatsApp válido com DDD (10 ou 11 dígitos).');
+        const validNational = digits.length >= 10 && digits.length <= 11;
+        const validBrazilDdi = digits.startsWith('55') && digits.length >= 12 && digits.length <= 13;
+        const validInternational = hasPlus && digits.length >= 10 && digits.length <= 15;
+        if (!validNational && !validBrazilDdi && !validInternational) {
+            alert('Informe um telefone/WhatsApp válido com DDD (10–11 dígitos ou +55 com DDD e número).');
             input.focus();
             return;
         }

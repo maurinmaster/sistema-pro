@@ -17,7 +17,7 @@ const rpgEvaluationService = require('../services/rpgEvaluationService');
 const examEligibilityService = require('../services/examEligibilityService');
 const conquistasService = require('../services/conquistasService');
 const { createRateLimiter, isTokenRevoked } = require('../middlewares/auth');
-const { hasValidImageSignature } = require('../services/domainRules');
+const { hasValidImageSignature, validatePhoneInput } = require('../services/domainRules');
 const { persistUploadedFile, removeUploadedFile, resolveOrRestoreUpload } = require('../services/uploadStorage');
 
 /**
@@ -2336,17 +2336,12 @@ router.put('/perfil/telefone', optionalAuth, async (req, res) => {
         }
 
         const rawPhone = String(req.body?.telefone || '').trim();
-        const digits = rawPhone.replace(/\D/g, '');
-        if (digits.length < 10 || digits.length > 11) {
-            return res.status(400).json({ success: false, error: 'Informe um telefone/WhatsApp válido com DDD (10 ou 11 dígitos).' });
+        const phoneCheck = validatePhoneInput(rawPhone);
+        if (!phoneCheck.valid) {
+            return res.status(400).json({ success: false, error: phoneCheck.error });
         }
 
-        let formatted = rawPhone;
-        if (digits.length === 11) {
-            formatted = `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
-        } else {
-            formatted = `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`;
-        }
+        const formatted = phoneCheck.formatted;
 
         const [result] = await pool.query(
             'UPDATE alunos SET telefone_whatsapp = ? WHERE id = ? AND deleted_at IS NULL',

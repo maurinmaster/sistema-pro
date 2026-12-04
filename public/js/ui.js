@@ -270,10 +270,35 @@ const UI = {
         return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9, 11)}`;
     },
 
-    // Lei de Postel: Formatação tolerante de Telefone / WhatsApp ((00) 00000-0000)
+    // Lei de Postel: Formatação tolerante de Telefone / WhatsApp (suporta nacional 10-11 dígitos, +55 DDI até 13 e internacional com '+' até 15)
     formatPhone(value) {
-        const digits = String(value || '').replace(/\D/g, '').slice(0, 11);
-        if (digits.length === 0) return '';
+        const rawStr = String(value || '').trim();
+        if (!rawStr) return '';
+        const hasPlus = rawStr.startsWith('+');
+        const digitsAll = rawStr.replace(/\D/g, '');
+        if (!digitsAll) return hasPlus ? '+' : '';
+
+        const isBrazilWithDdi = (
+            (digitsAll.startsWith('55') && digitsAll.length >= 12) ||
+            (hasPlus && digitsAll.startsWith('55'))
+        );
+
+        if (isBrazilWithDdi) {
+            const br = digitsAll.slice(0, 13);
+            const ddi = br.slice(0, 2);
+            const rest = br.slice(2);
+            if (rest.length === 0) return `+${ddi}`;
+            if (rest.length <= 2) return `+${ddi} (${rest}`;
+            if (rest.length <= 6) return `+${ddi} (${rest.slice(0, 2)}) ${rest.slice(2)}`;
+            if (rest.length <= 10) return `+${ddi} (${rest.slice(0, 2)}) ${rest.slice(2, 6)}-${rest.slice(6)}`;
+            return `+${ddi} (${rest.slice(0, 2)}) ${rest.slice(2, 7)}-${rest.slice(7, 11)}`;
+        }
+
+        if ((hasPlus && !digitsAll.startsWith('55')) || digitsAll.length > 11) {
+            return `+${digitsAll.slice(0, 15)}`;
+        }
+
+        const digits = digitsAll.slice(0, 11);
         if (digits.length <= 2) return `(${digits}`;
         if (digits.length <= 6) return `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
         if (digits.length <= 10) return `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`;

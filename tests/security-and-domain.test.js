@@ -3907,6 +3907,61 @@ test('Dashboard Distribuição por Horário: Agrupamento por Proximidade em Turm
     assert.ok(dashRouteSrc.includes('aggregateCheckinsByScheduledTurmas'));
 });
 
+test('Telefones Completos com DDI (+55 / 55): Formatação Flexível, Validação, Asaas e Máscaras Frontend', () => {
+    const domainRules = require('../services/domainRules');
+    const asaasService = require('../services/asaasService');
+    const whatsappService = require('../services/whatsappService');
+
+    // 1. Brasil com DDI 55 (13 dígitos e 12 dígitos) -> <= 20 chars (VARCHAR(20))
+    assert.equal(domainRules.formatPhoneFlexible('5575991123456'), '+55 (75) 99112-3456');
+    assert.equal(domainRules.formatPhoneFlexible('+55 (75) 99112-3456'), '+55 (75) 99112-3456');
+    assert.equal(domainRules.formatPhoneFlexible('557532211234'), '+55 (75) 3221-1234');
+    assert.equal(domainRules.formatPhoneFlexible('5575991123456').length <= 20, true);
+
+    // 2. Nacional 10-11 dígitos (inclusive DDD 55 do RS)
+    assert.equal(domainRules.formatPhoneFlexible('75991123456'), '(75) 99112-3456');
+    assert.equal(domainRules.formatPhoneFlexible('55991123456'), '(55) 99112-3456');
+
+    // 3. Internacional com '+'
+    assert.equal(domainRules.formatPhoneFlexible('+14155552671'), '+14155552671');
+
+    // 4. Validação no backend
+    const okDdi13 = domainRules.validatePhoneInput('5575991123456');
+    assert.equal(okDdi13.valid, true);
+    assert.equal(okDdi13.digits, '5575991123456');
+    assert.equal(okDdi13.formatted, '+55 (75) 99112-3456');
+
+    const okDdi12 = domainRules.validatePhoneInput('+557532211234');
+    assert.equal(okDdi12.valid, true);
+    assert.equal(okDdi12.formatted, '+55 (75) 3221-1234');
+
+    const okNat = domainRules.validatePhoneInput('(75) 99112-3456');
+    assert.equal(okNat.valid, true);
+
+    const invalidShort = domainRules.validatePhoneInput('55759911');
+    assert.equal(invalidShort.valid, false);
+
+    // 5. Asaas (remove prefixo 55 quando 12-13 dígitos) e WhatsApp (mantém DDI 55)
+    assert.equal(asaasService.cleanBrazilianPhone('+55 (75) 99112-3456'), '75991123456');
+    assert.equal(asaasService.cleanBrazilianPhone('(75) 99112-3456'), '75991123456');
+    assert.equal(whatsappService.normalizePhoneToDigits('+55 (75) 99112-3456'), '5575991123456');
+
+    // 6. Contrato Frontend: maxlength 20 e ausência de corte em 11 dígitos quando há DDI 55
+    const cadHtml = fs.readFileSync(path.join(__dirname, '../public/cadastro.html'), 'utf8');
+    const painelHtml = fs.readFileSync(path.join(__dirname, '../public/painel-aluno.html'), 'utf8');
+    const indexHtml = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+    const uiJs = fs.readFileSync(path.join(__dirname, '../public/js/ui.js'), 'utf8');
+    const cadJs = fs.readFileSync(path.join(__dirname, '../public/js/cadastro.js'), 'utf8');
+    const painelJs = fs.readFileSync(path.join(__dirname, '../public/js/painel-aluno.js'), 'utf8');
+
+    assert.ok(cadHtml.includes('id="cad-whatsapp"') && cadHtml.includes('maxlength="20"'));
+    assert.ok(painelHtml.includes('id="input-conta-telefone"') && painelHtml.includes('maxlength="20"'));
+    assert.ok(indexHtml.includes('id="aluno-whatsapp"') && indexHtml.includes('maxlength="20"'));
+    assert.ok(uiJs.includes('digitsAll.slice(0, 13)'));
+    assert.ok(cadJs.includes('digitsAll.slice(0, 13)'));
+    assert.ok(painelJs.includes('digitsAll.slice(0, 13)'));
+});
+
 test.after(async () => {
     try {
         await pool.end();

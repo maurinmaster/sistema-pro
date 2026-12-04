@@ -137,12 +137,42 @@ const AuthApp = {
         };
         inputCpf?.addEventListener('input', applyCpfMask);
 
-        // Máscara de Telefone / WhatsApp ((00) 00000-0000)
+        // Máscara de Telefone / WhatsApp flexível (suporta DDD+número e DDI +55 completo até 13 dígitos)
+        const formatPhoneFlexible = (rawVal) => {
+            const rawStr = String(rawVal || '').trim();
+            if (!rawStr) return '';
+            const hasPlus = rawStr.startsWith('+');
+            const digitsAll = rawStr.replace(/\D/g, '');
+            if (!digitsAll) return hasPlus ? '+' : '';
+
+            const isBrazilWithDdi = (
+                (digitsAll.startsWith('55') && digitsAll.length >= 12) ||
+                (hasPlus && digitsAll.startsWith('55'))
+            );
+
+            if (isBrazilWithDdi) {
+                const br = digitsAll.slice(0, 13);
+                const ddi = br.slice(0, 2);
+                const rest = br.slice(2);
+                if (rest.length === 0) return `+${ddi}`;
+                if (rest.length <= 2) return `+${ddi} (${rest}`;
+                if (rest.length <= 6) return `+${ddi} (${rest.slice(0, 2)}) ${rest.slice(2)}`;
+                if (rest.length <= 10) return `+${ddi} (${rest.slice(0, 2)}) ${rest.slice(2, 6)}-${rest.slice(6)}`;
+                return `+${ddi} (${rest.slice(0, 2)}) ${rest.slice(2, 7)}-${rest.slice(7, 11)}`;
+            }
+
+            if ((hasPlus && !digitsAll.startsWith('55')) || digitsAll.length > 11) {
+                return `+${digitsAll.slice(0, 15)}`;
+            }
+
+            const v = digitsAll.slice(0, 11);
+            if (v.length <= 2) return `(${v}`;
+            if (v.length <= 6) return `(${v.slice(0, 2)}) ${v.slice(2)}`;
+            if (v.length <= 10) return `(${v.slice(0, 2)}) ${v.slice(2, 6)}-${v.slice(6)}`;
+            return `(${v.slice(0, 2)}) ${v.slice(2, 7)}-${v.slice(7, 11)}`;
+        };
         const applyPhoneMask = (e) => {
-            let v = e.target.value.replace(/\D/g, '').slice(0, 11);
-            if (v.length > 6) v = `(${v.slice(0, 2)}) ${v.slice(2, 7)}-${v.slice(7)}`;
-            else if (v.length > 2) v = `(${v.slice(0, 2)}) ${v.slice(2)}`;
-            e.target.value = v;
+            e.target.value = formatPhoneFlexible(e.target.value);
         };
         inputTel?.addEventListener('input', applyPhoneMask);
         inputRespTel?.addEventListener('input', applyPhoneMask);

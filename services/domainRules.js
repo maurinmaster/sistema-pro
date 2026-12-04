@@ -317,6 +317,79 @@ function formatShortDisplayName(fullName) {
     return { shortName: `${first} ${last}`, fullFormatted };
 }
 
+/**
+ * Formata telefone de forma flexível suportando padrão nacional (10-11 dígitos),
+ * Brasil com DDI +55 (12-13 dígitos -> +55 (DD) XXXXX-XXXX) e internacional com '+' (até 15 dígitos).
+ * Garante saída <= 20 caracteres (compatível com VARCHAR(20)).
+ */
+function formatPhoneFlexible(value) {
+    const rawStr = String(value || '').trim();
+    if (!rawStr) return '';
+    const hasPlus = rawStr.startsWith('+');
+    const digitsAll = rawStr.replace(/\D/g, '');
+    if (!digitsAll) return hasPlus ? '+' : '';
+
+    const isBrazilWithDdi = (
+        (digitsAll.startsWith('55') && digitsAll.length >= 12) ||
+        (hasPlus && digitsAll.startsWith('55'))
+    );
+
+    if (isBrazilWithDdi) {
+        const br = digitsAll.slice(0, 13);
+        const ddi = br.slice(0, 2);
+        const rest = br.slice(2);
+        if (rest.length === 0) return `+${ddi}`;
+        if (rest.length <= 2) return `+${ddi} (${rest}`;
+        if (rest.length <= 6) return `+${ddi} (${rest.slice(0, 2)}) ${rest.slice(2)}`;
+        if (rest.length <= 10) return `+${ddi} (${rest.slice(0, 2)}) ${rest.slice(2, 6)}-${rest.slice(6)}`;
+        return `+${ddi} (${rest.slice(0, 2)}) ${rest.slice(2, 7)}-${rest.slice(7, 11)}`;
+    }
+
+    if ((hasPlus && !digitsAll.startsWith('55')) || digitsAll.length > 11) {
+        return `+${digitsAll.slice(0, 15)}`;
+    }
+
+    const digits = digitsAll.slice(0, 11);
+    if (digits.length <= 2) return `(${digits}`;
+    if (digits.length <= 6) return `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
+    if (digits.length <= 10) return `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`;
+    return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7, 11)}`;
+}
+
+/**
+ * Valida telefone/WhatsApp aceitando:
+ * - Nacional com DDD: 10 ou 11 dígitos
+ * - Brasil com DDI 55: 12 ou 13 dígitos começando com 55
+ * - Internacional com '+': 10 a 15 dígitos
+ */
+function validatePhoneInput(value) {
+    const raw = String(value || '').trim();
+    if (!raw) {
+        return { valid: false, digits: '', formatted: '', error: 'Informe um telefone/WhatsApp válido com DDD.' };
+    }
+    const hasPlus = raw.startsWith('+');
+    const digits = raw.replace(/\D/g, '');
+    const isNational = digits.length >= 10 && digits.length <= 11;
+    const isBrazilDdi = digits.startsWith('55') && digits.length >= 12 && digits.length <= 13;
+    const isInternational = hasPlus && digits.length >= 10 && digits.length <= 15;
+
+    if (!isNational && !isBrazilDdi && !isInternational) {
+        return {
+            valid: false,
+            digits,
+            formatted: '',
+            error: 'Informe um telefone/WhatsApp válido com DDD (10–11 dígitos ou +55 com DDD e número).'
+        };
+    }
+
+    return {
+        valid: true,
+        digits: isInternational ? digits.slice(0, 15) : (isBrazilDdi ? digits.slice(0, 13) : digits),
+        formatted: formatPhoneFlexible(raw).slice(0, 20),
+        error: null
+    };
+}
+
 module.exports = {
     calculateAge,
     validateMinorGuardian,
@@ -328,5 +401,7 @@ module.exports = {
     computeNextDueDate,
     calculateCompetenceInvoiceAmount,
     hasValidImageSignature,
-    formatShortDisplayName
+    formatShortDisplayName,
+    formatPhoneFlexible,
+    validatePhoneInput
 };

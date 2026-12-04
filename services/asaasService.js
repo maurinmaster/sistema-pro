@@ -61,6 +61,17 @@ class AsaasService {
     }
 
     /**
+     * Limpa telefone para envio ao Asaas (10-11 dígitos nacionais, removendo DDI 55 quando presente)
+     */
+    cleanBrazilianPhone(val) {
+        const digits = this.cleanDigits(val);
+        if (digits.startsWith('55') && (digits.length === 12 || digits.length === 13)) {
+            return digits.slice(2);
+        }
+        return digits;
+    }
+
+    /**
      * Cabeçalhos HTTP padrão para chamadas à API do Asaas
      */
     getHeaders() {
@@ -115,7 +126,7 @@ class AsaasService {
      */
     async criarOuBuscarCliente({ nome, email, cpfCnpj, telefone, alunoId, context = {} }) {
         const cleanCpf = this.cleanDigits(cpfCnpj);
-        const cleanPhone = this.cleanDigits(telefone);
+        const cleanPhone = this.cleanBrazilianPhone(telefone);
 
         if (!this.isConfigured()) {
             return {
@@ -376,8 +387,8 @@ class AsaasService {
                 postalCode: this.cleanDigits(creditCardHolderInfo?.postalCode || '01001000'),
                 addressNumber: creditCardHolderInfo?.addressNumber || 'S/N',
                 addressComplement: creditCardHolderInfo?.addressComplement || null,
-                phone: this.cleanDigits(creditCardHolderInfo?.phone || '11999999999'),
-                mobilePhone: this.cleanDigits(creditCardHolderInfo?.phone || '11999999999')
+                phone: this.cleanBrazilianPhone(creditCardHolderInfo?.phone || '11999999999'),
+                mobilePhone: this.cleanBrazilianPhone(creditCardHolderInfo?.phone || '11999999999')
             };
 
             // Se já tiver um paymentId existente no Asaas
