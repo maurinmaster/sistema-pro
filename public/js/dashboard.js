@@ -391,24 +391,34 @@ const DashboardModule = {
             modContainer.innerHTML = horariosDist.map((h) => {
                 const tot = Number(h.total_checkins) || 0;
                 const unicos = Number(h.alunos_unicos) || 0;
+                const isAvulsoGrupo = Boolean(h.is_avulso_agrupado);
                 const pctWidth = tot > 0 ? Math.max(Math.round((tot / maxCheckins) * 100), 6) : 0;
                 const labelTxt = tot > 0
                     ? `${tot} ${tot === 1 ? 'presença' : 'presenças'} • ${unicos} ${unicos === 1 ? 'aluno' : 'alunos'}`
                     : '0 presenças';
                 const diasBadge = h.dias_semana
                     ? `<span style="font-size: 10.5px; color: #94a3b8; background: rgba(148,163,184,0.12); padding: 1px 6px; border-radius: 999px; font-weight: 600;">${UI.escapeHtml(h.dias_semana)}</span>`
-                    : '';
+                    : (isAvulsoGrupo
+                        ? `<span style="font-size: 10.5px; color: #fbbf24; background: rgba(245,158,11,0.14); padding: 1px 6px; border-radius: 999px; font-weight: 600;">Avulso / Particular</span>`
+                        : '');
+                const barGradient = isAvulsoGrupo
+                    ? 'linear-gradient(90deg, #d97706 0%, #fbbf24 100%)'
+                    : 'linear-gradient(90deg, var(--primary) 0%, var(--primary-light) 100%)';
+                const rowStyle = isAvulsoGrupo
+                    ? 'margin-top: 14px; padding-top: 10px; border-top: 1px dashed rgba(148,163,184,0.25); margin-bottom: 4px;'
+                    : 'margin-bottom: 12px;';
+
                 return `
-                    <div style="margin-bottom: 12px;">
+                    <div style="${rowStyle}">
                         <div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 600; margin-bottom: 4px; gap: 8px;">
-                            <span style="display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; color: #f8fafc; min-width: 0;">
+                            <span style="display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; color: ${isAvulsoGrupo ? '#fde68a' : '#f8fafc'}; min-width: 0;">
                                 <span>${UI.escapeHtml(h.label)}</span>
                                 ${diasBadge}
                             </span>
-                            <span style="color: ${tot > 0 ? 'var(--primary-light)' : '#94a3b8'}; white-space: nowrap;">${labelTxt}</span>
+                            <span style="color: ${tot > 0 ? (isAvulsoGrupo ? '#fbbf24' : 'var(--primary-light)') : '#94a3b8'}; white-space: nowrap;">${labelTxt}</span>
                         </div>
                         <div style="width: 100%; height: 8px; background: var(--bg-input); border-radius: 4px; overflow: hidden;">
-                            <div style="width: ${pctWidth}%; height: 100%; background: linear-gradient(90deg, var(--primary) 0%, var(--primary-light) 100%);"></div>
+                            <div style="width: ${pctWidth}%; height: 100%; background: ${barGradient};"></div>
                         </div>
                     </div>
                 `;

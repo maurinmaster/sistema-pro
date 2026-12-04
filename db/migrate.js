@@ -201,6 +201,7 @@ async function ensureBaseTables() {
             aluno_id BIGINT UNSIGNED NOT NULL,
             modalidade_id INT UNSIGNED NOT NULL,
             turma_id INT UNSIGNED NULL,
+            registro_avulso TINYINT(1) NOT NULL DEFAULT 0,
             data_hora_checkin DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
             metodo ENUM('app_aluno', 'manual_professor', 'reconhecimento_facial') NOT NULL,
             foto_capturada_url VARCHAR(255) NULL,
@@ -934,6 +935,24 @@ async function runMigrations() {
                 "INSERT INTO sistema_migracoes_executadas (chave) VALUES ('fix_checkins_utc_to_bahia_20261126')"
             );
             console.log(`🕒 [Migrate] Fuso de check-ins legados corrigido (-3h): ${updRes.affectedRows || 0} registro(s).`);
+        }
+
+        // Garante coluna registro_avulso em checkins para separar aulas particulares/fora da grade
+        try {
+            const dbName = process.env.DB_NAME || 'sistema_pro';
+            const [avulsoCol] = await pool.query(
+                `SELECT COUNT(*) AS count FROM information_schema.COLUMNS
+                 WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'checkins' AND COLUMN_NAME = 'registro_avulso'`,
+                [dbName]
+            );
+            if (avulsoCol[0].count === 0) {
+                await pool.query(
+                    'ALTER TABLE `checkins` ADD COLUMN `registro_avulso` TINYINT(1) NOT NULL DEFAULT 0 AFTER `turma_id`'
+                );
+                console.log('🔧 [Migrate] Coluna registro_avulso adicionada em checkins.');
+            }
+        } catch (colErr) {
+            console.warn('⚠️ [Migrate] Aviso ao verificar coluna registro_avulso:', colErr.message);
         }
 
         console.log('✅ Schema do banco de dados sincronizado com sucesso!');

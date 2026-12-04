@@ -3900,7 +3900,8 @@ test('Dashboard Distribuição por Horário: Agrupamento por Proximidade em Turm
 
     const avulso = result.find(r => !r.is_turma_cadastrada);
     assert.ok(avulso);
-    assert.equal(avulso.label, 'Horário 00:00 (avulso)');
+    assert.equal(avulso.label, 'Horários Avulsos / Particulares');
+    assert.equal(avulso.is_avulso_agrupado, true);
     assert.equal(avulso.total_checkins, 1);
 
     const dashRouteSrc = fs.readFileSync(path.join(__dirname, '../routes/dashboard.js'), 'utf8');
@@ -4420,6 +4421,91 @@ test('WhatsApp Automáticas (Anti-Rajada e Simulação de Digitação): Fila Glo
     assert.equal(examesSrc.includes('Promise.allSettled(\n                    uniqueInvitedIds.map'), false);
     assert.ok(examesSrc.includes('minGapMs: 15000'));
     assert.ok(indexHtml.includes('id="msg-servicos-antiban-banner"'));
+});
+
+test('Check-in Fora da Grade, Registro Avulso/Particular e Agrupamento Único de Horários Avulsos', () => {
+    const smart = require('../services/checkinSmartService');
+
+    const turmas = [
+        { id: 1, modalidade_id: 1, nome: 'Muay Thai Manhã', dias_semana: 'SEG,TER,QUA,QUI,SEX', horario_inicio: '07:00', horario_fim: '08:00' },
+        { id: 2, modalidade_id: 1, nome: 'Muay Thai Noite', dias_semana: 'SEG,QUA,SEX', horario_inicio: '19:00', horario_fim: '20:00' },
+        { id: 3, modalidade_id: 2, nome: 'Boxe Noite', dias_semana: 'SEG,QUA,SEX', horario_inicio: '19:00', horario_fim: '20:00' }
+    ];
+
+    // 1. findActiveScheduledTurma dentro da aula e tolerância ±30 min (2026-12-04 = SEX)
+    const insideExact = smart.findActiveScheduledTurma(turmas, {
+        dateIso: '2026-12-04',
+        minutesOfDay: (19 * 60) + 15,
+        modalidadeId: 2
+    });
+    assert.equal(insideExact.hasScheduledTurmas, true);
+    assert.equal(insideExact.inSchedule, true);
+    assert.equal(insideExact.activeTurma.id, 3, 'Deve priorizar a turma da mesma modalidade em caso de horário simultâneo');
+
+    const insideToleranceBefore = smart.findActiveScheduledTurma(turmas, {
+        dateIso: '2026-12-04',
+        minutesOfDay: (6 * 60) + 35
+    });
+    assert.equal(insideToleranceBefore.inSchedule, true);
+    assert.equal(insideToleranceBefore.activeTurma.id, 1);
+
+    const outsideGap = smart.findActiveScheduledTurma(turmas, {
+        dateIso: '2026-12-04',
+        minutesOfDay: (14 * 60) + 30
+    });
+    assert.equal(outsideGap.hasScheduledTurmas, true);
+    assert.equal(outsideGap.inSchedule, false);
+    assert.equal(outsideGap.activeTurma, null);
+
+    // Sábado (SAB) não tem nenhuma turma cadastrada
+    const wrongDay = smart.findActiveScheduledTurma(turmas, {
+        dateIso: '2026-12-05',
+        minutesOfDay: (19 * 60) + 10
+    });
+    assert.equal(wrongDay.hasScheduledTurmas, true);
+    assert.equal(wrongDay.inSchedule, false);
+
+    // Sem nenhuma turma cadastrada -> não bloqueia check-in rápido
+    const noTurmas = smart.findActiveScheduledTurma([], {
+        dateIso: '2026-12-04',
+        minutesOfDay: 14 * 60
+    });
+    assert.equal(noTurmas.hasScheduledTurmas, false);
+    assert.equal(noTurmas.inSchedule, false);
+
+    // 2. aggregateCheckinsByScheduledTurmas: múltiplos horários avulsos + registro_avulso=1 -> 1 única linha ao final
+    const aggregated = smart.aggregateCheckinsByScheduledTurmas([
+        { aluno_id: 1, modalidade_id: 1, turma_id: 1, registro_avulso: 0, data_local: '2026-12-04', hora_local: '07:10' },
+        { aluno_id: 2, modalidade_id: 1, turma_id: null, registro_avulso: 0, data_local: '2026-12-04', hora_local: '00:10' },
+        { aluno_id: 3, modalidade_id: 1, turma_id: null, registro_avulso: 0, data_local: '2026-12-04', hora_local: '11:30' },
+        { aluno_id: 4, modalidade_id: 1, turma_id: null, registro_avulso: 0, data_local: '2026-12-04', hora_local: '14:20' },
+        // Mesmo acontecendo às 18:55 (próximo à turma das 19h), se marcado como registro_avulso=1 vai para a linha avulsa
+        { aluno_id: 3, modalidade_id: 1, turma_id: null, registro_avulso: 1, data_local: '2026-12-04', hora_local: '18:55' }
+    ], turmas);
+
+    const avulsoRows = aggregated.filter(r => !r.is_turma_cadastrada);
+    assert.equal(avulsoRows.length, 1, 'Todos os registros avulsos/fora da grade devem ficar em uma única linha');
+    assert.equal(avulsoRows[0].label, 'Horários Avulsos / Particulares');
+    assert.equal(avulsoRows[0].is_avulso_agrupado, true);
+    assert.equal(avulsoRows[0].total_checkins, 4);
+    assert.equal(avulsoRows[0].alunos_unicos, 3, 'Aluno 3 apareceu 2x em avulso, deve contar 1 aluno único');
+    assert.equal(aggregated[aggregated.length - 1].is_avulso_agrupado, true, 'Linha avulsa deve ficar sempre ao final');
+
+    // 3. Contratos backend e frontend
+    const checkinsRouteSrc = fs.readFileSync(path.join(__dirname, '../routes/checkins.js'), 'utf8');
+    const checkinsJsSrc = fs.readFileSync(path.join(__dirname, '../public/js/checkins.js'), 'utf8');
+    const dashboardJsSrc = fs.readFileSync(path.join(__dirname, '../public/js/dashboard.js'), 'utf8');
+    const indexHtmlSrc = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+
+    assert.ok(checkinsRouteSrc.includes('OUTSIDE_SCHEDULE'));
+    assert.ok(checkinsRouteSrc.includes('registro_avulso'));
+    assert.ok(checkinsJsSrc.includes('getActiveScheduleState'));
+    assert.ok(checkinsJsSrc.includes('outsideSchedule: true'));
+    assert.ok(dashboardJsSrc.includes('is_avulso_agrupado'));
+    assert.ok(indexHtmlSrc.includes('id="checkin-outside-schedule-alert"'));
+    assert.ok(indexHtmlSrc.includes('id="checkin-tipo-avulso"'));
+    assert.ok(indexHtmlSrc.includes('checkins.js?v=2.3'));
+    assert.ok(indexHtmlSrc.includes('dashboard.js?v=1.6'));
 });
 
 test.after(async () => {

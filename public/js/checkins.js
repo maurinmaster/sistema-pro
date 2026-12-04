@@ -92,6 +92,11 @@ const CheckinsModule = {
             }
         });
 
+        // Alternância entre Turma da Grade vs Registro Avulso / Aula Particular no modal manual
+        document.querySelectorAll('input[name="checkin-tipo-registro"]').forEach((radio) => {
+            radio.addEventListener('change', () => this.updateManualTipoRegistroUI());
+        });
+
         // Formulário de cadastro/edição de turmas
         document.getElementById('form-turma')?.addEventListener('submit', (e) => this.handleSubmitTurma(e));
 
@@ -211,7 +216,9 @@ const CheckinsModule = {
             const selectTurma = document.getElementById('checkin-turma-id');
             if (selectTurma) {
                 const currentVal = selectTurma.value;
-                selectTurma.innerHTML = '<option value="">Treino Livre / Sem Turma Fixa</option>';
+                selectTurma.innerHTML = this.turmas.length > 0
+                    ? '<option value="">Selecione a turma / horário...</option>'
+                    : '<option value="">Nenhuma turma cadastrada (use Registro Avulso)</option>';
                 this.turmas.forEach(t => {
                     const ini = t.horario_inicio_hm || String(t.horario_inicio || '').slice(0, 5);
                     const fim = t.horario_fim_hm || String(t.horario_fim || '').slice(0, 5);
@@ -263,7 +270,20 @@ const CheckinsModule = {
 
             const clockEl = document.getElementById('checkin-smart-clock-badge');
             if (clockEl && payload) {
-                clockEl.textContent = `🕒 Agora: ${payload.horario_atual_label || '--:--'}`;
+                const horaLabel = payload.horario_atual_label || '--:--';
+                const grade = payload.grade_ativa;
+                if (grade && grade.possui_turmas_cadastradas) {
+                    if (grade.dentro_da_grade && grade.turma_atual?.nome) {
+                        clockEl.textContent = `🕒 ${horaLabel} • Em aula: ${grade.turma_atual.nome}`;
+                        clockEl.title = 'Horário dentro da grade de turmas — duplo clique na foto confirma direto.';
+                    } else {
+                        clockEl.textContent = `🕒 ${horaLabel} • Fora da grade`;
+                        clockEl.title = 'Horário fora da grade cadastrada — clicar na foto abrirá o modal manual.';
+                    }
+                } else {
+                    clockEl.textContent = `🕒 Agora: ${horaLabel}`;
+                    clockEl.title = '';
+                }
             }
 
             this.renderPendingGrid();
@@ -408,7 +428,10 @@ const CheckinsModule = {
             const avatarSrc = this.getSafeStudentAvatar(r.foto_perfil_url, r.nome_completo);
             const isBlocked = r.status && r.status !== 'aprovado';
             const horaBadge = r.hora_checkin ? `✓ ${r.hora_checkin}` : '✓ Hoje';
-            const tooltip = `${r.nome_completo} (${r.modalidade_nome || 'Geral'}) às ${r.hora_checkin || '--:--'} • Duplo clique para desfazer`;
+            const origemTxt = r.registro_avulso
+                ? 'Aula Avulsa / Particular'
+                : (r.turma_nome ? r.turma_nome : (r.modalidade_nome || 'Geral'));
+            const tooltip = `${r.nome_completo} (${origemTxt}) às ${r.hora_checkin || '--:--'} • Duplo clique para desfazer`;
 
             return `
                 <button type="button" class="checkin-student-tile registered ${isBlocked ? 'is-blocked' : ''}" data-checkin-id="${checkinId}" data-aluno-id="${alunoId}" title="${UI.escapeHtml(tooltip)}">
@@ -423,15 +446,109 @@ const CheckinsModule = {
         }).join('');
     },
 
+    parseTimeToMinutes(timeStr) {
+        if (!timeStr) return null;
+        const m = String(timeStr).trim().match(/^(\d{1,2}):(\d{2})/);
+        if (!m) return null;
+        const hh = parseInt(m[1], 10);
+        const mm = parseInt(m[2], 10);
+        if (Number.isNaN(hh) || Number.isNaN(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
+        return (hh * 60) + mm;
+    },
+
+    getBrazilNowClient() {
+        const brDate = new Date(Date.now() - (3 * 60 * 60 * 1000));
+        const codes = ['DOM', 'SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SAB'];
+        return {
+            weekdayCode: codes[brDate.getUTCDay()] || 'SEG',
+            minutesOfDay: (brDate.getUTCHours() * 60) + brDate.getUTCMinutes()
+        };
+    },
+
+    getActiveScheduleState(modalidadeId = null) {
+        if (Array.isArray(this.turmas) && this.turmas.length > 0) {
+            const now = this.getBrazilNowClient();
+            const preMargin = 30;
+            const postMargin = 30;
+            const modFilter = modalidadeId ? Number(modalidadeId) : null;
+
+            const matches = [];
+            for (const t of this.turmas) {
+                const startMin = this.parseTimeToMinutes(t.horario_inicio_hm || t.horario_inicio);
+                if (startMin === null) continue;
+                const parsedEnd = this.parseTimeToMinutes(t.horario_fim_hm || t.horario_fim);
+                const endMin = (parsedEnd !== null && parsedEnd > startMin) ? parsedEnd : (startMin + 60);
+                const diasSet = new Set(
+                    String(t.dias_semana || '')
+                        .split(',')
+                        .map(d => d.trim().toUpperCase())
+                        .filter(Boolean)
+                );
+                if (diasSet.size > 0 && !diasSet.has(now.weekdayCode)) continue;
+                if (now.minutesOfDay >= (startMin - preMargin) && now.minutesOfDay <= (endMin + postMargin)) {
+                    matches.push({ ...t, startMin });
+                }
+            }
+
+            matches.sort((a, b) => {
+                if (modFilter) {
+                    const aMod = Number(a.modalidade_id) === modFilter ? 0 : 1;
+                    const bMod = Number(b.modalidade_id) === modFilter ? 0 : 1;
+                    if (aMod !== bMod) return aMod - bMod;
+                }
+                return Math.abs(now.minutesOfDay - a.startMin) - Math.abs(now.minutesOfDay - b.startMin);
+            });
+
+            return {
+                hasScheduledTurmas: true,
+                inSchedule: matches.length > 0,
+                activeTurma: matches[0] || null
+            };
+        }
+
+        const grade = this.boardData?.grade_ativa;
+        if (grade) {
+            return {
+                hasScheduledTurmas: Boolean(grade.possui_turmas_cadastradas),
+                inSchedule: Boolean(grade.dentro_da_grade),
+                activeTurma: grade.turma_atual || null
+            };
+        }
+
+        return { hasScheduledTurmas: false, inSchedule: true, activeTurma: null };
+    },
+
+    updateManualTipoRegistroUI() {
+        const tipo = document.querySelector('input[name="checkin-tipo-registro"]:checked')?.value || 'turma';
+        const isAvulso = tipo === 'avulso';
+        const turmaWrap = document.getElementById('checkin-turma-wrap');
+        const avulsoNote = document.getElementById('checkin-avulso-note');
+        if (turmaWrap) turmaWrap.style.display = isAvulso ? 'none' : 'block';
+        if (avulsoNote) avulsoNote.style.display = isAvulso ? 'block' : 'none';
+
+        document.querySelectorAll('.checkin-tipo-option').forEach((labelEl) => {
+            const input = labelEl.querySelector('input[type="radio"]');
+            labelEl.classList.toggle('is-active', Boolean(input?.checked));
+        });
+    },
+
     async confirmQuickCheckin(alunoId) {
         if (this.inFlightStudents.has(alunoId)) return;
+
+        const candidate = (this.boardData?.pendentes || []).find(p => Number(p.id) === Number(alunoId));
+        const scheduleState = this.getActiveScheduleState(candidate?.modalidade_id);
+        if (scheduleState.hasScheduledTurmas && !scheduleState.inSchedule) {
+            UI.showToast('Horário fora da grade cadastrada. Selecione a turma ou registre como Aula Avulsa/Particular.', 'info');
+            this.openCheckinModal(alunoId, { outsideSchedule: true });
+            return;
+        }
+
         this.inFlightStudents.add(alunoId);
 
         const tileEl = document.querySelector(`#checkin-pending-grid .checkin-student-tile[data-aluno-id="${alunoId}"]`);
         if (tileEl) tileEl.classList.add('is-processing');
 
         try {
-            const candidate = (this.boardData?.pendentes || []).find(p => Number(p.id) === Number(alunoId));
             const payload = {
                 aluno_id: alunoId,
                 rapido: true,
@@ -439,6 +556,9 @@ const CheckinsModule = {
             };
             if (candidate && candidate.modalidade_id) {
                 payload.modalidade_id = Number(candidate.modalidade_id);
+            }
+            if (scheduleState.activeTurma?.id) {
+                payload.turma_id = Number(scheduleState.activeTurma.id);
             }
 
             const res = await API.post('/checkins', payload);
@@ -461,6 +581,9 @@ const CheckinsModule = {
                     foto_perfil_url: chk.foto_perfil_url || movedStudent?.foto_perfil_url || null,
                     modalidade_id: Number(chk.modalidade_id || movedStudent?.modalidade_id || 0),
                     modalidade_nome: chk.modalidade_nome || movedStudent?.modalidade_nome || 'Geral',
+                    turma_id: chk.turma_id ? Number(chk.turma_id) : null,
+                    turma_nome: chk.turma_nome || scheduleState.activeTurma?.nome || null,
+                    registro_avulso: Boolean(chk.registro_avulso),
                     data_hora_checkin: chk.data_hora_checkin || new Date().toISOString(),
                     hora_checkin: chk.hora_checkin || '',
                     status: chk.status || res.status || 'aprovado',
@@ -478,6 +601,11 @@ const CheckinsModule = {
             if (window.AlunosModule) AlunosModule.loadAlunos();
         } catch (err) {
             if (tileEl) tileEl.classList.remove('is-processing');
+            if (err?.code === 'OUTSIDE_SCHEDULE' || err?.data?.requires_manual) {
+                UI.showToast(err.message || 'Horário fora da grade. Escolha a turma ou registre como avulso.', 'info');
+                this.openCheckinModal(alunoId, { outsideSchedule: true });
+                return;
+            }
             UI.showToast(err.message || 'Erro ao confirmar check-in.', 'error');
         } finally {
             this.inFlightStudents.delete(alunoId);
@@ -608,7 +736,7 @@ const CheckinsModule = {
         this.updateManualSelectedHint('');
     },
 
-    openCheckinModal(preSelectedAlunoId = null) {
+    openCheckinModal(preSelectedAlunoId = null, options = {}) {
         const selectMod = document.getElementById('checkin-modalidade-id');
         if (selectMod && window.AlunosModule && AlunosModule.modalidades) {
             selectMod.innerHTML = '<option value="">Selecione a modalidade</option>';
@@ -617,6 +745,22 @@ const CheckinsModule = {
             });
             if (selectMod.options.length > 1) {
                 selectMod.selectedIndex = 1;
+            }
+        }
+
+        const outsideAlert = document.getElementById('checkin-outside-schedule-alert');
+        if (outsideAlert) {
+            outsideAlert.style.display = options?.outsideSchedule ? 'flex' : 'none';
+        }
+
+        const radioTurma = document.getElementById('checkin-tipo-turma');
+        const radioAvulso = document.getElementById('checkin-tipo-avulso');
+        const hasTurmas = Array.isArray(this.turmas) && this.turmas.length > 0;
+        if (radioTurma && radioAvulso) {
+            if (options?.avulso || !hasTurmas) {
+                radioAvulso.checked = true;
+            } else {
+                radioTurma.checked = true;
             }
         }
 
@@ -637,6 +781,15 @@ const CheckinsModule = {
             this.clearManualAluno();
         }
 
+        if (selectTurma && hasTurmas && !options?.outsideSchedule && !options?.avulso) {
+            const modVal = document.getElementById('checkin-modalidade-id')?.value || null;
+            const sched = this.getActiveScheduleState(modVal);
+            if (sched.inSchedule && sched.activeTurma?.id) {
+                selectTurma.value = String(sched.activeTurma.id);
+            }
+        }
+
+        this.updateManualTipoRegistroUI();
         UI.openModal('modal-checkin');
         if (!preSelectedAlunoId) {
             setTimeout(() => document.getElementById('checkin-aluno-search')?.focus(), 80);
@@ -662,7 +815,9 @@ const CheckinsModule = {
         }
 
         const modalidade_id = document.getElementById('checkin-modalidade-id')?.value || '';
-        const turma_id = document.getElementById('checkin-turma-id')?.value || null;
+        const tipoRegistro = document.querySelector('input[name="checkin-tipo-registro"]:checked')?.value || 'turma';
+        const isAvulso = tipoRegistro === 'avulso';
+        const turma_id = isAvulso ? null : (document.getElementById('checkin-turma-id')?.value || null);
 
         if (!aluno_id) {
             UI.showToast('Digite o nome e selecione o aluno na lista.', 'warning');
@@ -673,12 +828,18 @@ const CheckinsModule = {
             UI.showToast('Selecione a modalidade do treino.', 'warning');
             return;
         }
+        if (!isAvulso && Array.isArray(this.turmas) && this.turmas.length > 0 && !turma_id) {
+            UI.showToast('Selecione uma turma da grade ou escolha "Registro Avulso".', 'warning');
+            document.getElementById('checkin-turma-id')?.focus();
+            return;
+        }
 
         try {
             const res = await API.post('/checkins', {
                 aluno_id,
                 modalidade_id,
                 turma_id,
+                registro_avulso: isAvulso,
                 metodo: 'manual_professor'
             });
 

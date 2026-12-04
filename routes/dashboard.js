@@ -169,13 +169,26 @@ router.get('/stats', authenticateToken, authorizeRoles('admin', 'professor', 're
                 `),
                 pool.query(`
                     SELECT c.aluno_id, c.modalidade_id, c.turma_id,
+                           COALESCE(c.registro_avulso, 0) AS registro_avulso,
                            DATE_FORMAT(c.data_hora_checkin, '%Y-%m-%d') AS data_local,
                            DATE_FORMAT(c.data_hora_checkin, '%H:%i') AS hora_local
                     FROM checkins c
                     JOIN alunos a ON a.id = c.aluno_id AND a.deleted_at IS NULL
                     WHERE c.status = 'aprovado'
                       AND DATE(c.data_hora_checkin) >= DATE_SUB(?, INTERVAL 29 DAY)
-                `, [hojeIso])
+                `, [hojeIso]).catch(async () => {
+                    // Fallback seguro caso a coluna registro_avulso ainda não tenha sido migrada no banco
+                    return pool.query(`
+                        SELECT c.aluno_id, c.modalidade_id, c.turma_id,
+                               0 AS registro_avulso,
+                               DATE_FORMAT(c.data_hora_checkin, '%Y-%m-%d') AS data_local,
+                               DATE_FORMAT(c.data_hora_checkin, '%H:%i') AS hora_local
+                        FROM checkins c
+                        JOIN alunos a ON a.id = c.aluno_id AND a.deleted_at IS NULL
+                        WHERE c.status = 'aprovado'
+                          AND DATE(c.data_hora_checkin) >= DATE_SUB(?, INTERVAL 29 DAY)
+                    `, [hojeIso]);
+                })
             ]);
             horariosDist = checkinSmartService.aggregateCheckinsByScheduledTurmas(checkinHorRows, turmasAtivas);
         } catch (horErr) {

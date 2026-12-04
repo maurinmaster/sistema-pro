@@ -15,7 +15,7 @@
     <!-- CSS Design Tokens & Components -->
     <link rel="stylesheet" href="/css/variables.css?v=3.7">
     <link rel="stylesheet" href="/css/animations.css?v=3.7">
-    <link rel="stylesheet" href="/css/style.css?v=6.4">
+    <link rel="stylesheet" href="/css/style.css?v=6.5">
     <link rel="stylesheet" href="/css/components.css?v=4.0">
     <link rel="stylesheet" href="/css/responsive.css?v=4.6">
 </head>
@@ -2725,6 +2725,11 @@
             </div>
             <form id="form-quick-checkin">
                 <div class="modal-body">
+                    <div id="checkin-outside-schedule-alert" class="checkin-outside-alert" style="display: none;">
+                        <strong>⏰ Fora da grade de horários</strong>
+                        <span>Este horário não corresponde a nenhuma turma cadastrada. Selecione a turma correta ou marque <strong>Registro Avulso / Aula Particular</strong> para não misturar com os relatórios de turma.</span>
+                    </div>
+
                     <div class="form-group" style="margin-bottom: 14px;">
                         <label for="checkin-aluno-search">Aluno <span class="required">*</span></label>
                         <input type="hidden" id="checkin-aluno-id">
@@ -2747,7 +2752,27 @@
                         </select>
                     </div>
 
-                    <div class="form-group">
+                    <div class="form-group" id="checkin-tipo-registro-wrap" style="margin-bottom: 14px;">
+                        <label style="display: block; margin-bottom: 6px;">Tipo de Registro</label>
+                        <div class="checkin-tipo-grid">
+                            <label class="checkin-tipo-option is-active" for="checkin-tipo-turma">
+                                <input type="radio" name="checkin-tipo-registro" id="checkin-tipo-turma" value="turma" checked>
+                                <div>
+                                    <strong>Turma da Grade</strong>
+                                    <small>Horário predefinido</small>
+                                </div>
+                            </label>
+                            <label class="checkin-tipo-option" for="checkin-tipo-avulso">
+                                <input type="radio" name="checkin-tipo-registro" id="checkin-tipo-avulso" value="avulso">
+                                <div>
+                                    <strong>Registro Avulso</strong>
+                                    <small>Aula particular / horário extra</small>
+                                </div>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="form-group" id="checkin-turma-wrap">
                         <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap;">
                             <label for="checkin-turma-id" style="margin: 0;">Turma / Horário</label>
                             <button type="button" class="btn btn-secondary btn-sm"
@@ -2757,8 +2782,12 @@
                             </button>
                         </div>
                         <select id="checkin-turma-id" class="form-select">
-                            <option value="">Treino Livre / Sem Turma Fixa</option>
+                            <option value="">Selecione a turma / horário...</option>
                         </select>
+                    </div>
+
+                    <div id="checkin-avulso-note" class="checkin-avulso-note" style="display: none;">
+                        🥋 <strong>Aula Particular / Horário Avulso:</strong> esta presença será contabilizada no aluno e agrupada separadamente em <em>"Horários Avulsos / Particulares"</em> no dashboard, sem distorcer as turmas da grade.
                     </div>
                 </div>
 
@@ -4470,14 +4499,14 @@
     </div>
 
     <!-- Scripts da Aplicação (Vanilla JS) -->
-    <script src="/js/api.js"></script>
+    <script src="/js/api.js?v=1.1"></script>
     <script src="/js/ui.js?v=1.5"></script>
     <script src="/js/auth.js?v=1.4"></script>
     <script src="/js/rpg-avaliacao.js?v=2.4"></script>
     <script src="/js/aluno-detalhes.js?v=3.0"></script>
     <script src="/js/alunos.js?v=6.1"></script>
-    <script src="/js/dashboard.js?v=1.5"></script>
-    <script src="/js/checkins.js?v=2.2"></script>
+    <script src="/js/dashboard.js?v=1.6"></script>
+    <script src="/js/checkins.js?v=2.3"></script>
     <script src="/js/graduacoes.js?v=1.1"></script>
     <script src="/js/planos.js?v=5.0"></script>
     <script src="/js/wiki.js?v=4.6"></script>

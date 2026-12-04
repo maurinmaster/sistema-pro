@@ -39,7 +39,11 @@ const API = {
                 AuthModule.showLoginModal('Sua sessão expirou ou você não está autenticado. Faça login para continuar.');
             }
         }
-        throw new Error(data.error || 'Erro na requisição');
+        const err = new Error(data?.error || 'Erro na requisição');
+        err.status = res.status;
+        if (data?.code) err.code = data.code;
+        err.data = data || null;
+        throw err;
     },
 
     async get(endpoint) {

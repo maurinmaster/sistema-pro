@@ -4886,6 +4886,86 @@ img.aluno-avatar-zoomable:hover {
     }
 }
 
+/* ============================================================
+   CHECK-IN FORA DA GRADE & REGISTRO AVULSO / PARTICULAR
+   ============================================================ */
+.checkin-outside-alert {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 12px;
+    margin-bottom: 14px;
+    border-radius: 10px;
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(245, 158, 11, 0.36);
+    color: #fde68a;
+    font-size: 12.5px;
+    line-height: 1.45;
+}
+
+.checkin-outside-alert strong {
+    color: #fbbf24;
+    font-size: 13px;
+}
+
+.checkin-tipo-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+
+.checkin-tipo-option {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    cursor: pointer;
+    transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.checkin-tipo-option input[type="radio"] {
+    margin-top: 3px;
+    accent-color: #22c55e;
+}
+
+.checkin-tipo-option strong {
+    display: block;
+    font-size: 12.5px;
+    color: #f8fafc;
+}
+
+.checkin-tipo-option small {
+    display: block;
+    font-size: 11px;
+    color: #94a3b8;
+    margin-top: 2px;
+}
+
+.checkin-tipo-option.is-active {
+    background: rgba(34, 197, 94, 0.1);
+    border-color: rgba(34, 197, 94, 0.45);
+}
+
+.checkin-avulso-note {
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: rgba(56, 189, 248, 0.09);
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    color: #cbd5e1;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+@media (max-width: 520px) {
+    .checkin-tipo-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+
 
 
 

@@ -6,6 +6,27 @@ const { evaluateCheckinEligibility } = require('../services/domainRules');
 const checkinSmartService = require('../services/checkinSmartService');
 
 const ALLOWED_METHODS = new Set(['app_aluno', 'manual_professor', 'reconhecimento_facial']);
+let checkinsAvulsoColEnsured = false;
+
+async function ensureCheckinsAvulsoColumn() {
+    if (checkinsAvulsoColEnsured) return;
+    try {
+        const dbName = process.env.DB_NAME || 'sistema_pro';
+        const [rows] = await pool.query(
+            `SELECT COUNT(*) AS count FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'checkins' AND COLUMN_NAME = 'registro_avulso'`,
+            [dbName]
+        );
+        if (rows[0].count === 0) {
+            await pool.query(
+                'ALTER TABLE `checkins` ADD COLUMN `registro_avulso` TINYINT(1) NOT NULL DEFAULT 0 AFTER `turma_id`'
+            );
+        }
+        checkinsAvulsoColEnsured = true;
+    } catch (err) {
+        console.warn('[Checkins] Aviso ao verificar coluna registro_avulso:', err.message);
+    }
+}
 
 async function resolveDefaultModalidadeForAluno(alunoId) {
     const [gradRows] = await pool.query(`
@@ -48,6 +69,7 @@ async function resolveDefaultModalidadeForAluno(alunoId) {
 // GET /api/checkins/painel-inteligente - Painel visual de presenças com ordenação por 1º check-in e horário habitual
 router.get('/painel-inteligente', authenticateToken, authorizeRoles('admin', 'professor', 'recepcao'), async (req, res) => {
     try {
+        await ensureCheckinsAvulsoColumn();
         const nowBr = checkinSmartService.getBrazilNowParts();
         const hoje = nowBr.dateIso;
         const horaAtual = nowBr.hora;
@@ -108,6 +130,7 @@ router.get('/painel-inteligente', authenticateToken, authorizeRoles('admin', 'pr
                 c.aluno_id,
                 c.modalidade_id,
                 c.turma_id,
+                COALESCE(c.registro_avulso, 0) AS registro_avulso,
                 c.data_hora_checkin,
                 DATE_FORMAT(c.data_hora_checkin, '%Y-%m-%d') AS data_local,
                 DATE_FORMAT(c.data_hora_checkin, '%H:%i') AS hora_checkin,
@@ -201,6 +224,19 @@ router.get('/painel-inteligente', authenticateToken, authorizeRoles('admin', 'pr
             nome_curto: shortNamesMap.get(Number(item.id)) || item.nome_curto
         }));
 
+        const [turmasAtivas] = await pool.query(`
+            SELECT id, modalidade_id, nome, dias_semana,
+                   TIME_FORMAT(horario_inicio, '%H:%i') AS horario_inicio,
+                   TIME_FORMAT(horario_fim, '%H:%i') AS horario_fim
+            FROM turmas
+            WHERE ativo = 1
+            ORDER BY horario_inicio ASC, id ASC
+        `);
+        const gradeAtiva = checkinSmartService.findActiveScheduledTurma(turmasAtivas, {
+            dateIso: nowBr.dateIso,
+            minutesOfDay: nowBr.minutesOfDay
+        });
+
         const registrados = registradosRows.map(r => ({
             checkin_id: Number(r.checkin_id),
             id: Number(r.aluno_id),
@@ -210,7 +246,9 @@ router.get('/painel-inteligente', authenticateToken, authorizeRoles('admin', 'pr
             foto_perfil_url: r.foto_perfil_url,
             modalidade_id: Number(r.modalidade_id),
             modalidade_nome: r.modalidade_nome,
+            turma_id: r.turma_id ? Number(r.turma_id) : null,
             turma_nome: r.turma_nome || null,
+            registro_avulso: Boolean(r.registro_avulso),
             data_hora_checkin: r.data_hora_checkin,
             data_local: r.data_local,
             hora_checkin: r.hora_checkin,
@@ -229,6 +267,12 @@ router.get('/painel-inteligente', authenticateToken, authorizeRoles('admin', 'pr
                 hora_atual: horaAtual,
                 minuto_atual: minutoAtual,
                 horario_atual_label: `${String(horaAtual).padStart(2, '0')}:${String(minutoAtual).padStart(2, '0')}`,
+                grade_ativa: {
+                    possui_turmas_cadastradas: gradeAtiva.hasScheduledTurmas,
+                    dentro_da_grade: gradeAtiva.inSchedule,
+                    turma_atual: gradeAtiva.activeTurma,
+                    turmas_no_horario: gradeAtiva.matchingTurmas
+                },
                 horarios_detectados: horariosDetectados,
                 pendentes: rankedPending,
                 registrados,
@@ -532,7 +576,9 @@ router.post('/', authenticateToken, authorizeRoles('admin', 'professor', 'recepc
         const rawMetodo = typeof req.body?.metodo === 'string' ? req.body.metodo.trim() : 'manual_professor';
         const metodo = ALLOWED_METHODS.has(rawMetodo) ? rawMetodo : 'manual_professor';
         const rapido = Boolean(req.body?.rapido);
+        const registroAvulso = Boolean(req.body?.registro_avulso);
         const nowBr = checkinSmartService.getBrazilNowParts();
+        await ensureCheckinsAvulsoColumn();
 
         const hasExplicitDate = req.body?.data_checkin !== undefined && req.body?.data_checkin !== null && String(req.body.data_checkin).trim() !== '';
         const resolvedDt = checkinSmartService.resolveRetroactiveCheckinDateTime({
@@ -613,7 +659,42 @@ router.post('/', authenticateToken, authorizeRoles('admin', 'professor', 'recepc
         const parsedTurmaId = (rawTurmaId !== undefined && rawTurmaId !== null && String(rawTurmaId).trim() !== '')
             ? parseInt(String(rawTurmaId), 10)
             : null;
-        const turmaId = (parsedTurmaId && !Number.isNaN(parsedTurmaId) && parsedTurmaId > 0) ? parsedTurmaId : null;
+        let turmaId = (parsedTurmaId && !Number.isNaN(parsedTurmaId) && parsedTurmaId > 0) ? parsedTurmaId : null;
+
+        // Check-in rápido clicando na foto: exige estar dentro da grade de horários cadastrados
+        if (rapido && !registroAvulso) {
+            const [turmasAtivas] = await pool.query(`
+                SELECT id, modalidade_id, nome, dias_semana,
+                       TIME_FORMAT(horario_inicio, '%H:%i') AS horario_inicio,
+                       TIME_FORMAT(horario_fim, '%H:%i') AS horario_fim
+                FROM turmas
+                WHERE ativo = 1
+                ORDER BY horario_inicio ASC, id ASC
+            `);
+            if (turmasAtivas.length > 0) {
+                const checkinMinutes = checkinSmartService.parseTimeToMinutes(resolvedDt.timeHm);
+                const scheduleCheck = checkinSmartService.findActiveScheduledTurma(turmasAtivas, {
+                    dateIso: resolvedDt.dateIso,
+                    minutesOfDay: checkinMinutes !== null ? checkinMinutes : nowBr.minutesOfDay,
+                    modalidadeId
+                });
+                if (!scheduleCheck.inSchedule) {
+                    return res.status(409).json({
+                        success: false,
+                        code: 'OUTSIDE_SCHEDULE',
+                        requires_manual: true,
+                        error: 'Horário atual fora da grade de aulas cadastradas. Use o registro manual para vincular uma turma ou registrar aula avulsa/particular.'
+                    });
+                }
+                if (!turmaId && scheduleCheck.activeTurma) {
+                    turmaId = Number(scheduleCheck.activeTurma.id);
+                }
+            }
+        }
+
+        if (registroAvulso) {
+            turmaId = null;
+        }
 
         let faturasAtrasadas = 0;
         if (!['bloqueado', 'trancado', 'inativo'].includes(aluno.status)) {
@@ -628,9 +709,9 @@ router.post('/', authenticateToken, authorizeRoles('admin', 'professor', 'recepc
         const { status: statusCheckin, motivoBloqueio } = evaluateCheckinEligibility(aluno.status, faturasAtrasadas);
 
         const [result] = await pool.query(`
-            INSERT INTO checkins (aluno_id, modalidade_id, turma_id, data_hora_checkin, metodo, status, motivo_bloqueio, validado_por_usuario_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        `, [alunoId, modalidadeId, turmaId, resolvedDt.sqlDateTime, metodo, statusCheckin, motivoBloqueio, req.user ? req.user.id : null]);
+            INSERT INTO checkins (aluno_id, modalidade_id, turma_id, registro_avulso, data_hora_checkin, metodo, status, motivo_bloqueio, validado_por_usuario_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [alunoId, modalidadeId, turmaId, registroAvulso ? 1 : 0, resolvedDt.sqlDateTime, metodo, statusCheckin, motivoBloqueio, req.user ? req.user.id : null]);
 
         const [createdRows] = await pool.query(`
             SELECT
@@ -638,6 +719,7 @@ router.post('/', authenticateToken, authorizeRoles('admin', 'professor', 'recepc
                 c.aluno_id,
                 c.modalidade_id,
                 c.turma_id,
+                COALESCE(c.registro_avulso, 0) AS registro_avulso,
                 c.data_hora_checkin,
                 DATE_FORMAT(c.data_hora_checkin, '%Y-%m-%d') AS data_local,
                 DATE_FORMAT(c.data_hora_checkin, '%H:%i') AS hora_checkin,
@@ -646,10 +728,12 @@ router.post('/', authenticateToken, authorizeRoles('admin', 'professor', 'recepc
                 c.motivo_bloqueio,
                 a.nome_completo AS aluno_nome,
                 a.foto_perfil_url,
-                m.nome AS modalidade_nome
+                m.nome AS modalidade_nome,
+                t.nome AS turma_nome
             FROM checkins c
             JOIN alunos a ON a.id = c.aluno_id
             JOIN modalidades m ON m.id = c.modalidade_id
+            LEFT JOIN turmas t ON t.id = c.turma_id
             WHERE c.id = ?
             LIMIT 1
         `, [result.insertId]);
