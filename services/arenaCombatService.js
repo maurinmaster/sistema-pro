@@ -1,0 +1,477 @@
+const crypto = require('crypto');
+const pool = require('../db/connection');
+const rpgEvaluationService = require('./rpgEvaluationService');
+
+const ARENA_URL = '/arena-muay-thai/';
+const CACHE_TTL_MS = 15000;
+const MATCH_SESSION_TTL_MS = 20 * 60 * 1000;
+
+const DEFAULT_ARENA_CONFIG = {
+    arena_ativo: true,
+    limite_diario_lutas: 10
+};
+
+const NOVICE_PILLARS = {
+    inteligencia: 6,
+    destreza: 6,
+    agilidade: 6,
+    forca: 6,
+    vitalidade: 6
+};
+
+const PILLAR_TIPS = {
+    inteligencia: 'Foque em leitura de jogo, controle de distância e contra-ataques nos treinos para elevar Inteligência (INT).',
+    destreza: 'Trabalhe precisão, postura e bloqueios limpos com o professor para elevar Destreza (DES) e ganhar mais bloqueios perfeitos.',
+    agilidade: 'Pratique deslocamento, tempo de reação e combinações rápidas no aparador para aumentar Agilidade (AGI).',
+    forca: 'Invista em potência de golpes e isometria no saco de pancadas para subir Força (FOR) e quebrar a guarda rival.',
+    vitalidade: 'Aumente seu fôlego nos rounds intensos e condicionamento para elevar Vitalidade (VIT) e ter mais HP na Arena.'
+};
+
+function toBoolFlag(value, fallback) {
+    if (value === undefined || value === null) return Boolean(fallback);
+    if (typeof value === 'boolean') return value;
+    if (typeof value === 'number') return value !== 0;
+    const str = String(value).trim().toLowerCase();
+    if (['0', 'false', 'nao', 'não', 'off', 'no'].includes(str)) return false;
+    if (['1', 'true', 'sim', 'on', 'yes'].includes(str)) return true;
+    return Boolean(value);
+}
+
+function clampPillar(val, fallback = 6) {
+    const num = Number(val);
+    if (!Number.isFinite(num)) return fallback;
+    return Math.max(0, Math.min(20, Number(num.toFixed(2))));
+}
+
+function getBahiaDateIso(referenceDate = new Date()) {
+    const dt = referenceDate instanceof Date ? referenceDate : new Date(referenceDate);
+    return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Bahia',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+    }).format(dt);
+}
+
+function normalizeArenaConfig(payload = {}, current = DEFAULT_ARENA_CONFIG) {
+    const base = current && typeof current === 'object' ? current : DEFAULT_ARENA_CONFIG;
+    const arenaAtivo = toBoolFlag(payload.arena_ativo, base.arena_ativo);
+    const parsedLimit = parseInt(payload.limite_diario_lutas ?? base.limite_diario_lutas ?? 10, 10);
+    const limiteDiarioLutas = Number.isInteger(parsedLimit)
+        ? Math.max(1, Math.min(50, parsedLimit))
+        : DEFAULT_ARENA_CONFIG.limite_diario_lutas;
+
+    return {
+        arena_ativo: arenaAtivo,
+        limite_diario_lutas: limiteDiarioLutas
+    };
+}
+
+/**
+ * Converte a última avaliação RPG normalizada do aluno em atributos de combate balanceados (~30% máx. vantagem).
+ */
+function mapRpgToFighterStats(rpgNormalized = null) {
+    const isEvaluated = Boolean(rpgNormalized && rpgNormalized.is_rpg && rpgNormalized.pilares);
+    const rawPilares = isEvaluated ? rpgNormalized.pilares : NOVICE_PILLARS;
+
+    const pilares = {
+        inteligencia: clampPillar(rawPilares.inteligencia, NOVICE_PILLARS.inteligencia),
+        destreza: clampPillar(rawPilares.destreza, NOVICE_PILLARS.destreza),
+        agilidade: clampPillar(rawPilares.agilidade, NOVICE_PILLARS.agilidade),
+        forca: clampPillar(rawPilares.forca, NOVICE_PILLARS.forca),
+        vitalidade: clampPillar(rawPilares.vitalidade, NOVICE_PILLARS.vitalidade)
+    };
+
+    const vit = pilares.vitalidade;
+    const forca = pilares.forca;
+    const agi = pilares.agilidade;
+    const des = pilares.destreza;
+    const intel = pilares.inteligencia;
+
+    const scoreTotal = isEvaluated && Number.isFinite(Number(rpgNormalized.score_total))
+        ? Number(rpgNormalized.score_total)
+        : Number((vit + forca + agi + des + intel).toFixed(2));
+
+    const rankInfo = rpgEvaluationService.classifyRpgRank(scoreTotal);
+    const arquetipo = isEvaluated && rpgNormalized.arquetipo
+        ? rpgNormalized.arquetipo
+        : rpgEvaluationService.computeFighterArchetype(pilares, scoreTotal);
+
+    return {
+        avaliado_pelo_professor: isEvaluated,
+        pilares,
+        score_total: scoreTotal,
+        rank: isEvaluated && rpgNormalized.rank ? rpgNormalized.rank : rankInfo.rank,
+        rank_titulo: isEvaluated && rpgNormalized.rank_titulo ? rpgNormalized.rank_titulo : rankInfo.titulo,
+        arquetipo,
+        combat_stats: {
+            maxHp: Math.round(100 + vit * 1.75),
+            maxStamina: Math.round(100 + vit * 1.5),
+            staminaRegen: Number((18 + vit * 0.45).toFixed(2)),
+            damageMult: Number((1.0 + forca * 0.015).toFixed(3)),
+            guardBreakMult: Number((1.0 + forca * 0.02).toFixed(3)),
+            moveSpeedMult: Number((1.0 + agi * 0.015).toFixed(3)),
+            cooldownScale: Number((1.0 - agi * 0.011).toFixed(3)),
+            critChance: Number((0.05 + des * 0.0075).toFixed(4)),
+            parryWindowMs: Math.round(110 + des * 4.5),
+            counterBonus: Number((0.10 + intel * 0.0125).toFixed(4)),
+            specialChargeMult: Number((1.0 + intel * 0.015).toFixed(3)),
+            telegraphBonusMs: Math.round(40 + intel * 6)
+        }
+    };
+}
+
+/**
+ * Deriva comportamento da IA "Lutador Fantasma" com base nos pilares e arquétipo reais do colega.
+ */
+function deriveAiProfile(fighterProfile = {}) {
+    const pilares = fighterProfile.pilares || NOVICE_PILLARS;
+    const archId = String(fighterProfile.arquetipo?.id || '').toLowerCase();
+
+    const forcaNorm = clampPillar(pilares.forca) / 20;
+    const agiNorm = clampPillar(pilares.agilidade) / 20;
+    const desNorm = clampPillar(pilares.destreza) / 20;
+    const vitNorm = clampPillar(pilares.vitalidade) / 20;
+    const intNorm = clampPillar(pilares.inteligencia) / 20;
+
+    let aggression = 0.45 + (forcaNorm * 0.22) + (agiNorm * 0.14) - (intNorm * 0.08);
+    let guardRate = 0.22 + (desNorm * 0.20) + (vitNorm * 0.14);
+    let parryRate = 0.06 + (desNorm * 0.12) + (intNorm * 0.10);
+    let kickBias = 0.32 + (forcaNorm * 0.14) + (vitNorm * 0.08);
+    let kneeBias = 0.20 + (forcaNorm * 0.14);
+    let specialRate = 0.35 + (intNorm * 0.25);
+    let reactionMs = Math.round(370 - (agiNorm * 95) - (intNorm * 65));
+    let estiloLabel = 'Equilibrado do Tatame';
+
+    if (archId.includes('tanque') || archId.includes('forca+vitalidade')) {
+        aggression += 0.12;
+        guardRate += 0.10;
+        kneeBias += 0.15;
+        estiloLabel = 'Pressão e Clinch Pesado';
+    } else if (archId.includes('estrategista') || archId.includes('destreza+inteligencia')) {
+        guardRate += 0.12;
+        parryRate += 0.10;
+        aggression -= 0.06;
+        estiloLabel = 'Contra-Ataque Tático';
+    } else if (archId.includes('sniper') || archId.includes('agilidade+destreza')) {
+        aggression += 0.06;
+        kickBias += 0.08;
+        reactionMs -= 25;
+        estiloLabel = 'Velocidade e Precisão';
+    } else if (archId.includes('relampago') || archId.includes('agilidade')) {
+        aggression += 0.10;
+        reactionMs -= 30;
+        estiloLabel = 'Ritmo Acelerado';
+    }
+
+    const clamp01 = (v, min = 0.05, max = 0.92) => Number(Math.max(min, Math.min(max, v)).toFixed(3));
+
+    return {
+        estilo_label: estiloLabel,
+        aggression: clamp01(aggression, 0.25, 0.88),
+        guardRate: clamp01(guardRate, 0.15, 0.72),
+        parryRate: clamp01(parryRate, 0.04, 0.42),
+        kickBias: clamp01(kickBias, 0.20, 0.65),
+        kneeBias: clamp01(kneeBias, 0.12, 0.55),
+        specialRate: clamp01(specialRate, 0.25, 0.90),
+        reactionMs: Math.max(140, Math.min(440, Math.round(reactionMs)))
+    };
+}
+
+/**
+ * Gera dica construtiva pós-luta conectada aos pilares reais avaliados pelo professor.
+ */
+function generateTrainingTip(playerProfile = {}, opponentProfile = {}, won = false) {
+    const pPilares = playerProfile.pilares || NOVICE_PILLARS;
+    const oPilares = opponentProfile.pilares || NOVICE_PILLARS;
+
+    if (!playerProfile.avaliado_pelo_professor) {
+        return 'Você lutou com a ficha base de Novato (6/20). Peça ao seu professor uma Avaliação RPG no tatame para desbloquear sua força, agilidade e precisão reais!';
+    }
+
+    const pillarNames = {
+        inteligencia: 'Inteligência (INT)',
+        destreza: 'Destreza (DES)',
+        agilidade: 'Agilidade (AGI)',
+        forca: 'Força (FOR)',
+        vitalidade: 'Vitalidade (VIT)'
+    };
+
+    let worstDiff = -Infinity;
+    let worstKey = null;
+    let lowestKey = 'vitalidade';
+    let lowestVal = Infinity;
+
+    for (const key of Object.keys(pillarNames)) {
+        const pv = clampPillar(pPilares[key]);
+        const ov = clampPillar(oPilares[key]);
+        const diff = ov - pv;
+        if (diff > worstDiff) {
+            worstDiff = diff;
+            worstKey = key;
+        }
+        if (pv < lowestVal) {
+            lowestVal = pv;
+            lowestKey = key;
+        }
+    }
+
+    if (!won && worstKey && worstDiff >= 1.5) {
+        return `Seu adversário teve vantagem em ${pillarNames[worstKey]} (${clampPillar(oPilares[worstKey]).toFixed(1)} vs ${clampPillar(pPilares[worstKey]).toFixed(1)}). ${PILLAR_TIPS[worstKey]}`;
+    }
+
+    if (won) {
+        return `Boa vitória usando técnica e leitura! Para evoluir ainda mais na próxima avaliação do professor: ${PILLAR_TIPS[lowestKey]}`;
+    }
+
+    return PILLAR_TIPS[lowestKey];
+}
+
+/**
+ * Valida telemetria e placar enviados ao finalizar uma partida na Arena.
+ */
+function validateMatchResultPayload(payload = {}, pendingSession = null) {
+    if (!pendingSession) {
+        return { valid: false, error: 'Sessão de combate inválida, expirada ou já encerrada.' };
+    }
+
+    const token = typeof payload.match_token === 'string' ? payload.match_token.trim() : '';
+    if (!token || token !== pendingSession.match_token) {
+        return { valid: false, error: 'Token de combate inválido.' };
+    }
+
+    const roundsVencidos = parseInt(payload.rounds_vencidos, 10);
+    const roundsPerdidos = parseInt(payload.rounds_perdidos, 10);
+    if (!Number.isInteger(roundsVencidos) || !Number.isInteger(roundsPerdidos)) {
+        return { valid: false, error: 'Placar de rounds inválido.' };
+    }
+    if (roundsVencidos < 0 || roundsVencidos > 2 || roundsPerdidos < 0 || roundsPerdidos > 2) {
+        return { valid: false, error: 'Quantidade de rounds fora do limite permitido (0 a 2).' };
+    }
+    if ((roundsVencidos === 2 && roundsPerdidos === 2) || (roundsVencidos < 2 && roundsPerdidos < 2)) {
+        return { valid: false, error: 'A luta deve encerrar quando um lutador vencer 2 rounds.' };
+    }
+
+    const duracao = parseInt(payload.duracao_segundos, 10);
+    if (!Number.isInteger(duracao) || duracao < 4 || duracao > 600) {
+        return { valid: false, error: 'Duração da partida fora dos limites válidos (4s a 600s).' };
+    }
+
+    const sanitizeInt = (v, max) => {
+        const n = parseInt(v ?? 0, 10);
+        if (!Number.isInteger(n) || n < 0) return 0;
+        return Math.min(max, n);
+    };
+
+    const parries = sanitizeInt(payload.parries, 80);
+    const criticos = sanitizeInt(payload.criticos, 120);
+    const especiaisUsados = sanitizeInt(payload.especiais_usados, 20);
+    const danoCausado = sanitizeInt(payload.dano_causado, 900);
+
+    const vencedorLado = roundsVencidos === 2 ? 'desafiante' : 'oponente';
+
+    return {
+        valid: true,
+        data: {
+            vencedor_lado: vencedorLado,
+            venceu: vencedorLado === 'desafiante',
+            rounds_desafiante: roundsVencidos,
+            rounds_oponente: roundsPerdidos,
+            duracao_segundos: duracao,
+            parries,
+            criticos,
+            especiais_usados: especiaisUsados,
+            dano_causado: danoCausado
+        }
+    };
+}
+
+class ArenaCombatService {
+    constructor() {
+        this.tablesEnsured = false;
+        this.cache = null;
+        this.cacheAt = 0;
+        this.pendingMatches = new Map();
+    }
+
+    invalidateCache() {
+        this.cache = null;
+        this.cacheAt = 0;
+    }
+
+    async ensureTables() {
+        if (this.tablesEnsured) return;
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS configuracoes_arena (
+                id INT UNSIGNED PRIMARY KEY DEFAULT 1,
+                arena_ativo TINYINT(1) NOT NULL DEFAULT 1,
+                limite_diario_lutas INT UNSIGNED NOT NULL DEFAULT 10,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        `);
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS arena_preferencias_aluno (
+                aluno_id BIGINT UNSIGNED PRIMARY KEY,
+                aceitar_desafios TINYINT(1) NOT NULL DEFAULT 1,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        `);
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS arena_partidas (
+                id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                desafiante_id BIGINT UNSIGNED NOT NULL,
+                oponente_id BIGINT UNSIGNED NULL,
+                oponente_tipo ENUM('aluno', 'sparring_ia') NOT NULL DEFAULT 'aluno',
+                vencedor_lado ENUM('desafiante', 'oponente') NOT NULL,
+                rounds_desafiante TINYINT UNSIGNED NOT NULL,
+                rounds_oponente TINYINT UNSIGNED NOT NULL,
+                duracao_segundos SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+                parries SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+                criticos SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+                especiais_usados SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+                dano_causado INT UNSIGNED NOT NULL DEFAULT 0,
+                desafio_revanche_visto TINYINT(1) NOT NULL DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_arena_desafiante_data (desafiante_id, created_at),
+                INDEX idx_arena_oponente_revanche (oponente_id, desafio_revanche_visto, created_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        `);
+        this.tablesEnsured = true;
+    }
+
+    async getConfig() {
+        if (this.cache && (Date.now() - this.cacheAt) < CACHE_TTL_MS) {
+            return { ...this.cache };
+        }
+        try {
+            await this.ensureTables();
+            const [rows] = await pool.query(
+                'SELECT arena_ativo, limite_diario_lutas FROM configuracoes_arena WHERE id = 1 LIMIT 1'
+            );
+            const normalized = rows.length > 0
+                ? normalizeArenaConfig(rows[0], DEFAULT_ARENA_CONFIG)
+                : { ...DEFAULT_ARENA_CONFIG };
+            this.cache = normalized;
+            this.cacheAt = Date.now();
+            return { ...normalized };
+        } catch (err) {
+            console.warn('[ArenaCombat] Aviso ao ler configuração (usando padrão):', err.message);
+            return { ...DEFAULT_ARENA_CONFIG };
+        }
+    }
+
+    async saveConfig(payload = {}) {
+        const current = await this.getConfig();
+        const normalized = normalizeArenaConfig(payload, current);
+        await this.ensureTables();
+        await pool.query(
+            `INSERT INTO configuracoes_arena (id, arena_ativo, limite_diario_lutas)
+             VALUES (1, ?, ?)
+             ON DUPLICATE KEY UPDATE
+                arena_ativo = VALUES(arena_ativo),
+                limite_diario_lutas = VALUES(limite_diario_lutas)`,
+            [normalized.arena_ativo ? 1 : 0, normalized.limite_diario_lutas]
+        );
+        this.cache = normalized;
+        this.cacheAt = Date.now();
+        return { ...normalized };
+    }
+
+    async getAdminStats() {
+        try {
+            await this.ensureTables();
+            const hojeIso = getBahiaDateIso();
+            const [rows] = await pool.query(
+                `SELECT
+                    COUNT(*) AS total_lutas,
+                    SUM(CASE WHEN DATE(CONVERT_TZ(created_at, '+00:00', '-03:00')) = ? THEN 1 ELSE 0 END) AS lutas_hoje
+                 FROM arena_partidas`,
+                [hojeIso]
+            );
+            return {
+                total_lutas: Number(rows[0]?.total_lutas || 0),
+                lutas_hoje: Number(rows[0]?.lutas_hoje || 0)
+            };
+        } catch {
+            return { total_lutas: 0, lutas_hoje: 0 };
+        }
+    }
+
+    async countTodayMatches(alunoId) {
+        const aid = parseInt(alunoId, 10);
+        if (!Number.isInteger(aid) || aid <= 0) return 0;
+        try {
+            await this.ensureTables();
+            const hojeIso = getBahiaDateIso();
+            const [rows] = await pool.query(
+                `SELECT COUNT(*) AS total
+                 FROM arena_partidas
+                 WHERE desafiante_id = ?
+                   AND DATE(CONVERT_TZ(created_at, '+00:00', '-03:00')) = ?`,
+                [aid, hojeIso]
+            );
+            return Number(rows[0]?.total || 0);
+        } catch {
+            return 0;
+        }
+    }
+
+    _pruneExpiredMatches() {
+        const now = Date.now();
+        for (const [token, session] of this.pendingMatches.entries()) {
+            if (!session || (now - session.createdAtMs) > MATCH_SESSION_TTL_MS) {
+                this.pendingMatches.delete(token);
+            }
+        }
+    }
+
+    createMatchSession({ desafianteId, oponenteId = null, oponenteTipo = 'aluno', playerProfile, opponentProfile }) {
+        this._pruneExpiredMatches();
+        const matchToken = crypto.randomBytes(24).toString('hex');
+        const session = {
+            match_token: matchToken,
+            desafiante_id: Number(desafianteId),
+            oponente_id: oponenteId ? Number(oponenteId) : null,
+            oponente_tipo: oponenteTipo === 'sparring_ia' ? 'sparring_ia' : 'aluno',
+            player_profile: playerProfile || null,
+            opponent_profile: opponentProfile || null,
+            createdAtMs: Date.now()
+        };
+        this.pendingMatches.set(matchToken, session);
+        return session;
+    }
+
+    consumeMatchSession(token, desafianteId) {
+        this._pruneExpiredMatches();
+        const cleanToken = typeof token === 'string' ? token.trim() : '';
+        if (!cleanToken) return null;
+        const session = this.pendingMatches.get(cleanToken);
+        if (!session) return null;
+        if (Number(session.desafiante_id) !== Number(desafianteId)) {
+            return null;
+        }
+        this.pendingMatches.delete(cleanToken);
+        return session;
+    }
+
+    resetForTests() {
+        this.invalidateCache();
+        this.pendingMatches.clear();
+    }
+}
+
+const arenaCombatService = new ArenaCombatService();
+
+module.exports = {
+    ARENA_URL,
+    DEFAULT_ARENA_CONFIG,
+    NOVICE_PILLARS,
+    normalizeArenaConfig,
+    mapRpgToFighterStats,
+    deriveAiProfile,
+    generateTrainingTip,
+    validateMatchResultPayload,
+    getBahiaDateIso,
+    ArenaCombatService,
+    arenaCombatService
+};

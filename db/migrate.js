@@ -975,6 +975,43 @@ async function runMigrations() {
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
         `);
 
+        // Garante tabelas da Arena 8-Bit PRO COMBATE
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS configuracoes_arena (
+                id INT UNSIGNED PRIMARY KEY DEFAULT 1,
+                arena_ativo TINYINT(1) NOT NULL DEFAULT 1,
+                limite_diario_lutas INT UNSIGNED NOT NULL DEFAULT 10,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        `);
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS arena_preferencias_aluno (
+                aluno_id BIGINT UNSIGNED PRIMARY KEY,
+                aceitar_desafios TINYINT(1) NOT NULL DEFAULT 1,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        `);
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS arena_partidas (
+                id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                desafiante_id BIGINT UNSIGNED NOT NULL,
+                oponente_id BIGINT UNSIGNED NULL,
+                oponente_tipo ENUM('aluno', 'sparring_ia') NOT NULL DEFAULT 'aluno',
+                vencedor_lado ENUM('desafiante', 'oponente') NOT NULL,
+                rounds_desafiante TINYINT UNSIGNED NOT NULL,
+                rounds_oponente TINYINT UNSIGNED NOT NULL,
+                duracao_segundos SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+                parries SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+                criticos SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+                especiais_usados SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+                dano_causado INT UNSIGNED NOT NULL DEFAULT 0,
+                desafio_revanche_visto TINYINT(1) NOT NULL DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_arena_desafiante_data (desafiante_id, created_at),
+                INDEX idx_arena_oponente_revanche (oponente_id, desafio_revanche_visto, created_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        `);
+
         console.log('✅ Schema do banco de dados sincronizado com sucesso!');
     } catch (err) {
         console.error('❌ Erro ao executar migrations:', err.message);

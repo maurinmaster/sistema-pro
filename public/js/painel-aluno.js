@@ -232,6 +232,19 @@ const PainelAlunoApp = {
             }
         });
 
+        // Arena 8-Bit PRO COMBATE (Atributos RPG)
+        document.getElementById('btn-abrir-arena-combate')?.addEventListener('click', () => {
+            this.abrirArenaCombate();
+        });
+        document.getElementById('btn-fechar-modal-arena')?.addEventListener('click', () => {
+            this.fecharArenaCombate();
+        });
+        document.getElementById('modal-arena-combate')?.addEventListener('click', (e) => {
+            if (e.target && e.target.id === 'modal-arena-combate') {
+                this.fecharArenaCombate();
+            }
+        });
+
         document.getElementById('btn-convocacao-ciente')?.addEventListener('click', () => {
             this.confirmarCienciaExame();
         });
@@ -792,6 +805,9 @@ const PainelAlunoApp = {
 
         // 3.2. Guia Interativo 8-Bit Muay Thai (Card na Wiki + Balão Flutuante único)
         this.renderGuiaInterativoUI(data.guia_interativo, data.aluno);
+
+        // 3.3. Arena 8-Bit PRO COMBATE (Card de entrada com atributos RPG)
+        this.renderArenaEntryUI(data.arena_combate);
 
         // 4. Card Inferior: Avisos / Próximo Compromisso (Upcoming)
         if (avisos_campanhas && avisos_campanhas.length > 0) {
@@ -5797,6 +5813,70 @@ const PainelAlunoApp = {
         const iframe = document.getElementById('iframe-guia-interativo');
         if (iframe) iframe.src = 'about:blank';
         if (modal) modal.style.display = 'none';
+    },
+
+    renderArenaEntryUI(arenaCfg) {
+        const card = document.getElementById('portal-arena-entry-card');
+        if (!card) return;
+
+        if (!arenaCfg || !arenaCfg.arena_ativo) {
+            card.style.display = 'none';
+            return;
+        }
+
+        card.style.display = 'flex';
+        const revBadge = document.getElementById('portal-arena-revanche-badge');
+        const revCount = Number(arenaCfg.revanches_pendentes || 0);
+        if (revBadge) {
+            if (revCount > 0) {
+                revBadge.textContent = `${revCount} ${revCount === 1 ? 'revanche pendente' : 'revanches pendentes'}`;
+                revBadge.style.display = 'inline-block';
+            } else {
+                revBadge.style.display = 'none';
+            }
+        }
+
+        const recordEl = document.getElementById('portal-arena-record');
+        if (recordEl) {
+            const v = Number(arenaCfg.vitorias || 0);
+            const d = Number(arenaCfg.derrotas || 0);
+            recordEl.textContent = (v + d) > 0
+                ? `Placar da temporada: ${v}V - ${d}D • Atributos da avaliação RPG do professor`
+                : 'Desafie colegas usando sua Força, Agilidade e Destreza da avaliação RPG!';
+        }
+
+        const extLink = document.getElementById('link-arena-nova-aba');
+        if (extLink) {
+            const urlParams = new URLSearchParams(window.location.search);
+            const qAlunoId = urlParams.get('aluno_id');
+            const baseUrl = this.sanitizeUrl(arenaCfg.url || '/arena-muay-thai/') || '/arena-muay-thai/';
+            extLink.href = qAlunoId ? `${baseUrl}?aluno_id=${encodeURIComponent(qAlunoId)}` : baseUrl;
+        }
+    },
+
+    abrirArenaCombate() {
+        const arenaCfg = this.alunoData?.arena_combate;
+        if (arenaCfg && !arenaCfg.arena_ativo) {
+            this.showToast('A Arena 8-Bit está temporariamente desativada pela academia.', 'warning');
+            return;
+        }
+        const urlParams = new URLSearchParams(window.location.search);
+        const qAlunoId = urlParams.get('aluno_id');
+        const baseUrl = this.sanitizeUrl(arenaCfg?.url || '/arena-muay-thai/') || '/arena-muay-thai/';
+        const finalUrl = qAlunoId ? `${baseUrl}?aluno_id=${encodeURIComponent(qAlunoId)}` : baseUrl;
+
+        const modal = document.getElementById('modal-arena-combate');
+        const iframe = document.getElementById('iframe-arena-combate');
+        if (iframe) iframe.src = finalUrl;
+        if (modal) modal.style.display = 'flex';
+    },
+
+    fecharArenaCombate() {
+        const modal = document.getElementById('modal-arena-combate');
+        const iframe = document.getElementById('iframe-arena-combate');
+        if (iframe) iframe.src = 'about:blank';
+        if (modal) modal.style.display = 'none';
+        this.loadDashboardData();
     },
 
     abrirModalConvocacao(exame, graduacao, aluno) {

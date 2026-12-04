@@ -5040,6 +5040,13 @@ img.aluno-avatar-zoomable:hover {
     margin-top: 2px;
 }
 
+.admin-guia-toggle-item input[type="number"] {
+    padding: 6px 8px;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+
 
 
 

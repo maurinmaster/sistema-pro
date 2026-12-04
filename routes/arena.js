@@ -1,0 +1,634 @@
+const express = require('express');
+const pool = require('../db/connection');
+const { authenticateToken, authorizeRoles } = require('../middlewares/auth');
+const rpgEvaluationService = require('../services/rpgEvaluationService');
+const {
+    ARENA_URL,
+    mapRpgToFighterStats,
+    deriveAiProfile,
+    generateTrainingTip,
+    validateMatchResultPayload,
+    arenaCombatService
+} = require('../services/arenaCombatService');
+
+const adminRouter = express.Router();
+const alunoRouter = express.Router();
+
+const GLOVE_COLOR_MAP = {
+    padrao: '#ef4444',
+    rubro_pro: '#b91c1c',
+    gold_champion: '#f59e0b',
+    dark_elite: '#475569'
+};
+
+function resolveGloveColor(avatarLuva) {
+    return GLOVE_COLOR_MAP[String(avatarLuva || '').trim()] || '#ef4444';
+}
+
+function resolveArenaActor(req) {
+    if (!req.user) return { alunoId: null, isStaff: false };
+    const cargo = String(req.user.cargo || '').toLowerCase();
+    if (cargo === 'aluno') {
+        const ownId = parseInt(req.user.aluno_id || req.user.id, 10);
+        return { alunoId: (!Number.isNaN(ownId) && ownId > 0) ? ownId : null, isStaff: false };
+    }
+    if (['admin', 'professor', 'recepcao'].includes(cargo)) {
+        const rawTarget = req.query?.aluno_id ?? req.body?.aluno_id;
+        const parsed = parseInt(rawTarget, 10);
+        return {
+            alunoId: (!Number.isNaN(parsed) && parsed > 0) ? parsed : null,
+            isStaff: true
+        };
+    }
+    return { alunoId: null, isStaff: false };
+}
+
+function formatFighterResponse(alunoRow, rpgNormalized) {
+    const stats = mapRpgToFighterStats(rpgNormalized);
+    const fullName = String(alunoRow.nome_completo || 'Atleta').trim();
+    const firstName = fullName.split(/\s+/)[0] || 'Atleta';
+    const shortName = fullName.split(/\s+/).slice(0, 2).join(' ') || firstName;
+
+    return {
+        id: Number(alunoRow.id),
+        nome_completo: fullName,
+        primeiro_nome: firstName,
+        nome_curto: shortName,
+        prajied_nome: alunoRow.prajied_nome || 'Iniciante',
+        prajied_cor: alunoRow.prajied_cor || '#e2e8f0',
+        prajied_cor_sec: alunoRow.prajied_cor_sec || alunoRow.prajied_cor || '#e2e8f0',
+        luva_id: alunoRow.avatar_luva || 'padrao',
+        luva_cor: resolveGloveColor(alunoRow.avatar_luva),
+        tom_pele: alunoRow.avatar_tom || 'branca',
+        genero: alunoRow.genero || 'M',
+        titulo_ativo: alunoRow.titulo_ativo || 'Atleta PRO COMBATE',
+        ...stats
+    };
+}
+
+async function fetchLatestRpgByAlunoIds(alunoIds = []) {
+    const cleanIds = Array.from(new Set(alunoIds.map(id => parseInt(id, 10)).filter(id => Number.isInteger(id) && id > 0)));
+    const map = new Map();
+    if (cleanIds.length === 0) return map;
+
+    const placeholders = cleanIds.map(() => '?').join(', ');
+    const [rows] = await pool.query(`
+        SELECT aad.id, aad.aluno_id, aad.data_avaliacao, aad.modelo_avaliacao, aad.apto_sparring,
+               aad.score_inteligencia, aad.score_destreza, aad.score_agilidade,
+               aad.score_forca, aad.score_vitalidade, aad.score_total,
+               aad.rank_combate, aad.rank_titulo, aad.criterios_json,
+               aad.nota_clinch, aad.nota_socos, aad.nota_chutes, aad.nota_postura,
+               aad.nota_clinch_sparring, aad.nota_condicionamento, aad.observacoes
+        FROM aluno_avaliacoes_desempenho aad
+        WHERE aad.aluno_id IN (${placeholders})
+          AND (aad.modelo_avaliacao = 'rpg_muay_thai_v1' OR aad.modelo_avaliacao LIKE 'rpg_%')
+        ORDER BY aad.data_avaliacao DESC, aad.id DESC
+    `, cleanIds);
+
+    for (const row of rows) {
+        const aid = Number(row.aluno_id);
+        if (!map.has(aid)) {
+            map.set(aid, rpgEvaluationService.normalizeRpgRow(row));
+        }
+    }
+    return map;
+}
+
+async function fetchAlunoWithBelt(alunoId) {
+    const [rows] = await pool.query(`
+        SELECT a.id, a.nome_completo, a.genero, a.avatar_tom, a.avatar_luva, a.titulo_ativo,
+               COALESCE(ap.aceitar_desafios, 1) AS aceitar_desafios,
+               gn.nome AS prajied_nome,
+               gn.cor_hex_primaria AS prajied_cor,
+               gn.cor_hex_secundaria AS prajied_cor_sec
+        FROM alunos a
+        LEFT JOIN arena_preferencias_aluno ap ON ap.aluno_id = a.id
+        LEFT JOIN aluno_graduacoes ag ON ag.id = (
+            SELECT ag2.id
+            FROM aluno_graduacoes ag2
+            WHERE ag2.aluno_id = a.id AND ag2.atual = 1
+            ORDER BY ag2.id DESC
+            LIMIT 1
+        )
+        LEFT JOIN graduacoes_niveis gn ON gn.id = ag.graduacao_nivel_id
+        WHERE a.id = ? AND a.status != 'inativo' AND a.deleted_at IS NULL
+        LIMIT 1
+    `, [alunoId]);
+    return rows[0] || null;
+}
+
+function buildSparringBotProfile(playerProfile) {
+    const p = playerProfile?.pilares || { inteligencia: 8, destreza: 8, agilidade: 8, forca: 8, vitalidade: 8 };
+    const avg = (p.inteligencia + p.destreza + p.agilidade + p.forca + p.vitalidade) / 5;
+    const clampBot = (val) => Math.max(5, Math.min(18, Number(val.toFixed(1))));
+    const botRow = {
+        is_rpg: true,
+        pilares: {
+            inteligencia: clampBot(avg),
+            destreza: clampBot(avg + 0.5),
+            agilidade: clampBot(avg),
+            forca: clampBot(avg + 0.5),
+            vitalidade: clampBot(avg + 1)
+        }
+    };
+    const stats = mapRpgToFighterStats(botRow);
+    return {
+        id: null,
+        nome_completo: 'Mestre Sombra (Sparring IA)',
+        primeiro_nome: 'Sombra',
+        nome_curto: 'Mestre Sombra',
+        prajied_nome: 'Sparring do Tatame',
+        prajied_cor: '#f59e0b',
+        prajied_cor_sec: '#ef4444',
+        luva_id: 'dark_elite',
+        luva_cor: '#f59e0b',
+        tom_pele: 'negra',
+        genero: 'M',
+        titulo_ativo: 'Sparring Oficial',
+        ...stats
+    };
+}
+
+// =========================================================================
+// ROTAS ADMINISTRATIVAS (/api/arena)
+// =========================================================================
+
+// GET /api/arena/config - Lê configuração atual da Arena e estatísticas de lutas
+adminRouter.get('/config', authenticateToken, authorizeRoles('admin', 'professor'), async (req, res) => {
+    try {
+        const [cfg, stats] = await Promise.all([
+            arenaCombatService.getConfig(),
+            arenaCombatService.getAdminStats()
+        ]);
+        res.json({
+            success: true,
+            data: {
+                ...cfg,
+                ...stats,
+                url: ARENA_URL
+            }
+        });
+    } catch (err) {
+        console.error('[ArenaAdmin] Erro ao consultar configuração:', err);
+        res.status(500).json({ success: false, error: 'Erro interno ao consultar configuração da Arena.' });
+    }
+});
+
+// PUT /api/arena/config - Habilita/desabilita a Arena e ajusta o limite diário (apenas admin)
+adminRouter.put('/config', authenticateToken, authorizeRoles('admin'), async (req, res) => {
+    try {
+        if (!req.body || typeof req.body !== 'object') {
+            return res.status(400).json({ success: false, error: 'Payload inválido.' });
+        }
+        const saved = await arenaCombatService.saveConfig(req.body);
+        const stats = await arenaCombatService.getAdminStats();
+        res.json({
+            success: true,
+            message: 'Configurações da Arena 8-Bit atualizadas!',
+            data: {
+                ...saved,
+                ...stats,
+                url: ARENA_URL
+            }
+        });
+    } catch (err) {
+        console.error('[ArenaAdmin] Erro ao salvar configuração:', err);
+        res.status(500).json({ success: false, error: 'Erro interno ao salvar configuração da Arena.' });
+    }
+});
+
+// =========================================================================
+// ROTAS DO ALUNO (/api/aluno/arena)
+// =========================================================================
+
+// GET /api/aluno/arena/lobby - Carrega ficha do jogador, colegas desafiáveis, revanches e ranking
+alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
+    try {
+        await arenaCombatService.ensureTables();
+        const cfg = await arenaCombatService.getConfig();
+        if (!cfg.arena_ativo) {
+            return res.json({
+                success: true,
+                data: {
+                    arena_ativo: false,
+                    limite_diario_lutas: cfg.limite_diario_lutas
+                }
+            });
+        }
+
+        const { alunoId, isStaff } = resolveActorOrFallback(req);
+        if (!alunoId && !isStaff) {
+            return res.status(401).json({ success: false, error: 'Atleta não autenticado.' });
+        }
+
+        let playerProfile;
+        let aceitarDesafios = true;
+
+        if (alunoId) {
+            const alunoRow = await fetchAlunoWithBelt(alunoId);
+            if (!alunoRow) {
+                return res.status(404).json({ success: false, error: 'Aluno não encontrado ou inativo.' });
+            }
+            aceitarDesafios = Boolean(alunoRow.aceitar_desafios);
+            const rpgMap = await fetchLatestRpgByAlunoIds([alunoId]);
+            playerProfile = formatFighterResponse(alunoRow, rpgMap.get(alunoId) || null);
+        } else {
+            // Pré-visualização de professor/admin sem ?aluno_id=
+            const staffStats = mapRpgToFighterStats({
+                is_rpg: true,
+                pilares: { inteligencia: 14, destreza: 14, agilidade: 13, forca: 14, vitalidade: 14 }
+            });
+            playerProfile = {
+                id: 0,
+                nome_completo: req.user.nome || 'Mestre (Visualização)',
+                primeiro_nome: String(req.user.nome || 'Mestre').split(/\s+/)[0],
+                nome_curto: String(req.user.nome || 'Mestre').split(/\s+/).slice(0, 2).join(' '),
+                prajied_nome: 'Instrutor',
+                prajied_cor: '#f59e0b',
+                prajied_cor_sec: '#ef4444',
+                luva_id: 'gold_champion',
+                luva_cor: '#f59e0b',
+                tom_pele: 'branca',
+                genero: 'M',
+                titulo_ativo: 'Visualização Admin',
+                ...staffStats
+            };
+        }
+
+        // Colegas ativos que aceitam desafios
+        const [colleagueRows] = await pool.query(`
+            SELECT a.id, a.nome_completo, a.genero, a.avatar_tom, a.avatar_luva, a.titulo_ativo,
+                   COALESCE(ap.aceitar_desafios, 1) AS aceitar_desafios,
+                   gn.nome AS prajied_nome,
+                   gn.cor_hex_primaria AS prajied_cor,
+                   gn.cor_hex_secundaria AS prajied_cor_sec
+            FROM alunos a
+            LEFT JOIN arena_preferencias_aluno ap ON ap.aluno_id = a.id
+            LEFT JOIN aluno_graduacoes ag ON ag.id = (
+                SELECT ag2.id
+                FROM aluno_graduacoes ag2
+                WHERE ag2.aluno_id = a.id AND ag2.atual = 1
+                ORDER BY ag2.id DESC
+                LIMIT 1
+            )
+            LEFT JOIN graduacoes_niveis gn ON gn.id = ag.graduacao_nivel_id
+            WHERE a.status != 'inativo'
+              AND a.deleted_at IS NULL
+              AND COALESCE(ap.aceitar_desafios, 1) = 1
+              ${alunoId ? 'AND a.id != ?' : ''}
+            ORDER BY a.nome_completo ASC
+            LIMIT 80
+        `, alunoId ? [alunoId] : []);
+
+        const colleagueIds = colleagueRows.map(c => Number(c.id));
+        const colleaguesRpgMap = await fetchLatestRpgByAlunoIds(colleagueIds);
+        const adversarios = colleagueRows.map(row => {
+            const prof = formatFighterResponse(row, colleaguesRpgMap.get(Number(row.id)) || null);
+            return {
+                ...prof,
+                estilo_ia: deriveAiProfile(prof).estilo_label
+            };
+        });
+
+        // Estatísticas do jogador, revanches recebidas e ranking dos últimos 30 dias
+        let minhasEstatisticas = { vitorias: 0, derrotas: 0, lutas: 0 };
+        let revanches = [];
+        let lutasHoje = 0;
+
+        if (alunoId) {
+            lutasHoje = await arenaCombatService.countTodayMatches(alunoId);
+            const [statsRows] = await pool.query(`
+                SELECT
+                    SUM(CASE
+                        WHEN (desafiante_id = ? AND vencedor_lado = 'desafiante')
+                          OR (oponente_id = ? AND vencedor_lado = 'oponente') THEN 1
+                        ELSE 0
+                    END) AS vitorias,
+                    SUM(CASE
+                        WHEN (desafiante_id = ? AND vencedor_lado = 'oponente')
+                          OR (oponente_id = ? AND vencedor_lado = 'desafiante') THEN 1
+                        ELSE 0
+                    END) AS derrotas
+                FROM arena_partidas
+                WHERE (desafiante_id = ? OR oponente_id = ?)
+                  AND oponente_tipo = 'aluno'
+            `, [alunoId, alunoId, alunoId, alunoId, alunoId, alunoId]);
+
+            const vit = Number(statsRows[0]?.vitorias || 0);
+            const der = Number(statsRows[0]?.derrotas || 0);
+            minhasEstatisticas = { vitorias: vit, derrotas: der, lutas: vit + der };
+
+            const [revRows] = await pool.query(`
+                SELECT ap.id, ap.desafiante_id, ap.vencedor_lado, ap.rounds_desafiante, ap.rounds_oponente,
+                       ap.desafio_revanche_visto, ap.created_at,
+                       a.nome_completo AS desafiante_nome,
+                       gn.nome AS prajied_nome,
+                       gn.cor_hex_primaria AS prajied_cor
+                FROM arena_partidas ap
+                JOIN alunos a ON a.id = ap.desafiante_id AND a.deleted_at IS NULL
+                LEFT JOIN aluno_graduacoes ag ON ag.id = (
+                    SELECT ag2.id FROM aluno_graduacoes ag2
+                    WHERE ag2.aluno_id = a.id AND ag2.atual = 1
+                    ORDER BY ag2.id DESC LIMIT 1
+                )
+                LEFT JOIN graduacoes_niveis gn ON gn.id = ag.graduacao_nivel_id
+                WHERE ap.oponente_id = ?
+                  AND ap.oponente_tipo = 'aluno'
+                ORDER BY ap.id DESC
+                LIMIT 10
+            `, [alunoId]);
+
+            revanches = revRows.map(r => ({
+                id: Number(r.id),
+                desafiante_id: Number(r.desafiante_id),
+                desafiante_nome: r.desafiante_nome,
+                prajied_nome: r.prajied_nome || 'Iniciante',
+                prajied_cor: r.prajied_cor || '#e2e8f0',
+                voce_venceu_fantasma: r.vencedor_lado === 'oponente',
+                placar: `${r.rounds_desafiante} x ${r.rounds_oponente}`,
+                visto: Boolean(r.desafio_revanche_visto),
+                created_at: r.created_at
+            }));
+        }
+
+        // Ranking da Temporada (últimos 30 dias - apenas lutas entre alunos)
+        const [rankingRows] = await pool.query(`
+            SELECT
+                a.id AS aluno_id,
+                a.nome_completo,
+                gn.nome AS prajied_nome,
+                gn.cor_hex_primaria AS prajied_cor,
+                SUM(CASE WHEN ap.vencedor_id = a.id THEN 1 ELSE 0 END) AS vitorias,
+                SUM(CASE WHEN ap.vencedor_id != a.id THEN 1 ELSE 0 END) AS derrotas,
+                COUNT(*) AS total_lutas
+            FROM (
+                SELECT
+                    desafiante_id AS atleta_id,
+                    CASE WHEN vencedor_lado = 'desafiante' THEN desafiante_id ELSE oponente_id END AS vencedor_id
+                FROM arena_partidas
+                WHERE oponente_tipo = 'aluno' AND oponente_id IS NOT NULL
+                  AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
+                UNION ALL
+                SELECT
+                    oponente_id AS atleta_id,
+                    CASE WHEN vencedor_lado = 'desafiante' THEN desafiante_id ELSE oponente_id END AS vencedor_id
+                FROM arena_partidas
+                WHERE oponente_tipo = 'aluno' AND oponente_id IS NOT NULL
+                  AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
+            ) AS ap
+            JOIN alunos a ON a.id = ap.atleta_id AND a.deleted_at IS NULL AND a.status != 'inativo'
+            LEFT JOIN aluno_graduacoes ag ON ag.id = (
+                SELECT ag2.id FROM aluno_graduacoes ag2
+                WHERE ag2.aluno_id = a.id AND ag2.atual = 1
+                ORDER BY ag2.id DESC LIMIT 1
+            )
+            LEFT JOIN graduacoes_niveis gn ON gn.id = ag.graduacao_nivel_id
+            GROUP BY a.id, a.nome_completo, gn.nome, gn.cor_hex_primaria
+            ORDER BY vitorias DESC, derrotas ASC, total_lutas DESC, a.nome_completo ASC
+            LIMIT 10
+        `);
+
+        const ranking = rankingRows.map((r, idx) => ({
+            posicao: idx + 1,
+            aluno_id: Number(r.aluno_id),
+            nome_curto: String(r.nome_completo || 'Atleta').trim().split(/\s+/).slice(0, 2).join(' '),
+            prajied_nome: r.prajied_nome || 'Iniciante',
+            prajied_cor: r.prajied_cor || '#e2e8f0',
+            vitorias: Number(r.vitorias || 0),
+            derrotas: Number(r.derrotas || 0),
+            total_lutas: Number(r.total_lutas || 0)
+        }));
+
+        res.json({
+            success: true,
+            data: {
+                arena_ativo: true,
+                is_staff_preview: isStaff && !alunoId,
+                player: playerProfile,
+                aceitar_desafios: aceitarDesafios,
+                quota: {
+                    lutas_hoje: lutasHoje,
+                    limite_diario: cfg.limite_diario_lutas,
+                    restantes_hoje: Math.max(0, cfg.limite_diario_lutas - lutasHoje)
+                },
+                minhas_estatisticas: minhasEstatisticas,
+                adversarios,
+                revanches,
+                ranking
+            }
+        });
+    } catch (err) {
+        console.error('[ArenaAluno] Erro ao carregar lobby:', err);
+        res.status(500).json({ success: false, error: 'Erro interno ao carregar lobby da Arena.' });
+    }
+});
+
+function resolveActorOrFallback(req) {
+    return resolveArenaActor(req);
+}
+
+// POST /api/aluno/arena/preferencias - Aluno decide se aceita desafios na Arena
+alunoRouter.post('/preferencias', authenticateToken, async (req, res) => {
+    try {
+        const { alunoId } = resolveArenaActor(req);
+        if (!alunoId) {
+            return res.status(400).json({ success: false, error: 'Aluno não identificado.' });
+        }
+        const aceitar = req.body?.aceitar_desafios !== false && req.body?.aceitar_desafios !== 0 && req.body?.aceitar_desafios !== 'false';
+        await arenaCombatService.ensureTables();
+        await pool.query(
+            `INSERT INTO arena_preferencias_aluno (aluno_id, aceitar_desafios)
+             VALUES (?, ?)
+             ON DUPLICATE KEY UPDATE aceitar_desafios = VALUES(aceitar_desafios)`,
+            [alunoId, aceitar ? 1 : 0]
+        );
+        res.json({
+            success: true,
+            data: { aceitar_desafios: aceitar },
+            message: aceitar ? 'Desafios ativados no seu perfil da Arena.' : 'Seu perfil foi ocultado da lista de desafios.'
+        });
+    } catch (err) {
+        console.error('[ArenaAluno] Erro ao salvar preferência:', err);
+        res.status(500).json({ success: false, error: 'Erro interno ao salvar preferência da Arena.' });
+    }
+});
+
+// POST /api/aluno/arena/iniciar - Gera sessão de combate segura com os atributos reais dos lutadores
+alunoRouter.post('/iniciar', authenticateToken, async (req, res) => {
+    try {
+        await arenaCombatService.ensureTables();
+        const cfg = await arenaCombatService.getConfig();
+        if (!cfg.arena_ativo) {
+            return res.status(403).json({ success: false, error: 'A Arena 8-Bit está desativada pela administração.' });
+        }
+
+        const { alunoId, isStaff } = resolveArenaActor(req);
+        if (!alunoId && !isStaff) {
+            return res.status(401).json({ success: false, error: 'Atleta não autenticado.' });
+        }
+
+        const oponenteTipo = req.body?.oponente_tipo === 'sparring_ia' ? 'sparring_ia' : 'aluno';
+        const rawOponenteId = parseInt(req.body?.oponente_id, 10);
+
+        let playerProfile;
+        const effectiveDesafianteId = alunoId || 0;
+
+        if (alunoId) {
+            const lutasHoje = await arenaCombatService.countTodayMatches(alunoId);
+            if (lutasHoje >= cfg.limite_diario_lutas) {
+                return res.status(429).json({
+                    success: false,
+                    error: `Limite diário de ${cfg.limite_diario_lutas} lutas atingido! Descanse e volte amanhã.`
+                });
+            }
+
+            const alunoRow = await fetchAlunoWithBelt(alunoId);
+            if (!alunoRow) {
+                return res.status(404).json({ success: false, error: 'Aluno não encontrado ou inativo.' });
+            }
+            const rpgMap = await fetchLatestRpgByAlunoIds([alunoId]);
+            playerProfile = formatFighterResponse(alunoRow, rpgMap.get(alunoId) || null);
+        } else {
+            const staffStats = mapRpgToFighterStats({
+                is_rpg: true,
+                pilares: { inteligencia: 14, destreza: 14, agilidade: 13, forca: 14, vitalidade: 14 }
+            });
+            playerProfile = {
+                id: 0,
+                nome_completo: req.user.nome || 'Mestre (Visualização)',
+                primeiro_nome: 'Mestre',
+                nome_curto: 'Mestre',
+                prajied_nome: 'Instrutor',
+                prajied_cor: '#f59e0b',
+                prajied_cor_sec: '#ef4444',
+                luva_id: 'gold_champion',
+                luva_cor: '#f59e0b',
+                tom_pele: 'branca',
+                genero: 'M',
+                titulo_ativo: 'Visualização Admin',
+                ...staffStats
+            };
+        }
+
+        let opponentProfile;
+        if (oponenteTipo === 'sparring_ia') {
+            opponentProfile = buildSparringBotProfile(playerProfile);
+        } else {
+            if (Number.isNaN(rawOponenteId) || rawOponenteId <= 0) {
+                return res.status(400).json({ success: false, error: 'Selecione um colega válido para desafiar.' });
+            }
+            if (alunoId && rawOponenteId === alunoId) {
+                return res.status(400).json({ success: false, error: 'Você não pode desafiar a si mesmo. Use o Sparring IA!' });
+            }
+            const oponenteRow = await fetchAlunoWithBelt(rawOponenteId);
+            if (!oponenteRow) {
+                return res.status(404).json({ success: false, error: 'Adversário não encontrado ou inativo.' });
+            }
+            if (!oponenteRow.aceitar_desafios) {
+                return res.status(403).json({ success: false, error: 'Este atleta desativou o recebimento de desafios.' });
+            }
+            const opRpgMap = await fetchLatestRpgByAlunoIds([rawOponenteId]);
+            opponentProfile = formatFighterResponse(oponenteRow, opRpgMap.get(rawOponenteId) || null);
+        }
+
+        const aiProfile = deriveAiProfile(opponentProfile);
+        const session = arenaCombatService.createMatchSession({
+            desafianteId: effectiveDesafianteId,
+            oponenteId: oponenteTipo === 'aluno' ? opponentProfile.id : null,
+            oponenteTipo,
+            playerProfile,
+            opponentProfile
+        });
+
+        res.json({
+            success: true,
+            data: {
+                match_token: session.match_token,
+                player: playerProfile,
+                opponent: opponentProfile,
+                ai_profile: aiProfile
+            }
+        });
+    } catch (err) {
+        console.error('[ArenaAluno] Erro ao iniciar combate:', err);
+        res.status(500).json({ success: false, error: 'Erro interno ao iniciar combate na Arena.' });
+    }
+});
+
+// POST /api/aluno/arena/finalizar - Valida sessão e registra resultado e dica de treino
+alunoRouter.post('/finalizar', authenticateToken, async (req, res) => {
+    try {
+        await arenaCombatService.ensureTables();
+        const { alunoId, isStaff } = resolveArenaActor(req);
+        if (!alunoId && !isStaff) {
+            return res.status(401).json({ success: false, error: 'Atleta não autenticado.' });
+        }
+
+        const effectiveDesafianteId = alunoId || 0;
+        const pendingSession = arenaCombatService.consumeMatchSession(req.body?.match_token, effectiveDesafianteId);
+        const validation = validateMatchResultPayload(req.body || {}, pendingSession);
+        if (!validation.valid) {
+            return res.status(400).json({ success: false, error: validation.error });
+        }
+
+        const d = validation.data;
+        const dicaTreino = generateTrainingTip(pendingSession.player_profile, pendingSession.opponent_profile, d.venceu);
+
+        let partidaId = null;
+        let lutasHoje = 0;
+        const cfg = await arenaCombatService.getConfig();
+
+        if (alunoId) {
+            const [ins] = await pool.query(`
+                INSERT INTO arena_partidas
+                    (desafiante_id, oponente_id, oponente_tipo, vencedor_lado, rounds_desafiante, rounds_oponente,
+                     duracao_segundos, parries, criticos, especiais_usados, dano_causado)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `, [
+                alunoId,
+                pendingSession.oponente_id,
+                pendingSession.oponente_tipo,
+                d.vencedor_lado,
+                d.rounds_desafiante,
+                d.rounds_oponente,
+                d.duracao_segundos,
+                d.parries,
+                d.criticos,
+                d.especiais_usados,
+                d.dano_causado
+            ]);
+            partidaId = ins.insertId;
+
+            if (pendingSession.oponente_id) {
+                await pool.query(
+                    `UPDATE arena_partidas
+                     SET desafio_revanche_visto = 1
+                     WHERE oponente_id = ? AND desafiante_id = ? AND desafio_revanche_visto = 0`,
+                    [alunoId, pendingSession.oponente_id]
+                ).catch(() => {});
+            }
+
+            lutasHoje = await arenaCombatService.countTodayMatches(alunoId);
+        }
+
+        res.json({
+            success: true,
+            data: {
+                partida_id: partidaId,
+                venceu: d.venceu,
+                dica_treino: dicaTreino,
+                lutas_hoje: lutasHoje,
+                limite_diario: cfg.limite_diario_lutas,
+                restantes_hoje: Math.max(0, cfg.limite_diario_lutas - lutasHoje)
+            }
+        });
+    } catch (err) {
+        console.error('[ArenaAluno] Erro ao finalizar combate:', err);
+        res.status(500).json({ success: false, error: 'Erro interno ao registrar resultado do combate.' });
+    }
+});
+
+module.exports = {
+    adminRouter,
+    alunoRouter
+};

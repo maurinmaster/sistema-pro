@@ -4612,15 +4612,169 @@ test('Guia Interativo Muay Thai: Controle Admin, Regra de Balão Único, CSP Sam
     assert.ok(indexHtml.includes('id="admin-guia-interativo-card"'));
     assert.ok(indexHtml.includes('id="cfg-guia-interativo-ativo"'));
     assert.ok(indexHtml.includes('id="cfg-guia-balao-ativo"'));
-    assert.ok(indexHtml.includes('wiki.js?v=4.7'));
+    assert.ok(indexHtml.includes('wiki.js?v=4.8'));
     assert.ok(wikiJs.includes('loadGuiaConfig'));
     assert.ok(painelHtml.includes('id="wiki-spa-guia-card"'));
     assert.ok(painelHtml.includes('id="guia-interativo-balloon"'));
     assert.ok(painelHtml.includes('id="modal-guia-interativo"'));
-    assert.ok(painelHtml.includes('painel-aluno.js?v=7.5'));
+    assert.ok(painelHtml.includes('painel-aluno.js?v=7.6'));
     assert.ok(painelJs.includes('renderGuiaInterativoUI'));
     assert.ok(painelJs.includes('abrirGuiaInterativo'));
     assert.ok(wikiAlunoHtml.includes('id="wiki-page-guia-card"'));
+});
+
+test('Arena 8-Bit PRO COMBATE: Conversão RPG -> Combate, Anti-Trapaça, CSP Same-Origin e RBAC', async () => {
+    const arenaMod = require('../services/arenaCombatService');
+    const {
+        NOVICE_PILLARS,
+        normalizeArenaConfig,
+        mapRpgToFighterStats,
+        deriveAiProfile,
+        generateTrainingTip,
+        validateMatchResultPayload,
+        ArenaCombatService,
+        arenaCombatService
+    } = arenaMod;
+
+    // 1. Conversão RPG -> Combate balanceada (~30% máx. vantagem) e ficha Novato sem avaliação
+    const noviceStats = mapRpgToFighterStats(null);
+    assert.equal(noviceStats.avaliado_pelo_professor, false);
+    assert.deepEqual(noviceStats.pilares, NOVICE_PILLARS);
+    assert.ok(noviceStats.combat_stats.maxHp >= 100 && noviceStats.combat_stats.maxHp <= 135);
+
+    const maxStats = mapRpgToFighterStats({
+        is_rpg: true,
+        pilares: { inteligencia: 20, destreza: 20, agilidade: 20, forca: 20, vitalidade: 20 }
+    });
+    assert.equal(maxStats.avaliado_pelo_professor, true);
+    assert.equal(maxStats.combat_stats.maxHp, 135);
+    assert.equal(maxStats.combat_stats.damageMult, 1.3);
+    assert.equal(maxStats.combat_stats.moveSpeedMult, 1.3);
+    assert.equal(maxStats.combat_stats.parryWindowMs, 200);
+    assert.equal(maxStats.combat_stats.counterBonus, 0.35);
+    assert.ok(maxStats.combat_stats.maxHp > noviceStats.combat_stats.maxHp);
+    assert.ok(maxStats.combat_stats.damageMult > noviceStats.combat_stats.damageMult);
+
+    assert.deepEqual(
+        normalizeArenaConfig({ arena_ativo: false, limite_diario_lutas: 999 }),
+        { arena_ativo: false, limite_diario_lutas: 50 }
+    );
+
+    // 2. Perfil de IA por arquétipo e dica de treino real
+    const aiEstrategista = deriveAiProfile({
+        pilares: { inteligencia: 18, destreza: 17, agilidade: 12, forca: 10, vitalidade: 11 },
+        arquetipo: { id: 'estrategista_cirurgico' }
+    });
+    assert.equal(aiEstrategista.estilo_label, 'Contra-Ataque Tático');
+    assert.ok(aiEstrategista.parryRate > 0.15);
+
+    const tipLoss = generateTrainingTip(
+        { avaliado_pelo_professor: true, pilares: { inteligencia: 8, destreza: 8, agilidade: 7, forca: 8, vitalidade: 8 } },
+        { avaliado_pelo_professor: true, pilares: { inteligencia: 8, destreza: 8, agilidade: 16, forca: 8, vitalidade: 8 } },
+        false
+    );
+    assert.match(tipLoss, /Agilidade \(AGI\)/);
+
+    // 3. Sessão de luta com match_token único (anti-forja / anti-duplicidade)
+    const arenaSvcTest = new ArenaCombatService();
+    const session = arenaSvcTest.createMatchSession({
+        desafianteId: 10,
+        oponenteId: 20,
+        oponenteTipo: 'aluno',
+        playerProfile: noviceStats,
+        opponentProfile: maxStats
+    });
+
+    assert.equal(
+        validateMatchResultPayload({ match_token: session.match_token, rounds_vencidos: 1, rounds_perdidos: 1, duracao_segundos: 30 }, session).valid,
+        false,
+        'Deve exigir que alguém tenha vencido 2 rounds'
+    );
+    assert.equal(
+        validateMatchResultPayload({ match_token: session.match_token, rounds_vencidos: 2, rounds_perdidos: 0, duracao_segundos: 1 }, session).valid,
+        false,
+        'Deve rejeitar luta com duração menor que 4s'
+    );
+
+    const consumed = arenaSvcTest.consumeMatchSession(session.match_token, 10);
+    assert.ok(consumed);
+    const validRes = validateMatchResultPayload({
+        match_token: session.match_token,
+        rounds_vencidos: 2,
+        rounds_perdidos: 1,
+        duracao_segundos: 42,
+        parries: 3,
+        criticos: 4,
+        especiais_usados: 1,
+        dano_causado: 240
+    }, consumed);
+    assert.equal(validRes.valid, true);
+    assert.equal(validRes.data.vencedor_lado, 'desafiante');
+    // Reuso do mesmo token deve retornar null
+    assert.equal(arenaSvcTest.consumeMatchSession(session.match_token, 10), null);
+
+    // 4. RBAC HTTP e CSP/X-Frame-Options dedicados à Arena
+    const origGetConfig = arenaCombatService.getConfig.bind(arenaCombatService);
+    const server = app.listen(0);
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+        assert.equal((await fetch(`${baseUrl}/api/arena/config`)).status, 401);
+        assert.equal((await fetch(`${baseUrl}/api/arena/config`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 401);
+        assert.equal((await fetch(`${baseUrl}/api/aluno/arena/lobby`)).status, 401);
+        assert.equal((await fetch(`${baseUrl}/api/aluno/arena/iniciar`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 401);
+        assert.equal((await fetch(`${baseUrl}/api/aluno/arena/finalizar`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 401);
+
+        const alunoToken = jwt.sign(
+            { id: 90, nome: 'Aluno', cargo: 'aluno', tipo: 'aluno', aluno_id: 90 },
+            JWT_SECRET,
+            { algorithm: 'HS256', expiresIn: '5m' }
+        );
+        const profToken = jwt.sign(
+            { id: 91, nome: 'Professor', cargo: 'professor' },
+            JWT_SECRET,
+            { algorithm: 'HS256', expiresIn: '5m' }
+        );
+
+        assert.equal((await fetch(`${baseUrl}/api/arena/config`, { headers: { Authorization: `Bearer ${alunoToken}` } })).status, 403);
+        assert.equal((await fetch(`${baseUrl}/api/arena/config`, { method: 'PUT', headers: { Authorization: `Bearer ${profToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ arena_ativo: false }) })).status, 403);
+
+        arenaCombatService.getConfig = async () => ({ arena_ativo: true, limite_diario_lutas: 10 });
+        const arenaOk = await fetch(`${baseUrl}/arena-muay-thai/`);
+        assert.equal(arenaOk.status, 200);
+        assert.equal(arenaOk.headers.get('x-frame-options'), 'SAMEORIGIN');
+        assert.ok(arenaOk.headers.get('content-security-policy')?.includes("frame-ancestors 'self'"));
+        const arenaHtml = await arenaOk.text();
+        assert.ok(arenaHtml.includes('ARENA PRO COMBATE 8-BIT'));
+
+        const healthRes = await fetch(`${baseUrl}/api/health`);
+        assert.equal(healthRes.headers.get('x-frame-options'), 'DENY');
+        assert.ok(healthRes.headers.get('content-security-policy')?.includes("frame-ancestors 'none'"));
+
+        arenaCombatService.getConfig = async () => ({ arena_ativo: false, limite_diario_lutas: 10 });
+        const arenaOff = await fetch(`${baseUrl}/arena-muay-thai/`);
+        assert.equal(arenaOff.status, 403);
+    } finally {
+        arenaCombatService.getConfig = origGetConfig;
+        server.close();
+    }
+
+    // 5. Contratos de frontend
+    const indexHtml = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+    const wikiJs = fs.readFileSync(path.join(__dirname, '../public/js/wiki.js'), 'utf8');
+    const painelHtml = fs.readFileSync(path.join(__dirname, '../public/painel-aluno.html'), 'utf8');
+    const painelJs = fs.readFileSync(path.join(__dirname, '../public/js/painel-aluno.js'), 'utf8');
+
+    assert.ok(indexHtml.includes('id="admin-arena-control-card"'));
+    assert.ok(indexHtml.includes('id="cfg-arena-ativa"'));
+    assert.ok(indexHtml.includes('wiki.js?v=4.8'));
+    assert.ok(wikiJs.includes('loadArenaConfig'));
+    assert.ok(painelHtml.includes('id="portal-arena-entry-card"'));
+    assert.ok(painelHtml.includes('id="modal-arena-combate"'));
+    assert.ok(painelHtml.includes('painel-aluno.js?v=7.6'));
+    assert.ok(painelJs.includes('abrirArenaCombate'));
 });
 
 test.after(async () => {

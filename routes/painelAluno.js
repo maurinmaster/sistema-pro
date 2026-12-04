@@ -17,6 +17,7 @@ const rpgEvaluationService = require('../services/rpgEvaluationService');
 const examEligibilityService = require('../services/examEligibilityService');
 const conquistasService = require('../services/conquistasService');
 const { guiaInterativoConfigService, GUIA_INTERATIVO_URL } = require('../services/guiaInterativoConfigService');
+const { arenaCombatService, ARENA_URL } = require('../services/arenaCombatService');
 const { authenticateToken, createRateLimiter, isTokenRevoked } = require('../middlewares/auth');
 const { hasValidImageSignature, validatePhoneInput } = require('../services/domainRules');
 const { persistUploadedFile, removeUploadedFile, resolveOrRestoreUpload } = require('../services/uploadStorage');
@@ -510,7 +511,7 @@ router.get('/meu-painel', optionalAuth, async (req, res) => {
         `, [alunoId]);
 
         // Mapeia EXCLUSIVAMENTE os dados que foram de fato lançados no banco
-        const ultGradPct = graduacoesHistory.length > 0 
+        const ultGradPct = graduacoesHistory.length > 0
             ? parseFloat(graduacoesHistory[0].percentual_obtido) || 0
             : 0;
 
@@ -926,7 +927,7 @@ router.get('/meu-painel', optionalAuth, async (req, res) => {
         // Identifica opções de avatar baseado no gênero e tom
         const isFeminino = String(aluno.genero || '').toUpperCase() === 'F';
         const tomPele = (aluno.avatar_tom === 'negra') ? 'negra' : 'branca';
-        const modeloBase = isFeminino 
+        const modeloBase = isFeminino
             ? (tomPele === 'negra' ? 'mulher-negra.png' : 'mulher-branca.png')
             : (tomPele === 'negra' ? 'homem-negro.png' : 'homem-branco.png');
 
@@ -965,6 +966,41 @@ router.get('/meu-painel', optionalAuth, async (req, res) => {
             guiaInterativoState = await guiaInterativoConfigService.getAlunoGuiaState(aluno.id);
         } catch {
             // Não bloqueia o painel do aluno caso tabela ainda não exista
+        }
+
+        let arenaCombateState = {
+            arena_ativo: true,
+            limite_diario_lutas: 10,
+            revanches_pendentes: 0,
+            vitorias: 0,
+            derrotas: 0,
+            url: ARENA_URL
+        };
+        try {
+            const arenaCfg = await arenaCombatService.getConfig();
+            arenaCombateState.arena_ativo = arenaCfg.arena_ativo;
+            arenaCombateState.limite_diario_lutas = arenaCfg.limite_diario_lutas;
+            const [arenaStatsRows] = await pool.query(`
+                SELECT
+                    SUM(CASE WHEN oponente_id = ? AND desafio_revanche_visto = 0 AND oponente_tipo = 'aluno' THEN 1 ELSE 0 END) AS revanches_pendentes,
+                    SUM(CASE
+                        WHEN oponente_tipo = 'aluno'
+                         AND ((desafiante_id = ? AND vencedor_lado = 'desafiante') OR (oponente_id = ? AND vencedor_lado = 'oponente')) THEN 1
+                        ELSE 0
+                    END) AS vitorias,
+                    SUM(CASE
+                        WHEN oponente_tipo = 'aluno'
+                         AND ((desafiante_id = ? AND vencedor_lado = 'oponente') OR (oponente_id = ? AND vencedor_lado = 'desafiante')) THEN 1
+                        ELSE 0
+                    END) AS derrotas
+                FROM arena_partidas
+                WHERE desafiante_id = ? OR oponente_id = ?
+            `, [aluno.id, aluno.id, aluno.id, aluno.id, aluno.id, aluno.id, aluno.id]);
+            arenaCombateState.revanches_pendentes = Number(arenaStatsRows[0]?.revanches_pendentes || 0);
+            arenaCombateState.vitorias = Number(arenaStatsRows[0]?.vitorias || 0);
+            arenaCombateState.derrotas = Number(arenaStatsRows[0]?.derrotas || 0);
+        } catch {
+            // Não bloqueia o painel caso tabelas da Arena ainda não tenham sido criadas
         }
 
         res.json({
@@ -1179,7 +1215,8 @@ router.get('/meu-painel', optionalAuth, async (req, res) => {
             faixas_progresso: faixasProgresso,
             faixa_atual: faixaAtualObj,
             faixas_anteriores: faixasAnteriores,
-            guia_interativo: guiaInterativoState
+            guia_interativo: guiaInterativoState,
+            arena_combate: arenaCombateState
         });
 
     } catch (err) {
@@ -1763,7 +1800,7 @@ router.put('/skin', optionalAuth, async (req, res) => {
             WHERE id = ?
         `, [cleanTom, cleanCabelo, cleanLuva, cleanTitulo, cleanSkin, alunoId]);
 
-        const modeloBase = isFeminino 
+        const modeloBase = isFeminino
             ? (cleanTom === 'negra' ? 'mulher-negra.png' : 'mulher-branca.png')
             : (cleanTom === 'negra' ? 'homem-negro.png' : 'homem-branco.png');
 

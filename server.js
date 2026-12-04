@@ -5,6 +5,7 @@ const cors = require('cors');
 const path = require('path');
 const { resolveOrRestoreUpload } = require('./services/uploadStorage');
 const { guiaInterativoConfigService } = require('./services/guiaInterativoConfigService');
+const { arenaCombatService } = require('./services/arenaCombatService');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -149,6 +150,33 @@ app.get(['/guia-interativo-muay-thai', '/guia-interativo-muay-thai/', '/guia-int
     }
 });
 
+// Arena 8-Bit PRO COMBATE (controlada pelo Admin e liberada para iframe SAMEORIGIN exclusivamente aqui)
+app.get(['/arena-muay-thai', '/arena-muay-thai/', '/arena-muay-thai/index.html'], async (req, res) => {
+    try {
+        const cfg = await arenaCombatService.getConfig();
+        if (!cfg.arena_ativo) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+            return res.status(403).type('text/html').send(
+                '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><title>Arena Indisponível</title></head>' +
+                '<body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#090d16;color:#f8fafc;font-family:sans-serif;text-align:center;padding:24px;">' +
+                '<div><h2 style="margin:0 0 8px;">Arena 8-Bit Desativada</h2>' +
+                '<p style="color:#94a3b8;margin:0;">A Arena de Combate está temporariamente desabilitada pela administração.</p></div></body></html>'
+            );
+        }
+
+        res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+        res.setHeader(
+            'Content-Security-Policy',
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://ui-avatars.com https://images.unsplash.com; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'"
+        );
+        res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+        return res.sendFile(path.join(__dirname, 'public', 'arena-muay-thai', 'index.html'));
+    } catch (err) {
+        console.error('Erro ao servir Arena 8-Bit:', err);
+        return res.status(500).type('text/plain').send('Erro interno ao carregar Arena.');
+    }
+});
+
 // Arquivos estáticos do frontend Vanilla
 app.use(express.static(path.join(__dirname, 'public'), { index: false }));
 
@@ -188,6 +216,9 @@ const equipeRoutes = require('./routes/equipe');
 app.use('/api/equipe', equipeRoutes);
 const rpgFormulariosRoutes = require('./routes/rpgFormularios');
 app.use('/api/rpg-formularios', rpgFormulariosRoutes);
+const arenaRoutes = require('./routes/arena');
+app.use('/api/arena', arenaRoutes.adminRouter);
+app.use('/api/aluno/arena', arenaRoutes.alunoRouter);
 
 // Webhook unificado Asaas (processa pagamentos de Faturas e Exames em uma única URL)
 app.post('/api/webhook/asaas', async (req, res) => {
@@ -275,6 +306,7 @@ if (process.env.NODE_ENV !== 'test') {
         messageLogService.ensureTable().catch(() => {});
 
         guiaInterativoConfigService.ensureTables().catch(() => {});
+        arenaCombatService.ensureTables().catch(() => {});
     }, 1500);
     if (typeof bootstrapTimer.unref === 'function') {
         bootstrapTimer.unref();

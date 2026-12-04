@@ -1,0 +1,1607 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Arena 8-Bit PRO COMBATE — Muay Thai</title>
+<link rel="stylesheet" href="/guia-interativo-muay-thai/fonts/fonts.css" />
+<style>
+  :root {
+    --bg: #070913;
+    --panel: #11182c;
+    --panel-2: #17213b;
+    --border: #334155;
+    --gold: #ffe34d;
+    --cyan: #38bdf8;
+    --red: #ef4444;
+    --green: #22c55e;
+    --purple: #a855f7;
+    --orange: #f97316;
+    --text: #f8fafc;
+    --muted: #94a3b8;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Nunito', sans-serif;
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+  }
+  .pixel-font { font-family: 'VT323', monospace; letter-spacing: 0.04em; }
+
+  .arena-shell {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    background: radial-gradient(circle at 50% 0%, #172554 0%, #070913 60%);
+  }
+
+  .top-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 10px 16px;
+    background: rgba(15, 23, 42, 0.94);
+    border-bottom: 2px solid #1e293b;
+  }
+  .brand-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .brand-title h1 {
+    margin: 0;
+    font-family: 'VT323', monospace;
+    font-size: 28px;
+    color: var(--gold);
+    text-shadow: 2px 2px 0 #000;
+    line-height: 1;
+  }
+  .brand-title small {
+    display: block;
+    font-size: 11px;
+    color: var(--cyan);
+    font-weight: 700;
+  }
+  .top-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .pill-badge {
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 800;
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    color: #bae6fd;
+  }
+  .btn-8bit {
+    border: 2px solid #475569;
+    background: #1e293b;
+    color: #f8fafc;
+    border-radius: 8px;
+    padding: 6px 12px;
+    font-size: 12.5px;
+    font-weight: 800;
+    cursor: pointer;
+    box-shadow: 0 3px 0 #090d16;
+    transition: transform 0.1s ease;
+  }
+  .btn-8bit:active { transform: translateY(2px); box-shadow: 0 1px 0 #090d16; }
+  .btn-8bit.primary {
+    background: linear-gradient(180deg, #f97316, #dc2626);
+    border-color: #fb923c;
+    color: #fff;
+  }
+  .btn-8bit.cyan {
+    background: linear-gradient(180deg, #0284c7, #0369a1);
+    border-color: #38bdf8;
+    color: #fff;
+  }
+  .btn-8bit:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  .screen { display: none; flex: 1; padding: 14px; max-width: 1160px; width: 100%; margin: 0 auto; }
+  .screen.active { display: flex; flex-direction: column; gap: 14px; }
+
+  /* LOBBY */
+  .lobby-grid {
+    display: grid;
+    grid-template-columns: 330px 1fr;
+    gap: 16px;
+    align-items: start;
+  }
+  @media (max-width: 860px) {
+    .lobby-grid { grid-template-columns: 1fr; }
+  }
+  .card {
+    background: var(--panel);
+    border: 2px solid #28354f;
+    border-radius: 14px;
+    padding: 14px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  }
+  .fighter-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .mini-preview-canvas {
+    width: 72px;
+    height: 72px;
+    background: #090d18;
+    border: 2px solid #334155;
+    border-radius: 10px;
+    image-rendering: pixelated;
+    flex-shrink: 0;
+  }
+  .rank-tag {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 800;
+    background: rgba(250, 204, 21, 0.16);
+    color: var(--gold);
+    border: 1px solid rgba(250, 204, 21, 0.38);
+  }
+  .stat-bar-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 7px;
+    font-size: 12px;
+  }
+  .stat-sigla { width: 32px; font-weight: 800; }
+  .stat-track {
+    flex: 1;
+    height: 9px;
+    background: #0b1020;
+    border-radius: 999px;
+    overflow: hidden;
+    border: 1px solid #243047;
+  }
+  .stat-fill { height: 100%; border-radius: 999px; transition: width 0.3s ease; }
+  .stat-val { width: 42px; text-align: right; font-weight: 800; color: #e2e8f0; }
+
+  .derived-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .derived-chip {
+    background: #0b1120;
+    border: 1px solid #233048;
+    border-radius: 8px;
+    padding: 6px 8px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .derived-chip strong { display: block; font-size: 13px; color: #f8fafc; }
+
+  .rule-note {
+    margin-top: 10px;
+    padding: 9px 10px;
+    border-radius: 10px;
+    background: rgba(34, 197, 94, 0.08);
+    border: 1px solid rgba(34, 197, 94, 0.28);
+    font-size: 11.5px;
+    color: #bbf7d0;
+    line-height: 1.4;
+  }
+
+  .tabs-bar {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+  .tab-btn {
+    padding: 7px 12px;
+    border-radius: 8px;
+    border: 1px solid #334155;
+    background: #0f172a;
+    color: #cbd5e1;
+    font-size: 12.5px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+  .tab-btn.active {
+    background: #1d4ed8;
+    border-color: #60a5fa;
+    color: #fff;
+  }
+
+  .sparring-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 12px;
+    border-radius: 12px;
+    margin-bottom: 12px;
+    background: linear-gradient(135deg, rgba(245, 158, 11, 0.14), rgba(239, 68, 68, 0.12));
+    border: 1px solid rgba(245, 158, 11, 0.4);
+  }
+
+  .search-input {
+    width: 100%;
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: 1px solid #334155;
+    background: #0b1120;
+    color: #f8fafc;
+    font-size: 13px;
+    margin-bottom: 10px;
+  }
+
+  .opponents-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 430px;
+    overflow-y: auto;
+  }
+  .opponent-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: #0c1324;
+    border: 1px solid #243047;
+  }
+  .opponent-meta strong { font-size: 13.5px; color: #f8fafc; }
+  .opponent-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .mini-attrs {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 5px;
+    font-size: 10.5px;
+    font-weight: 800;
+  }
+  .mini-attr-pill {
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.06);
+    color: #e2e8f0;
+  }
+
+  /* VS SCREEN */
+  .vs-card {
+    text-align: center;
+    padding: 20px;
+  }
+  .vs-fighters-row {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 16px;
+    align-items: center;
+    margin-bottom: 18px;
+  }
+  @media (max-width: 640px) {
+    .vs-fighters-row { grid-template-columns: 1fr; }
+  }
+  .vs-word {
+    font-family: 'VT323', monospace;
+    font-size: 54px;
+    color: var(--gold);
+    text-shadow: 3px 3px 0 #dc2626;
+  }
+  .vs-compare-list { max-width: 560px; margin: 0 auto 18px auto; text-align: left; }
+  .vs-compare-row {
+    display: grid;
+    grid-template-columns: 44px 1fr 48px 1fr 44px;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 7px;
+    font-size: 12px;
+    font-weight: 800;
+  }
+
+  /* FIGHT SCREEN */
+  #screen-fight { max-width: 1040px; padding: 10px; }
+  .fight-stage-wrap {
+    position: relative;
+    width: 100%;
+    background: #05070e;
+    border: 3px solid #334155;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+  }
+  #fightCanvas {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    display: block;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+  .touch-controls {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 6px 4px 6px;
+    flex-wrap: wrap;
+  }
+  .pad-group {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .arcade-btn {
+    min-width: 56px;
+    height: 54px;
+    padding: 0 12px;
+    border-radius: 14px;
+    border: 2px solid #475569;
+    background: #1e293b;
+    color: #f8fafc;
+    font-family: 'VT323', monospace;
+    font-size: 22px;
+    font-weight: 700;
+    cursor: pointer;
+    touch-action: none;
+    box-shadow: 0 4px 0 #090d16;
+  }
+  .arcade-btn:active, .arcade-btn.is-down {
+    transform: translateY(3px);
+    box-shadow: 0 1px 0 #090d16;
+    filter: brightness(1.2);
+  }
+  .arcade-btn.atk-jab { background: #1d4ed8; border-color: #60a5fa; }
+  .arcade-btn.atk-kick { background: #b45309; border-color: #fbbf24; }
+  .arcade-btn.atk-knee { background: #9333ea; border-color: #c084fc; }
+  .arcade-btn.atk-def { background: #0f766e; border-color: #2dd4bf; }
+  .arcade-btn.atk-spec { background: linear-gradient(180deg, #ef4444, #b91c1c); border-color: #fde047; color: #fef08a; }
+  .arcade-btn.atk-spec:disabled { opacity: 0.35; cursor: not-allowed; }
+  .controls-hint {
+    text-align: center;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  @media (max-width: 640px) {
+    .arcade-btn { min-width: 48px; height: 48px; font-size: 19px; padding: 0 9px; }
+  }
+
+  /* RESULT SCREEN */
+  .result-card { text-align: center; max-width: 640px; margin: 14px auto; padding: 24px; }
+  .result-banner {
+    font-family: 'VT323', monospace;
+    font-size: 56px;
+    line-height: 1;
+    margin: 0 0 8px 0;
+  }
+  .result-banner.win { color: var(--gold); text-shadow: 3px 3px 0 #15803d; }
+  .result-banner.lose { color: #fca5a5; text-shadow: 3px 3px 0 #7f1d1d; }
+  .result-stats {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    margin: 16px 0;
+  }
+  @media (max-width: 540px) { .result-stats { grid-template-columns: repeat(2, 1fr); } }
+  .result-stat-box {
+    background: #0b1120;
+    border: 1px solid #243047;
+    border-radius: 10px;
+    padding: 8px;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .result-stat-box strong { display: block; font-size: 18px; color: #fff; margin-top: 2px; }
+  .tip-box {
+    background: rgba(56, 189, 248, 0.1);
+    border: 1.5px solid rgba(56, 189, 248, 0.35);
+    border-radius: 12px;
+    padding: 12px 14px;
+    font-size: 13px;
+    color: #e0f2fe;
+    line-height: 1.5;
+    margin-bottom: 18px;
+    text-align: left;
+  }
+</style>
+</head>
+<body>
+<div class="arena-shell">
+  <header class="top-bar">
+    <div class="brand-title">
+      <span style="font-size: 28px;">🥊</span>
+      <div>
+        <h1>ARENA PRO COMBATE 8-BIT</h1>
+        <small>Seus atributos vêm da avaliação oficial do professor</small>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span class="pill-badge" id="quotaBadge">Lutas hoje: --/--</span>
+      <button type="button" class="btn-8bit" id="btnSoundToggle">🔊 Som: ON</button>
+      <button type="button" class="btn-8bit" id="btnRefreshLobby">↻ Atualizar</button>
+    </div>
+  </header>
+
+  <!-- TELA 1: LOBBY -->
+  <section class="screen active" id="screen-lobby">
+    <div id="lobbyLoadingCard" class="card" style="text-align: center; padding: 30px;">
+      Carregando ficha do lutador e adversários da academia...
+    </div>
+
+    <div class="lobby-grid" id="lobbyMainContent" style="display: none;">
+      <!-- Ficha do Jogador -->
+      <aside class="card">
+        <div class="fighter-head">
+          <canvas id="playerPreviewCanvas" class="mini-preview-canvas" width="72" height="72"></canvas>
+          <div style="min-width: 0; flex: 1;">
+            <strong id="playerNameLabel" style="font-size: 16px; display: block;">Atleta</strong>
+            <span id="playerBeltLabel" style="font-size: 12px; color: var(--cyan); display: block;">Prajied</span>
+            <span id="playerRankTag" class="rank-tag" style="margin-top: 4px;">Rank --</span>
+          </div>
+        </div>
+
+        <div id="playerArchetypeBox" style="font-size: 12px; color: #cbd5e1; margin-bottom: 10px;"></div>
+        <div id="playerPilaresBars"></div>
+        <div class="derived-grid" id="playerDerivedStats"></div>
+
+        <div class="rule-note" id="playerEvalNote">
+          Seus atributos sobem apenas nas avaliações oficiais do professor no tatame.
+        </div>
+
+        <label style="display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 12px; color: #cbd5e1; cursor: pointer;">
+          <input type="checkbox" id="chkAceitarDesafios" checked style="width: 16px; height: 16px; accent-color: #22c55e;">
+          <span>Permitir que colegas me desafiem na Arena</span>
+        </label>
+      </aside>
+
+      <!-- Lista de Adversários / Revanches / Ranking -->
+      <main class="card">
+        <div class="tabs-bar">
+          <button type="button" class="tab-btn active" data-lobby-tab="desafiar">⚔️ Desafiar Colegas</button>
+          <button type="button" class="tab-btn" data-lobby-tab="revanches">🔥 Revanches <span id="revanchesCountBadge"></span></button>
+          <button type="button" class="tab-btn" data-lobby-tab="ranking">🏆 Ranking (30d)</button>
+        </div>
+
+        <div id="tab-desafiar">
+          <div class="sparring-banner">
+            <div>
+              <strong style="font-size: 14px; color: #fde68a; display: block;">🥋 Sparring de Treino (IA Oficial)</strong>
+              <span style="font-size: 12px; color: #cbd5e1;">Teste sua evolução e treine timing de defesa/contra-ataque</span>
+            </div>
+            <button type="button" class="btn-8bit primary" id="btnStartSparring">Lutar Sparring IA</button>
+          </div>
+          <input type="text" class="search-input" id="opponentSearchInput" placeholder="Buscar colega por nome ou faixa...">
+          <div class="opponents-list" id="opponentsList"></div>
+        </div>
+
+        <div id="tab-revanches" style="display: none;">
+          <div class="opponents-list" id="revanchesList"></div>
+        </div>
+
+        <div id="tab-ranking" style="display: none;">
+          <div class="opponents-list" id="rankingList"></div>
+        </div>
+      </main>
+    </div>
+  </section>
+
+  <!-- TELA 2: VS -->
+  <section class="screen" id="screen-vs">
+    <div class="card vs-card">
+      <div class="vs-fighters-row">
+        <div>
+          <canvas id="vsPlayerCanvas" width="96" height="96" style="background:#090d18;border:2px solid #38bdf8;border-radius:12px;image-rendering:pixelated;"></canvas>
+          <h3 id="vsPlayerName" style="margin: 8px 0 2px 0;">Você</h3>
+          <small id="vsPlayerMeta" style="color: var(--cyan);"></small>
+        </div>
+        <div class="vs-word">VS</div>
+        <div>
+          <canvas id="vsOpponentCanvas" width="96" height="96" style="background:#090d18;border:2px solid #ef4444;border-radius:12px;image-rendering:pixelated;"></canvas>
+          <h3 id="vsOpponentName" style="margin: 8px 0 2px 0;">Oponente</h3>
+          <small id="vsOpponentMeta" style="color: #fca5a5;"></small>
+        </div>
+      </div>
+
+      <div class="vs-compare-list" id="vsCompareList"></div>
+
+      <div style="display: flex; justify-content: center; gap: 10px; flex-wrap: wrap;">
+        <button type="button" class="btn-8bit" id="btnVsBack">← Voltar</button>
+        <button type="button" class="btn-8bit primary" id="btnStartFightNow" style="font-size: 15px; padding: 10px 22px;">
+          🔔 TOCAR O GONGO (LUTAR!)
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- TELA 3: COMBATE 2D -->
+  <section class="screen" id="screen-fight">
+    <div class="fight-stage-wrap">
+      <canvas id="fightCanvas" width="960" height="540"></canvas>
+    </div>
+
+    <div class="touch-controls">
+      <div class="pad-group">
+        <button type="button" class="arcade-btn" data-hold="left" aria-label="Esquerda">◀</button>
+        <button type="button" class="arcade-btn atk-def" data-hold="guard" aria-label="Defender">🛡️</button>
+        <button type="button" class="arcade-btn" data-tap="jump" aria-label="Pular">▲</button>
+        <button type="button" class="arcade-btn" data-hold="right" aria-label="Direita">▶</button>
+      </div>
+      <div class="pad-group">
+        <button type="button" class="arcade-btn atk-jab" data-tap="jab">SOCO</button>
+        <button type="button" class="arcade-btn atk-kick" data-tap="kick">CHUTE</button>
+        <button type="button" class="arcade-btn atk-knee" data-tap="knee">JOELHO</button>
+        <button type="button" class="arcade-btn atk-spec" id="btnSpecialTouch" data-tap="special" disabled>ESPECIAL</button>
+      </div>
+    </div>
+    <div class="controls-hint">
+      Teclado: ←/→ (ou A/D) mover • ↑/W pular • ↓/S defender (timing exato = PARRY!) • J soco • K chute • L joelhada • Espaço especial
+    </div>
+  </section>
+
+  <!-- TELA 4: PÓS-LUTA -->
+  <section class="screen" id="screen-result">
+    <div class="card result-card">
+      <h2 class="result-banner win" id="resultTitle">VITÓRIA!</h2>
+      <p id="resultScoreText" style="margin: 0; font-size: 15px; color: #cbd5e1;">2 x 0</p>
+
+      <div class="result-stats">
+        <div class="result-stat-box">Parries<strong id="resParries">0</strong></div>
+        <div class="result-stat-box">Críticos<strong id="resCrits">0</strong></div>
+        <div class="result-stat-box">Especiais<strong id="resSpecials">0</strong></div>
+        <div class="result-stat-box">Dano Total<strong id="resDamage">0</strong></div>
+      </div>
+
+      <div class="tip-box">
+        <strong style="color: #38bdf8; display: block; margin-bottom: 4px;">💡 Dica para o Treino Real no Tatame</strong>
+        <span id="resultTrainingTip">Carregando análise dos atributos...</span>
+      </div>
+
+      <div style="display: flex; justify-content: center; gap: 10px; flex-wrap: wrap;">
+        <button type="button" class="btn-8bit cyan" id="btnResultLobby">Voltar ao Lobby</button>
+        <button type="button" class="btn-8bit primary" id="btnResultRematch">Lutar Novamente</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+(() => {
+  const escapeHtml = (str) => {
+    if (str === null || str === undefined) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  };
+
+  const getAuthToken = () => {
+    return localStorage.getItem('auth_token') || localStorage.getItem('kaizen_token') || localStorage.getItem('token') || '';
+  };
+
+  const urlParams = new URLSearchParams(window.location.search);
+  const queryAlunoId = urlParams.get('aluno_id');
+  const buildApiUrl = (path) => {
+    if (!queryAlunoId) return path;
+    const sep = path.includes('?') ? '&' : '?';
+    return `${path}${sep}aluno_id=${encodeURIComponent(queryAlunoId)}`;
+  };
+
+  const apiRequest = async (path, options = {}) => {
+    const token = getAuthToken();
+    const headers = { ...(options.headers || {}) };
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    if (options.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+    const res = await fetch(buildApiUrl(path), { ...options, headers });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.success === false) {
+      throw new Error(data.error || `Erro HTTP ${res.status}`);
+    }
+    return data;
+  };
+
+  // ---------- Áudio 8-Bit Web Audio API ----------
+  const Sound8Bit = {
+    ctx: null,
+    muted: false,
+    init() {
+      if (this.muted) return;
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) this.ctx = new AudioCtx();
+      }
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+    },
+    tone(freq, dur = 0.08, type = 'square', vol = 0.08, slideTo = null) {
+      if (this.muted) return;
+      this.init();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(40, slideTo), now + dur);
+      gain.gain.setValueAtTime(vol, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + dur);
+    },
+    sfx(kind) {
+      if (kind === 'swing') this.tone(360, 0.06, 'triangle', 0.06, 170);
+      else if (kind === 'hit') this.tone(150, 0.11, 'sawtooth', 0.11, 55);
+      else if (kind === 'crit') { this.tone(520, 0.07, 'square', 0.1, 880); setTimeout(() => this.tone(140, 0.12, 'sawtooth', 0.11, 50), 40); }
+      else if (kind === 'block') this.tone(240, 0.06, 'square', 0.06, 160);
+      else if (kind === 'parry') { this.tone(660, 0.07, 'square', 0.1, 1120); setTimeout(() => this.tone(990, 0.12, 'square', 0.09, 1320), 60); }
+      else if (kind === 'special') { this.tone(300, 0.15, 'sawtooth', 0.11, 760); }
+      else if (kind === 'bell') { this.tone(880, 0.28, 'triangle', 0.12, 660); }
+      else if (kind === 'ko') { this.tone(260, 0.35, 'sawtooth', 0.12, 48); }
+    }
+  };
+
+  // ---------- Desenho Pixel Art de Lutador ----------
+  const SKIN_COLORS = {
+    branca: { skin: '#f5c6a5', shadow: '#d69d79' },
+    negra: { skin: '#8d5524', shadow: '#5e3512' }
+  };
+
+  function drawPixelFighter(ctx, cfg) {
+    const {
+      x, y, dir = 1, scale = 3.2,
+      pose = 'idle', prajiedCor = '#e2e8f0', luvaCor = '#ef4444',
+      tomPele = 'branca', isHurt = false, isStunned = false, isParryGlow = false,
+      telegraphWarning = false, animT = 0
+    } = cfg;
+
+    ctx.save();
+    ctx.translate(Math.round(x), Math.round(y));
+    ctx.scale(dir * scale, scale);
+
+    const skinSet = SKIN_COLORS[tomPele === 'negra' ? 'negra' : 'branca'];
+    const skin = isHurt ? '#fca5a5' : skinSet.skin;
+    const shorts = luvaCor || '#ef4444';
+    const bob = pose === 'idle' ? Math.sin(animT * 7) * 0.8 : (pose === 'walk' ? Math.sin(animT * 14) * 1.2 : 0);
+
+    // Sombra no chão
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillRect(-10, -2, 20, 3);
+
+    if (telegraphWarning) {
+      ctx.fillStyle = '#ffe34d';
+      ctx.fillRect(-3, -44, 6, 6);
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(-1, -43, 2, 4);
+    }
+
+    if (pose === 'ko') {
+      ctx.fillStyle = skin;
+      ctx.fillRect(-16, -8, 12, 8);
+      ctx.fillStyle = shorts;
+      ctx.fillRect(-4, -8, 10, 7);
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(6, -7, 10, 5);
+      ctx.restore();
+      return;
+    }
+
+    // Pernas
+    ctx.fillStyle = skin;
+    if (pose === 'kick') {
+      ctx.fillRect(-5, -13, 4, 13);
+      ctx.fillRect(3, -18, 15, 4);
+    } else if (pose === 'knee') {
+      ctx.fillRect(-5, -13, 4, 13);
+      ctx.fillRect(3, -19, 8, 5);
+      ctx.fillRect(8, -15, 4, 7);
+    } else {
+      const stride = pose === 'walk' ? Math.sin(animT * 14) * 3 : 0;
+      ctx.fillRect(-5 - stride, -13, 4, 13);
+      ctx.fillRect(2 + stride, -13, 4, 13);
+    }
+
+    // Short de Muay Thai
+    ctx.fillStyle = shorts;
+    ctx.fillRect(-6, -18 + bob, 13, 6);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(-6, -18 + bob, 13, 2);
+
+    // Tronco
+    ctx.fillStyle = skin;
+    ctx.fillRect(-6, -29 + bob, 12, 11);
+
+    // Prajied no braço (faixa colorida visível)
+    ctx.fillStyle = prajiedCor || '#e2e8f0';
+    ctx.fillRect(-7, -26 + bob, 4, 3);
+
+    // Cabeça e Mongkon/Cabelo
+    ctx.fillStyle = skin;
+    ctx.fillRect(-5, -38 + bob, 10, 9);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(-5, -39 + bob, 10, 3);
+    ctx.fillStyle = prajiedCor || '#ffe34d';
+    ctx.fillRect(-5, -37 + bob, 10, 1.5);
+    // Olho
+    ctx.fillStyle = '#090d16';
+    ctx.fillRect(2, -35 + bob, 2, 2);
+
+    // Braço / Luvas
+    ctx.fillStyle = skin;
+    if (pose === 'guard') {
+      ctx.fillRect(3, -33 + bob, 4, 8);
+      ctx.fillStyle = isParryGlow ? '#38bdf8' : shorts;
+      ctx.fillRect(3, -35 + bob, 6, 6);
+    } else if (pose === 'jab') {
+      ctx.fillRect(3, -28 + bob, 11, 3);
+      ctx.fillStyle = shorts;
+      ctx.fillRect(13, -29 + bob, 6, 5);
+    } else if (pose === 'special') {
+      ctx.fillRect(3, -31 + bob, 12, 4);
+      ctx.fillStyle = '#ffe34d';
+      ctx.fillRect(14, -32 + bob, 7, 6);
+    } else {
+      ctx.fillRect(-7, -25 + bob, 3, 5);
+      ctx.fillRect(4, -27 + bob, 4, 5);
+      ctx.fillStyle = shorts;
+      ctx.fillRect(6, -29 + bob, 5, 5);
+      ctx.fillRect(-6, -24 + bob, 4, 4);
+    }
+
+    if (isStunned) {
+      ctx.fillStyle = '#ffe34d';
+      const sx = Math.sin(animT * 18) * 5;
+      ctx.fillRect(sx - 1, -43, 2, 2);
+      ctx.fillRect(-sx - 1, -43, 2, 2);
+    }
+
+    ctx.restore();
+  }
+
+  // ---------- Estado Global da UI ----------
+  let lobbyData = null;
+  let activeLobbyTab = 'desafiar';
+  let pendingTarget = { oponente_tipo: 'sparring_ia', oponente_id: null };
+  let activeMatch = null;
+  let lastOpponentUsed = null;
+  let rafId = null;
+
+  const screens = {
+    lobby: document.getElementById('screen-lobby'),
+    vs: document.getElementById('screen-vs'),
+    fight: document.getElementById('screen-fight'),
+    result: document.getElementById('screen-result')
+  };
+
+  function showScreen(name) {
+    Object.entries(screens).forEach(([key, el]) => {
+      if (el) el.classList.toggle('active', key === name);
+    });
+  }
+
+  const PILLAR_UI = [
+    { key: 'forca', sigla: 'FOR', cor: '#f97316' },
+    { key: 'agilidade', sigla: 'AGI', cor: '#22c55e' },
+    { key: 'destreza', sigla: 'DES', cor: '#a855f7' },
+    { key: 'vitalidade', sigla: 'VIT', cor: '#ef4444' },
+    { key: 'inteligencia', sigla: 'INT', cor: '#38bdf8' }
+  ];
+
+  function renderPillarBars(pilares) {
+    return PILLAR_UI.map(p => {
+      const val = Number(pilares?.[p.key] ?? 6);
+      const pct = Math.min(100, Math.round((val / 20) * 100));
+      return `
+        <div class="stat-bar-row">
+          <span class="stat-sigla" style="color:${p.cor}">${p.sigla}</span>
+          <div class="stat-track"><div class="stat-fill" style="width:${pct}%;background:${p.cor};"></div></div>
+          <span class="stat-val">${val.toFixed(1)}</span>
+        </div>
+      `;
+    }).join('');
+  }
+
+  async function loadLobby() {
+    const loadCard = document.getElementById('lobbyLoadingCard');
+    const mainEl = document.getElementById('lobbyMainContent');
+    if (loadCard) { loadCard.style.display = 'block'; loadCard.textContent = 'Carregando ficha do lutador e adversários...'; }
+    if (mainEl) mainEl.style.display = 'none';
+
+    try {
+      const res = await apiRequest('/api/aluno/arena/lobby');
+      lobbyData = res.data;
+
+      if (!lobbyData || !lobbyData.arena_ativo) {
+        if (loadCard) {
+          loadCard.innerHTML = '<strong>Arena temporariamente desativada</strong><p style="color:#94a3b8;font-size:13px;">A administração desabilitou a Arena no momento. Volte depois dos treinos!</p>';
+        }
+        return;
+      }
+
+      if (loadCard) loadCard.style.display = 'none';
+      if (mainEl) mainEl.style.display = 'grid';
+
+      renderLobby();
+    } catch (err) {
+      if (loadCard) {
+        loadCard.innerHTML = `<strong style="color:#fca5a5;">Erro ao abrir Arena</strong><p style="color:#94a3b8;font-size:13px;">${escapeHtml(err.message)}</p>`;
+      }
+    }
+  }
+
+  function renderLobby() {
+    if (!lobbyData) return;
+    const p = lobbyData.player;
+    const q = lobbyData.quota || { lutas_hoje: 0, limite_diario: 10, restantes_hoje: 10 };
+    document.getElementById('quotaBadge').textContent = `Lutas hoje: ${q.lutas_hoje}/${q.limite_diario}`;
+    document.getElementById('playerNameLabel').textContent = p.nome_curto;
+    document.getElementById('playerBeltLabel').textContent = p.prajied_nome;
+    document.getElementById('playerRankTag').textContent = `Rank ${p.rank} • ${p.rank_titulo}`;
+    document.getElementById('playerArchetypeBox').innerHTML = `Arquétipo: <strong style="color:${escapeHtml(p.arquetipo?.cor || '#38bdf8')}">${escapeHtml(p.arquetipo?.titulo || 'Equilibrado')}</strong>`;
+    document.getElementById('playerPilaresBars').innerHTML = renderPillarBars(p.pilares);
+
+    const cs = p.combat_stats;
+    document.getElementById('playerDerivedStats').innerHTML = `
+      <div class="derived-chip">HP / Fôlego<strong>${cs.maxHp} HP • ${cs.maxStamina}</strong></div>
+      <div class="derived-chip">Dano Base<strong>+${Math.round((cs.damageMult - 1) * 100)}%</strong></div>
+      <div class="derived-chip">Vel. / Reflexo<strong>+${Math.round((cs.moveSpeedMult - 1) * 100)}%</strong></div>
+      <div class="derived-chip">Parry / Crítico<strong>${cs.parryWindowMs}ms • ${Math.round(cs.critChance * 100)}%</strong></div>
+    `;
+
+    const evalNote = document.getElementById('playerEvalNote');
+    evalNote.textContent = p.avaliado_pelo_professor
+      ? 'Atributos sincronizados com sua última Avaliação RPG do professor. Treine para evoluir!'
+      : 'Você ainda não tem Avaliação RPG — usando ficha base de Novato (6/20). Peça uma avaliação ao professor!';
+
+    const chk = document.getElementById('chkAceitarDesafios');
+    if (chk) chk.checked = Boolean(lobbyData.aceitar_desafios);
+
+    const prevCanvas = document.getElementById('playerPreviewCanvas');
+    if (prevCanvas) {
+      const pctx = prevCanvas.getContext('2d');
+      pctx.clearRect(0, 0, 72, 72);
+      drawPixelFighter(pctx, { x: 36, y: 62, dir: 1, scale: 1.4, prajiedCor: p.prajied_cor, luvaCor: p.luva_cor, tomPele: p.tom_pele });
+    }
+
+    const revCount = (lobbyData.revanches || []).filter(r => !r.visto).length;
+    document.getElementById('revanchesCountBadge').textContent = revCount > 0 ? `(${revCount})` : '';
+
+    renderOpponentsList();
+    renderRevanchesList();
+    renderRankingList();
+  }
+
+  function renderOpponentsList() {
+    const listEl = document.getElementById('opponentsList');
+    if (!listEl || !lobbyData) return;
+    const term = (document.getElementById('opponentSearchInput')?.value || '').trim().toLowerCase();
+    const rows = (lobbyData.adversarios || []).filter(a => {
+      if (!term) return true;
+      return String(a.nome_completo || '').toLowerCase().includes(term)
+        || String(a.prajied_nome || '').toLowerCase().includes(term);
+    });
+
+    if (rows.length === 0) {
+      listEl.innerHTML = `<div style="padding:18px;text-align:center;color:#94a3b8;font-size:13px;">Nenhum colega disponível com esse filtro. Teste o <strong>Sparring IA</strong> acima!</div>`;
+      return;
+    }
+
+    listEl.innerHTML = rows.map(a => `
+      <div class="opponent-row">
+        <div class="opponent-meta">
+          <strong>${escapeHtml(a.nome_curto)}</strong>
+          <div class="opponent-sub">${escapeHtml(a.prajied_nome)} • Rank ${escapeHtml(a.rank)} • IA: ${escapeHtml(a.estilo_ia)}</div>
+          <div class="mini-attrs">
+            <span class="mini-attr-pill">FOR ${Number(a.pilares.forca).toFixed(0)}</span>
+            <span class="mini-attr-pill">AGI ${Number(a.pilares.agilidade).toFixed(0)}</span>
+            <span class="mini-attr-pill">DES ${Number(a.pilares.destreza).toFixed(0)}</span>
+            <span class="mini-attr-pill">VIT ${Number(a.pilares.vitalidade).toFixed(0)}</span>
+            <span class="mini-attr-pill">INT ${Number(a.pilares.inteligencia).toFixed(0)}</span>
+          </div>
+        </div>
+        <button type="button" class="btn-8bit primary" data-challenge-id="${Number(a.id)}">⚔️ Desafiar</button>
+      </div>
+    `).join('');
+  }
+
+  function renderRevanchesList() {
+    const listEl = document.getElementById('revanchesList');
+    if (!listEl || !lobbyData) return;
+    const rows = lobbyData.revanches || [];
+    if (rows.length === 0) {
+      listEl.innerHTML = `<div style="padding:18px;text-align:center;color:#94a3b8;font-size:13px;">Nenhum colega desafiou seu Lutador Fantasma ainda.</div>`;
+      return;
+    }
+    listEl.innerHTML = rows.map(r => `
+      <div class="opponent-row">
+        <div class="opponent-meta">
+          <strong>${escapeHtml(r.desafiante_nome)} ${r.visto ? '' : '🆕'}</strong>
+          <div class="opponent-sub">${escapeHtml(r.prajied_nome)} • Seu fantasma ${r.voce_venceu_fantasma ? 'venceu' : 'perdeu'} (${escapeHtml(r.placar)})</div>
+        </div>
+        <button type="button" class="btn-8bit primary" data-challenge-id="${Number(r.desafiante_id)}">🔥 Revanche</button>
+      </div>
+    `).join('');
+  }
+
+  function renderRankingList() {
+    const listEl = document.getElementById('rankingList');
+    if (!listEl || !lobbyData) return;
+    const rows = lobbyData.ranking || [];
+    if (rows.length === 0) {
+      listEl.innerHTML = `<div style="padding:18px;text-align:center;color:#94a3b8;font-size:13px;">Nenhuma luta entre atletas registrada nos últimos 30 dias. Seja o #1!</div>`;
+      return;
+    }
+    listEl.innerHTML = rows.map(r => `
+      <div class="opponent-row">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span class="pixel-font" style="font-size:24px;color:${r.posicao === 1 ? '#ffe34d' : '#94a3b8'};min-width:28px;">#${r.posicao}</span>
+          <div>
+            <strong>${escapeHtml(r.nome_curto)}</strong>
+            <div class="opponent-sub">${escapeHtml(r.prajied_nome)}</div>
+          </div>
+        </div>
+        <div style="font-size:13px;font-weight:800;color:#4ade80;">
+          ${r.vitorias}V - ${r.derrotas}D
+        </div>
+      </div>
+    `).join('');
+  }
+
+  async function prepareVsMatch(target) {
+    pendingTarget = target;
+    lastOpponentUsed = target;
+    try {
+      const res = await apiRequest('/api/aluno/arena/iniciar', {
+        method: 'POST',
+        body: JSON.stringify(target)
+      });
+      activeMatch = res.data;
+      renderVsScreen(activeMatch);
+      showScreen('vs');
+    } catch (err) {
+      alert(err.message || 'Não foi possível iniciar o confronto.');
+    }
+  }
+
+  function renderVsScreen(match) {
+    const { player, opponent, ai_profile } = match;
+    document.getElementById('vsPlayerName').textContent = player.nome_curto;
+    document.getElementById('vsPlayerMeta').textContent = `${player.prajied_nome} • Rank ${player.rank}`;
+    document.getElementById('vsOpponentName').textContent = opponent.nome_curto;
+    document.getElementById('vsOpponentMeta').textContent = `${opponent.prajied_nome} • IA: ${ai_profile.estilo_label}`;
+
+    const c1 = document.getElementById('vsPlayerCanvas').getContext('2d');
+    c1.clearRect(0, 0, 96, 96);
+    drawPixelFighter(c1, { x: 48, y: 84, dir: 1, scale: 1.9, prajiedCor: player.prajied_cor, luvaCor: player.luva_cor, tomPele: player.tom_pele });
+
+    const c2 = document.getElementById('vsOpponentCanvas').getContext('2d');
+    c2.clearRect(0, 0, 96, 96);
+    drawPixelFighter(c2, { x: 48, y: 84, dir: -1, scale: 1.9, prajiedCor: opponent.prajied_cor, luvaCor: opponent.luva_cor, tomPele: opponent.tom_pele });
+
+    document.getElementById('vsCompareList').innerHTML = PILLAR_UI.map(p => {
+      const pv = Number(player.pilares[p.key] || 0);
+      const ov = Number(opponent.pilares[p.key] || 0);
+      return `
+        <div class="vs-compare-row">
+          <span style="text-align:right;color:${pv >= ov ? '#4ade80' : '#cbd5e1'}">${pv.toFixed(1)}</span>
+          <div class="stat-track"><div class="stat-fill" style="width:${(pv/20)*100}%;background:${p.cor};float:right;"></div></div>
+          <span style="text-align:center;color:${p.cor}">${p.sigla}</span>
+          <div class="stat-track"><div class="stat-fill" style="width:${(ov/20)*100}%;background:${p.cor};"></div></div>
+          <span style="color:${ov >= pv ? '#fca5a5' : '#cbd5e1'}">${ov.toFixed(1)}</span>
+        </div>
+      `;
+    }).join('');
+  }
+
+  // ---------- Motor 2D 8-Bit da Luta ----------
+  const inputState = { left: false, right: false, guard: false };
+  let fightInstance = null;
+
+  function makeFighterActor(profile, side, startX) {
+    const cs = profile.combat_stats;
+    return {
+      profile,
+      side,
+      x: startX,
+      y: 445,
+      vy: 0,
+      dir: side === 'player' ? 1 : -1,
+      hp: cs.maxHp,
+      maxHp: cs.maxHp,
+      stamina: cs.maxStamina,
+      maxStamina: cs.maxStamina,
+      special: 0,
+      pose: 'idle',
+      poseTimer: 0,
+      attackType: null,
+      attackDuration: 0,
+      attackHitDone: false,
+      cooldown: 0,
+      guardStartMs: 0,
+      wasGuarding: false,
+      parryCounterUntil: 0,
+      stunTimer: 0,
+      hurtTimer: 0,
+      roundsWon: 0,
+      telegraphTimer: 0,
+      queuedAiAction: null
+    };
+  }
+
+  const ATTACK_DEFS = {
+    jab: { label: 'SOCO', dmg: 9, cost: 12, range: 92, windup: 0.11, active: 0.10, recovery: 0.16, hitY: 'high', guardDmg: 4 },
+    kick: { label: 'CHUTE', dmg: 15, cost: 20, range: 118, windup: 0.19, active: 0.12, recovery: 0.24, hitY: 'low', guardDmg: 8 },
+    knee: { label: 'JOELHO', dmg: 18, cost: 26, range: 86, windup: 0.22, active: 0.12, recovery: 0.28, hitY: 'mid', guardDmg: 14 },
+    special: { label: 'ESPECIAL!', dmg: 29, cost: 0, range: 150, windup: 0.24, active: 0.18, recovery: 0.30, hitY: 'mid', guardDmg: 22 }
+  };
+
+  function startCombatEngine() {
+    if (!activeMatch) return;
+    if (rafId) cancelAnimationFrame(rafId);
+    showScreen('fight');
+    Sound8Bit.sfx('bell');
+
+    const canvas = document.getElementById('fightCanvas');
+    const ctx = canvas.getContext('2d');
+    const P = makeFighterActor(activeMatch.player, 'player', 250);
+    const E = makeFighterActor(activeMatch.opponent, 'enemy', 710);
+    const ai = activeMatch.ai_profile;
+
+    const particles = [];
+    const floatTexts = [];
+    const telemetry = { parries: 0, criticos: 0, especiais_usados: 0, dano_causado: 0, startAtMs: Date.now() };
+
+    let roundNum = 1;
+    let roundTimer = 60;
+    let statePhase = 'intro'; // intro | fight | round_over | match_over
+    let phaseTimer = 1.2;
+    let bannerText = 'ROUND 1 — LUTE!';
+    let aiDecisionCooldown = 0.25;
+
+    const addFloat = (x, y, text, color = '#ffe34d') => {
+      floatTexts.push({ x, y, text, color, life: 0.85 });
+    };
+    const addSparks = (x, y, color, count = 8) => {
+      for (let i = 0; i < count; i++) {
+        particles.push({
+          x, y,
+          vx: (Math.random() - 0.5) * 260,
+          vy: (Math.random() - 0.8) * 220,
+          color,
+          life: 0.35 + Math.random() * 0.2
+        });
+      }
+    };
+
+    const launchAttack = (actor, type) => {
+      if (statePhase !== 'fight') return false;
+      if (actor.stunTimer > 0 || actor.hurtTimer > 0 || actor.cooldown > 0 || actor.attackType) return false;
+      const def = ATTACK_DEFS[type];
+      if (!def) return false;
+      if (type === 'special') {
+        if (actor.special < 100) return false;
+        actor.special = 0;
+        if (actor === P) telemetry.especiais_usados++;
+        Sound8Bit.sfx('special');
+      } else {
+        if (actor.stamina < def.cost) return false;
+        actor.stamina -= def.cost;
+        Sound8Bit.sfx('swing');
+      }
+
+      const scale = actor.profile.combat_stats.cooldownScale;
+      actor.attackType = type;
+      actor.attackHitDone = false;
+      actor.pose = type === 'jab' ? 'jab' : (type === 'kick' ? 'kick' : (type === 'knee' ? 'knee' : 'special'));
+      actor.attackDuration = (def.windup + def.active + def.recovery) * scale;
+      actor.poseTimer = actor.attackDuration;
+      actor.cooldown = actor.attackDuration + (0.06 * scale);
+      if (type === 'special') {
+        actor.x += actor.dir * 38;
+      }
+      return true;
+    };
+
+    fightInstance = {
+      triggerPlayerAction(act) {
+        if (act === 'jump') {
+          if (statePhase === 'fight' && P.y >= 445 && !P.attackType && P.stunTimer <= 0 && P.stamina >= 8) {
+            P.vy = -560;
+            P.stamina -= 8;
+          }
+          return;
+        }
+        launchAttack(P, act);
+      }
+    };
+
+    const resolveHit = (attacker, defender) => {
+      const def = ATTACK_DEFS[attacker.attackType];
+      if (!def) return;
+      const dist = Math.abs(attacker.x - defender.x);
+      if (dist > def.range) return;
+      if (def.hitY === 'low' && defender.y < 395) return; // Salto esquiva chute baixo!
+
+      const atkStats = attacker.profile.combat_stats;
+      const defStats = defender.profile.combat_stats;
+
+      let dmg = def.dmg * atkStats.damageMult;
+      const isCrit = Math.random() < atkStats.critChance;
+      if (isCrit) {
+        dmg *= 1.25;
+        if (attacker === P) telemetry.criticos++;
+      }
+      if (attacker.parryCounterUntil > performance.now()) {
+        dmg *= (1 + atkStats.counterBonus);
+        attacker.parryCounterUntil = 0;
+        addFloat(defender.x, defender.y - 145, 'CONTRA-ATAQUE!', '#38bdf8');
+      }
+
+      const isDefenderGuarding = defender.pose === 'guard' && defender.y >= 445;
+      const nowMs = performance.now();
+      const parryWindow = defStats.parryWindowMs;
+
+      if (isDefenderGuarding && (nowMs - defender.guardStartMs) <= parryWindow) {
+        Sound8Bit.sfx('parry');
+        defender.stamina = Math.min(defender.maxStamina, defender.stamina + 22);
+        defender.parryCounterUntil = nowMs + 1400;
+        defender.special = Math.min(100, defender.special + 18 * defStats.specialChargeMult);
+        attacker.stunTimer = 0.55;
+        attacker.pose = 'idle';
+        if (defender === P) telemetry.parries++;
+        addSparks(defender.x, defender.y - 80, '#38bdf8', 12);
+        addFloat(defender.x, defender.y - 135, 'PARRY PERFEITO!', '#38bdf8');
+        return;
+      }
+
+      if (isDefenderGuarding) {
+        const chip = Math.max(2, Math.round(dmg * 0.25 * atkStats.guardBreakMult));
+        defender.hp = Math.max(0, defender.hp - chip);
+        defender.stamina = Math.max(0, defender.stamina - def.guardDmg * atkStats.guardBreakMult);
+        if (attacker === P) telemetry.dano_causado += chip;
+        Sound8Bit.sfx('block');
+        addSparks((attacker.x + defender.x) / 2, defender.y - 80, '#94a3b8', 5);
+        addFloat(defender.x, defender.y - 120, `BLOQ -${chip}`, '#cbd5e1');
+        return;
+      }
+
+      const finalDmg = Math.max(1, Math.round(dmg));
+      defender.hp = Math.max(0, defender.hp - finalDmg);
+      defender.hurtTimer = 0.18;
+      defender.pose = 'hit';
+      defender.x = Math.max(70, Math.min(890, defender.x + attacker.dir * (attacker.attackType === 'kick' ? 28 : 16)));
+      attacker.special = Math.min(100, attacker.special + 14 * atkStats.specialChargeMult);
+      defender.special = Math.min(100, defender.special + 8 * defStats.specialChargeMult);
+      if (attacker === P) telemetry.dano_causado += finalDmg;
+
+      Sound8Bit.sfx(isCrit ? 'crit' : 'hit');
+      addSparks(defender.x, defender.y - 85, isCrit ? '#ffe34d' : '#ef4444', isCrit ? 14 : 8);
+      addFloat(defender.x, defender.y - 125, `${isCrit ? 'CRIT ' : ''}-${finalDmg}`, isCrit ? '#ffe34d' : '#fca5a5');
+    };
+
+    const resetRoundPositions = () => {
+      P.x = 250; P.y = 445; P.vy = 0; P.hp = P.maxHp; P.stamina = P.maxStamina; P.pose = 'idle'; P.attackType = null; P.stunTimer = 0;
+      E.x = 710; E.y = 445; E.vy = 0; E.hp = E.maxHp; E.stamina = E.maxStamina; E.pose = 'idle'; E.attackType = null; E.stunTimer = 0; E.telegraphTimer = 0; E.queuedAiAction = null;
+      roundTimer = 60;
+      statePhase = 'intro';
+      phaseTimer = 1.25;
+      bannerText = `ROUND ${roundNum} — LUTE!`;
+      Sound8Bit.sfx('bell');
+    };
+
+    const endMatch = async () => {
+      statePhase = 'match_over';
+      if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+      const durSec = Math.max(4, Math.min(590, Math.round((Date.now() - telemetry.startAtMs) / 1000)));
+      const venceu = P.roundsWon >= 2;
+      document.getElementById('resultTitle').textContent = venceu ? 'VITÓRIA!' : 'DERROTA!';
+      document.getElementById('resultTitle').className = `result-banner ${venceu ? 'win' : 'lose'}`;
+      document.getElementById('resultScoreText').textContent = `${P.roundsWon} x ${E.roundsWon} (${durSec}s)`;
+      document.getElementById('resParries').textContent = String(telemetry.parries);
+      document.getElementById('resCrits').textContent = String(telemetry.criticos);
+      document.getElementById('resSpecials').textContent = String(telemetry.especiais_usados);
+      document.getElementById('resDamage').textContent = String(telemetry.dano_causado);
+      document.getElementById('resultTrainingTip').textContent = 'Salvando luta e analisando atributos...';
+      showScreen('result');
+
+      try {
+        const res = await apiRequest('/api/aluno/arena/finalizar', {
+          method: 'POST',
+          body: JSON.stringify({
+            match_token: activeMatch.match_token,
+            rounds_vencidos: P.roundsWon,
+            rounds_perdidos: E.roundsWon,
+            duracao_segundos: durSec,
+            parries: telemetry.parries,
+            criticos: telemetry.criticos,
+            especiais_usados: telemetry.especiais_usados,
+            dano_causado: telemetry.dano_causado
+          })
+        });
+        document.getElementById('resultTrainingTip').textContent = res.data?.dica_treino || 'Continue treinando no tatame para elevar seus atributos RPG!';
+      } catch (err) {
+        document.getElementById('resultTrainingTip').textContent = err.message || 'Luta encerrada.';
+      }
+    };
+
+    let lastTime = performance.now();
+    const tick = (now) => {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      // Atualiza fase
+      if (statePhase === 'intro') {
+        phaseTimer -= dt;
+        if (phaseTimer <= 0) statePhase = 'fight';
+      } else if (statePhase === 'round_over') {
+        phaseTimer -= dt;
+        if (phaseTimer <= 0) {
+          if (P.roundsWon >= 2 || E.roundsWon >= 2) {
+            endMatch();
+            return;
+          }
+          roundNum++;
+          resetRoundPositions();
+        }
+      } else if (statePhase === 'fight') {
+        roundTimer = Math.max(0, roundTimer - dt);
+
+        // Atualiza face direction
+        if (P.x < E.x) { P.dir = 1; E.dir = -1; }
+        else { P.dir = -1; E.dir = 1; }
+
+        // Regeneração estamina & timers
+        [P, E].forEach(a => {
+          if (a.cooldown > 0) a.cooldown = Math.max(0, a.cooldown - dt);
+          if (a.stunTimer > 0) a.stunTimer = Math.max(0, a.stunTimer - dt);
+          if (a.hurtTimer > 0) a.hurtTimer = Math.max(0, a.hurtTimer - dt);
+          if (a.pose !== 'guard' && !a.attackType) {
+            a.stamina = Math.min(a.maxStamina, a.stamina + a.profile.combat_stats.staminaRegen * dt);
+          }
+          if (a.y < 445 || a.vy !== 0) {
+            a.vy += 1550 * dt;
+            a.y += a.vy * dt;
+            if (a.y >= 445) { a.y = 445; a.vy = 0; }
+          }
+          if (a.poseTimer > 0) {
+            a.poseTimer -= dt;
+            if (a.attackType && !a.attackHitDone) {
+              const def = ATTACK_DEFS[a.attackType];
+              const windupScaled = def.windup * a.profile.combat_stats.cooldownScale;
+              if ((a.attackDuration - a.poseTimer) >= windupScaled) {
+                a.attackHitDone = true;
+                resolveHit(a, a === P ? E : P);
+              }
+            }
+            if (a.poseTimer <= 0) {
+              a.attackType = null;
+              a.pose = 'idle';
+            }
+          }
+        });
+
+        // Controles Jogador
+        if (P.stunTimer <= 0 && P.hurtTimer <= 0 && !P.attackType) {
+          if (inputState.guard && P.y >= 445) {
+            if (!P.wasGuarding) P.guardStartMs = now;
+            P.wasGuarding = true;
+            P.pose = 'guard';
+          } else {
+            P.wasGuarding = false;
+            const speed = 250 * P.profile.combat_stats.moveSpeedMult;
+            if (inputState.left && !inputState.right) {
+              P.x = Math.max(60, P.x - speed * dt);
+              P.pose = 'walk';
+            } else if (inputState.right && !inputState.left) {
+              P.x = Math.min(900, P.x + speed * dt);
+              P.pose = 'walk';
+            } else if (P.pose !== 'guard') {
+              P.pose = 'idle';
+            }
+          }
+        }
+
+        // Botão Especial touch
+        const specBtn = document.getElementById('btnSpecialTouch');
+        if (specBtn) specBtn.disabled = P.special < 100;
+
+        // IA do Lutador Fantasma
+        if (E.telegraphTimer > 0) {
+          E.telegraphTimer -= dt;
+          if (E.telegraphTimer <= 0 && E.queuedAiAction) {
+            const act = E.queuedAiAction;
+            E.queuedAiAction = null;
+            launchAttack(E, act);
+          }
+        } else if (E.stunTimer <= 0 && E.hurtTimer <= 0 && !E.attackType) {
+          const dist = Math.abs(E.x - P.x);
+          aiDecisionCooldown -= dt;
+
+          const eSpeed = 235 * E.profile.combat_stats.moveSpeedMult;
+          if (P.attackType && dist < 130 && Math.random() < ai.guardRate * dt * 12) {
+            if (!E.wasGuarding) E.guardStartMs = now;
+            E.wasGuarding = true;
+            E.pose = 'guard';
+          } else {
+            E.wasGuarding = false;
+            if (dist > 95) {
+              if (Math.random() < ai.aggression || dist > 160) {
+                E.x += (P.x > E.x ? 1 : -1) * eSpeed * dt;
+                E.pose = 'walk';
+              }
+            } else if (E.stamina < 20) {
+              E.x += (P.x > E.x ? -1 : 1) * eSpeed * 0.8 * dt;
+              E.pose = 'walk';
+            } else {
+              E.pose = 'idle';
+            }
+          }
+
+          if (aiDecisionCooldown <= 0 && dist <= 135 && E.pose !== 'guard') {
+            aiDecisionCooldown = ai.reactionMs / 1000;
+            if (E.special >= 100 && Math.random() < ai.specialRate) {
+              E.queuedAiAction = 'special';
+              E.telegraphTimer = P.profile.combat_stats.telegraphBonusMs / 1000;
+            } else if (Math.random() < ai.aggression) {
+              const r = Math.random();
+              const chosen = dist < 80 && r < ai.kneeBias
+                ? 'knee'
+                : (r < ai.kickBias + 0.25 ? 'kick' : 'jab');
+              if (chosen !== 'jab') {
+                E.queuedAiAction = chosen;
+                E.telegraphTimer = (P.profile.combat_stats.telegraphBonusMs * 0.9) / 1000;
+              } else {
+                launchAttack(E, 'jab');
+              }
+            }
+          }
+          E.x = Math.max(60, Math.min(900, E.x));
+        }
+
+        // Verifica fim do round (HP 0 ou tempo 0)
+        if (P.hp <= 0 || E.hp <= 0 || roundTimer <= 0) {
+          statePhase = 'round_over';
+          phaseTimer = 1.8;
+          if (E.hp <= 0 || (P.hp > 0 && roundTimer <= 0 && (P.hp / P.maxHp) >= (E.hp / E.maxHp))) {
+            P.roundsWon++;
+            E.pose = E.hp <= 0 ? 'ko' : 'idle';
+            bannerText = E.hp <= 0 ? 'NOCAUTE!' : 'FIM DO ROUND — VOCÊ VENCEU!';
+          } else {
+            E.roundsWon++;
+            P.pose = P.hp <= 0 ? 'ko' : 'idle';
+            bannerText = P.hp <= 0 ? 'VOCÊ CAIU!' : 'FIM DO ROUND — ADVERSÁRIO VENCEU!';
+          }
+          Sound8Bit.sfx('ko');
+        }
+      }
+
+      // ---------- Render Canvas ----------
+      ctx.clearRect(0, 0, 960, 540);
+      const grad = ctx.createLinearGradient(0, 0, 0, 540);
+      grad.addColorStop(0, '#0b1024');
+      grad.addColorStop(0.65, '#172554');
+      grad.addColorStop(1, '#090d16');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 960, 540);
+
+      // Holofotes & Torcida pixel
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+      ctx.beginPath(); ctx.moveTo(220, 0); ctx.lineTo(120, 445); ctx.lineTo(360, 445); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(740, 0); ctx.lineTo(600, 445); ctx.lineTo(840, 445); ctx.fill();
+
+      // Cordas do Ringue
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(40, 445, 880, 95);
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(40, 445, 880, 10);
+      ctx.fillStyle = '#dc2626'; ctx.fillRect(45, 315, 870, 5);
+      ctx.fillStyle = '#f8fafc'; ctx.fillRect(45, 355, 870, 5);
+      ctx.fillStyle = '#2563eb'; ctx.fillRect(45, 395, 870, 5);
+
+      // Lutadores
+      const animT = now / 1000;
+      drawPixelFighter(ctx, {
+        x: P.x, y: P.y, dir: P.dir, scale: 3.4, pose: P.pose,
+        prajiedCor: P.profile.prajied_cor, luvaCor: P.profile.luva_cor, tomPele: P.profile.tom_pele,
+        isHurt: P.hurtTimer > 0, isStunned: P.stunTimer > 0,
+        isParryGlow: (now - P.guardStartMs) <= P.profile.combat_stats.parryWindowMs && P.pose === 'guard',
+        animT
+      });
+      drawPixelFighter(ctx, {
+        x: E.x, y: E.y, dir: E.dir, scale: 3.4, pose: E.pose,
+        prajiedCor: E.profile.prajied_cor, luvaCor: E.profile.luva_cor, tomPele: E.profile.tom_pele,
+        isHurt: E.hurtTimer > 0, isStunned: E.stunTimer > 0,
+        telegraphWarning: E.telegraphTimer > 0,
+        animT
+      });
+
+      // Partículas & textos
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const pt = particles[i];
+        pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += 450 * dt; pt.life -= dt;
+        if (pt.life <= 0) { particles.splice(i, 1); continue; }
+        ctx.fillStyle = pt.color;
+        ctx.fillRect(Math.round(pt.x), Math.round(pt.y), 6, 6);
+      }
+      for (let i = floatTexts.length - 1; i >= 0; i--) {
+        const ft = floatTexts[i];
+        ft.y -= 35 * dt; ft.life -= dt;
+        if (ft.life <= 0) { floatTexts.splice(i, 1); continue; }
+        ctx.font = 'bold 26px VT323, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#000';
+        ctx.fillText(ft.text, ft.x + 2, ft.y + 2);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x, ft.y);
+      }
+
+      // HUD Superior (HP, Estamina, Especial, Rounds, Relógio)
+      const drawHudBar = (x, y, w, h, pct, fill, alignRight = false) => {
+        ctx.fillStyle = '#090d16';
+        ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(x, y, w, h);
+        const fw = Math.max(0, Math.round(w * pct));
+        ctx.fillStyle = fill;
+        ctx.fillRect(alignRight ? (x + w - fw) : x, y, fw, h);
+      };
+
+      drawHudBar(32, 24, 370, 22, P.hp / P.maxHp, P.hp / P.maxHp > 0.35 ? '#22c55e' : '#ef4444');
+      drawHudBar(32, 50, 260, 10, P.stamina / P.maxStamina, '#38bdf8');
+      drawHudBar(32, 64, 210, 8, P.special / 100, P.special >= 100 ? '#ffe34d' : '#f59e0b');
+
+      drawHudBar(558, 24, 370, 22, E.hp / E.maxHp, E.hp / E.maxHp > 0.35 ? '#22c55e' : '#ef4444', true);
+      drawHudBar(668, 50, 260, 10, E.stamina / E.maxStamina, '#38bdf8', true);
+      drawHudBar(718, 64, 210, 8, E.special / 100, E.special >= 100 ? '#ffe34d' : '#f59e0b', true);
+
+      ctx.font = 'bold 22px VT323, monospace';
+      ctx.fillStyle = '#f8fafc';
+      ctx.textAlign = 'left';
+      ctx.fillText(`${P.profile.nome_curto} (${Math.ceil(P.hp)}/${P.maxHp})`, 32, 92);
+      ctx.textAlign = 'right';
+      ctx.fillText(`(${Math.ceil(E.hp)}/${E.maxHp}) ${E.profile.nome_curto}`, 928, 92);
+
+      // Rounds dots
+      for (let r = 0; r < 2; r++) {
+        ctx.fillStyle = r < P.roundsWon ? '#ffe34d' : '#334155';
+        ctx.fillRect(360 + r * 18, 76, 12, 12);
+        ctx.fillStyle = r < E.roundsWon ? '#ffe34d' : '#334155';
+        ctx.fillRect(588 - r * 18, 76, 12, 12);
+      }
+
+      // Timer central
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(444, 16, 72, 48);
+      ctx.strokeStyle = '#ffe34d';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(444, 16, 72, 48);
+      ctx.font = 'bold 42px VT323, monospace';
+      ctx.fillStyle = '#ffe34d';
+      ctx.textAlign = 'center';
+      ctx.fillText(String(Math.ceil(roundTimer)).padStart(2, '0'), 480, 52);
+
+      if (statePhase === 'intro' || statePhase === 'round_over') {
+        ctx.fillStyle = 'rgba(7, 9, 19, 0.72)';
+        ctx.fillRect(180, 210, 600, 86);
+        ctx.strokeStyle = '#ffe34d';
+        ctx.strokeRect(180, 210, 600, 86);
+        ctx.font = 'bold 46px VT323, monospace';
+        ctx.fillStyle = '#ffe34d';
+        ctx.fillText(bannerText, 480, 267);
+      }
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+  }
+
+  // ---------- Eventos UI e Controles ----------
+  document.getElementById('btnSoundToggle').addEventListener('click', () => {
+    Sound8Bit.muted = !Sound8Bit.muted;
+    document.getElementById('btnSoundToggle').textContent = Sound8Bit.muted ? '🔇 Som: OFF' : '🔊 Som: ON';
+  });
+  document.getElementById('btnRefreshLobby').addEventListener('click', () => loadLobby());
+
+  document.querySelectorAll('[data-lobby-tab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      activeLobbyTab = btn.getAttribute('data-lobby-tab');
+      document.querySelectorAll('[data-lobby-tab]').forEach(b => b.classList.toggle('active', b === btn));
+      document.getElementById('tab-desafiar').style.display = activeLobbyTab === 'desafiar' ? 'block' : 'none';
+      document.getElementById('tab-revanches').style.display = activeLobbyTab === 'revanches' ? 'block' : 'none';
+      document.getElementById('tab-ranking').style.display = activeLobbyTab === 'ranking' ? 'block' : 'none';
+    });
+  });
+
+  document.getElementById('opponentSearchInput').addEventListener('input', () => renderOpponentsList());
+  document.getElementById('chkAceitarDesafios').addEventListener('change', async (e) => {
+    try {
+      await apiRequest('/api/aluno/arena/preferencias', {
+        method: 'POST',
+        body: JSON.stringify({ aceitar_desafios: e.target.checked })
+      });
+    } catch { /* ignore */ }
+  });
+
+  document.getElementById('btnStartSparring').addEventListener('click', () => {
+    prepareVsMatch({ oponente_tipo: 'sparring_ia' });
+  });
+
+  const delegateChallenge = (e) => {
+    const btn = e.target.closest('[data-challenge-id]');
+    if (!btn) return;
+    const oid = Number(btn.getAttribute('data-challenge-id'));
+    if (oid > 0) prepareVsMatch({ oponente_tipo: 'aluno', oponente_id: oid });
+  };
+  document.getElementById('opponentsList').addEventListener('click', delegateChallenge);
+  document.getElementById('revanchesList').addEventListener('click', delegateChallenge);
+
+  document.getElementById('btnVsBack').addEventListener('click', () => showScreen('lobby'));
+  document.getElementById('btnStartFightNow').addEventListener('click', () => startCombatEngine());
+  document.getElementById('btnResultLobby').addEventListener('click', () => { showScreen('lobby'); loadLobby(); });
+  document.getElementById('btnResultRematch').addEventListener('click', () => {
+    if (lastOpponentUsed) prepareVsMatch(lastOpponentUsed);
+    else showScreen('lobby');
+  });
+
+  // Teclado
+  window.addEventListener('keydown', (e) => {
+    if (!screens.fight.classList.contains('active') || !fightInstance) return;
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(e.key)) e.preventDefault();
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') inputState.left = true;
+    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') inputState.right = true;
+    if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') inputState.guard = true;
+    if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') fightInstance.triggerPlayerAction('jump');
+    if (e.key === 'j' || e.key === 'J') fightInstance.triggerPlayerAction('jab');
+    if (e.key === 'k' || e.key === 'K') fightInstance.triggerPlayerAction('kick');
+    if (e.key === 'l' || e.key === 'L') fightInstance.triggerPlayerAction('knee');
+    if (e.key === ' ') fightInstance.triggerPlayerAction('special');
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') inputState.left = false;
+    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') inputState.right = false;
+    if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') inputState.guard = false;
+  });
+
+  // Touch / Pointer
+  document.querySelectorAll('[data-hold]').forEach(btn => {
+    const key = btn.getAttribute('data-hold');
+    const setVal = (v) => { inputState[key] = v; btn.classList.toggle('is-down', v); };
+    btn.addEventListener('pointerdown', (e) => { e.preventDefault(); setVal(true); });
+    btn.addEventListener('pointerup', () => setVal(false));
+    btn.addEventListener('pointercancel', () => setVal(false));
+    btn.addEventListener('pointerleave', () => setVal(false));
+  });
+  document.querySelectorAll('[data-tap]').forEach(btn => {
+    const act = btn.getAttribute('data-tap');
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (fightInstance) fightInstance.triggerPlayerAction(act);
+    });
+  });
+
+  loadLobby();
+})();
+</script>
+</body>
+</html>

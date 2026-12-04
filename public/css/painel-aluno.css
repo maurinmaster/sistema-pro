@@ -10322,3 +10322,99 @@ body {
     }
 }
 
+/* =========================================================================
+   ARENA 8-BIT PRO COMBATE — CARD DE ENTRADA NO PORTAL DO ALUNO
+   ========================================================================= */
+.portal-arena-entry-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    padding: 15px 18px;
+    margin-bottom: 18px;
+    border-radius: 18px;
+    background: linear-gradient(135deg, rgba(127, 29, 29, 0.35), rgba(15, 23, 42, 0.95));
+    border: 1.5px solid rgba(249, 115, 22, 0.48);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+
+.portal-arena-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    flex: 1;
+}
+
+.portal-arena-icon {
+    width: 46px;
+    height: 46px;
+    border-radius: 12px;
+    background: rgba(249, 115, 22, 0.18);
+    border: 1px solid rgba(249, 115, 22, 0.4);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    flex-shrink: 0;
+}
+
+.portal-arena-tag {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    color: #fb923c;
+}
+
+.portal-arena-revanche-badge {
+    font-size: 10.5px;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(239, 68, 68, 0.22);
+    border: 1px solid rgba(248, 113, 113, 0.5);
+    color: #fecaca;
+}
+
+.portal-arena-title {
+    margin: 2px 0 0 0;
+    font-size: 15.5px;
+    font-weight: 800;
+    color: #f8fafc;
+}
+
+.portal-arena-desc {
+    margin: 3px 0 0 0;
+    font-size: 12.5px;
+    color: #cbd5e1;
+    line-height: 1.4;
+}
+
+.portal-arena-btn {
+    border: none;
+    border-radius: 12px;
+    padding: 10px 18px;
+    font-size: 13px;
+    font-weight: 800;
+    color: #ffffff;
+    background: linear-gradient(135deg, #f97316, #dc2626);
+    cursor: pointer;
+    box-shadow: 0 6px 16px rgba(239, 68, 68, 0.35);
+    white-space: nowrap;
+    transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.portal-arena-btn:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 8px 20px rgba(239, 68, 68, 0.5);
+}
+
+@media (max-width: 640px) {
+    .portal-arena-btn {
+        width: 100%;
+        text-align: center;
+    }
+}
+
+
