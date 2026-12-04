@@ -337,49 +337,170 @@
   .touch-controls {
     display: flex;
     justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    padding: 10px 6px 4px 6px;
-    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 16px;
+    padding: 12px 10px 6px 10px;
+    touch-action: none;
+    user-select: none;
   }
-  .pad-group {
-    display: flex;
-    gap: 8px;
-    align-items: center;
+  .arena-analog-pad {
+    position: relative;
+    width: 124px;
+    height: 124px;
+    border-radius: 50%;
+    background: radial-gradient(circle at center, rgba(30, 41, 59, 0.78) 0%, rgba(9, 13, 22, 0.92) 100%);
+    border: 3px solid rgba(148, 163, 184, 0.72);
+    box-shadow: 0 6px 0 #05070e, 0 0 18px rgba(56, 189, 248, 0.22);
+    touch-action: none;
+    user-select: none;
+    flex-shrink: 0;
+  }
+  .arena-analog-dir {
+    position: absolute;
+    font-size: 14px;
+    line-height: 1;
+    color: rgba(203, 213, 225, 0.58);
+    pointer-events: none;
+    transition: color 0.08s ease, transform 0.08s ease;
+  }
+  .arena-analog-dir.active {
+    color: var(--gold);
+    text-shadow: 0 0 8px rgba(255, 227, 77, 0.85);
+  }
+  .arena-analog-dir.dir-up { top: 7px; left: 50%; transform: translateX(-50%); }
+  .arena-analog-dir.dir-up.active { transform: translateX(-50%) scale(1.18); }
+  .arena-analog-dir.dir-down { bottom: 6px; left: 50%; transform: translateX(-50%); font-size: 12px; }
+  .arena-analog-dir.dir-down.active { transform: translateX(-50%) scale(1.15); }
+  .arena-analog-dir.dir-left { left: 8px; top: 50%; transform: translateY(-50%); }
+  .arena-analog-dir.dir-left.active { transform: translateY(-50%) scale(1.18); }
+  .arena-analog-dir.dir-right { right: 8px; top: 50%; transform: translateY(-50%); }
+  .arena-analog-dir.dir-right.active { transform: translateY(-50%) scale(1.18); }
+
+  .arena-analog-knob {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 50px;
+    height: 50px;
+    margin-left: -25px;
+    margin-top: -25px;
+    border-radius: 50%;
+    background: linear-gradient(145deg, #475569 0%, #1e293b 100%);
+    border: 3px solid #f8fafc;
+    box-shadow: 0 4px 0 #05070e, inset 0 2px 0 rgba(255, 255, 255, 0.35);
+    pointer-events: none;
+    will-change: transform;
+  }
+
+  .arena-strike-pad {
+    position: relative;
+    width: 158px;
+    height: 142px;
+    touch-action: none;
+    user-select: none;
+    flex-shrink: 0;
   }
   .arcade-btn {
-    min-width: 56px;
-    height: 54px;
-    padding: 0 12px;
-    border-radius: 14px;
-    border: 2px solid #475569;
+    position: absolute;
+    border-radius: 50%;
+    border: 3px solid #f8fafc;
     background: #1e293b;
     color: #f8fafc;
     font-family: 'VT323', monospace;
-    font-size: 22px;
+    font-size: 19px;
     font-weight: 700;
+    line-height: 0.95;
     cursor: pointer;
     touch-action: none;
-    box-shadow: 0 4px 0 #090d16;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    box-shadow: 0 4px 0 #05070e;
+    transition: transform 0.06s ease, box-shadow 0.06s ease, filter 0.06s ease;
+  }
+  .arcade-btn small {
+    font-family: 'Nunito', sans-serif;
+    font-size: 9.5px;
+    font-weight: 800;
+    opacity: 0.88;
+    margin-top: 1px;
   }
   .arcade-btn:active, .arcade-btn.is-down {
-    transform: translateY(3px);
-    box-shadow: 0 1px 0 #090d16;
+    transform: translateY(3px) scale(0.95);
+    box-shadow: 0 1px 0 #05070e;
     filter: brightness(1.2);
   }
-  .arcade-btn.atk-jab { background: #1d4ed8; border-color: #60a5fa; }
-  .arcade-btn.atk-kick { background: #b45309; border-color: #fbbf24; }
-  .arcade-btn.atk-knee { background: #9333ea; border-color: #c084fc; }
-  .arcade-btn.atk-def { background: #0f766e; border-color: #2dd4bf; }
-  .arcade-btn.atk-spec { background: linear-gradient(180deg, #ef4444, #b91c1c); border-color: #fde047; color: #fef08a; }
+  .arcade-btn.atk-jab {
+    left: 2px;
+    bottom: 2px;
+    width: 66px;
+    height: 66px;
+    background: linear-gradient(145deg, #2563eb 0%, #1d4ed8 100%);
+    border-color: #93c5fd;
+  }
+  .arcade-btn.atk-kick {
+    right: 0;
+    bottom: 20px;
+    width: 64px;
+    height: 64px;
+    background: linear-gradient(145deg, #f59e0b 0%, #b45309 100%);
+    border-color: #fde68a;
+  }
+  .arcade-btn.atk-knee {
+    left: 22px;
+    top: 4px;
+    width: 56px;
+    height: 56px;
+    background: linear-gradient(145deg, #a855f7 0%, #7e22ce 100%);
+    border-color: #e9d5ff;
+  }
+  .arcade-btn.atk-spec {
+    right: 10px;
+    top: 0;
+    width: 58px;
+    height: 58px;
+    background: linear-gradient(145deg, #ef4444 0%, #b91c1c 100%);
+    border-color: #fde047;
+    color: #fef08a;
+    font-size: 16px;
+  }
   .arcade-btn.atk-spec:disabled { opacity: 0.35; cursor: not-allowed; }
+  .arcade-btn.atk-spec.is-ready {
+    animation: specialPulse 0.9s ease-in-out infinite alternate;
+    box-shadow: 0 4px 0 #05070e, 0 0 14px rgba(250, 204, 21, 0.7);
+  }
+  @keyframes specialPulse {
+    from { transform: scale(1); filter: brightness(1); }
+    to { transform: scale(1.06); filter: brightness(1.22); }
+  }
   .controls-hint {
     text-align: center;
     font-size: 11.5px;
     color: var(--muted);
+    margin-top: 6px;
   }
-  @media (max-width: 640px) {
-    .arcade-btn { min-width: 48px; height: 48px; font-size: 19px; padding: 0 9px; }
+  @media (max-width: 768px) {
+    #screen-fight { padding: 8px 8px 168px 8px; }
+    .touch-controls {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: max(12px, env(safe-area-inset-bottom));
+      padding: 0 12px;
+      z-index: 40;
+      pointer-events: none;
+    }
+    .arena-analog-pad, .arena-strike-pad { pointer-events: auto; }
+    .arena-analog-pad { width: 114px; height: 114px; }
+    .arena-analog-knob { width: 46px; height: 46px; margin-left: -23px; margin-top: -23px; }
+    .arena-strike-pad { width: 146px; height: 132px; }
+    .arcade-btn.atk-jab { width: 60px; height: 60px; font-size: 18px; }
+    .arcade-btn.atk-kick { width: 58px; height: 58px; font-size: 18px; }
+    .arcade-btn.atk-knee { width: 52px; height: 52px; font-size: 17px; }
+    .arcade-btn.atk-spec { width: 54px; height: 54px; font-size: 15px; }
+    .controls-hint { display: none; }
   }
 
   /* RESULT SCREEN */
@@ -535,22 +656,36 @@
       <canvas id="fightCanvas" width="960" height="540"></canvas>
     </div>
 
-    <div class="touch-controls">
-      <div class="pad-group">
-        <button type="button" class="arcade-btn" data-hold="left" aria-label="Esquerda">◀</button>
-        <button type="button" class="arcade-btn atk-def" data-hold="guard" aria-label="Defender">🛡️</button>
-        <button type="button" class="arcade-btn" data-tap="jump" aria-label="Pular">▲</button>
-        <button type="button" class="arcade-btn" data-hold="right" aria-label="Direita">▶</button>
+    <div class="touch-controls" id="arenaTouchControls" aria-label="Controles da Arena">
+      <div class="arena-analog-pad" id="arenaAnalogBase" aria-label="Analógico de movimento e defesa">
+        <span class="arena-analog-dir dir-up" id="arenaDirUp">▲</span>
+        <span class="arena-analog-dir dir-down" id="arenaDirDown">🛡️▼</span>
+        <span class="arena-analog-dir dir-left" id="arenaDirLeft">◀</span>
+        <span class="arena-analog-dir dir-right" id="arenaDirRight">▶</span>
+        <div class="arena-analog-knob" id="arenaAnalogKnob"></div>
       </div>
-      <div class="pad-group">
-        <button type="button" class="arcade-btn atk-jab" data-tap="jab">SOCO</button>
-        <button type="button" class="arcade-btn atk-kick" data-tap="kick">CHUTE</button>
-        <button type="button" class="arcade-btn atk-knee" data-tap="knee">JOELHO</button>
-        <button type="button" class="arcade-btn atk-spec" id="btnSpecialTouch" data-tap="special" disabled>ESPECIAL</button>
+
+      <div class="arena-strike-pad" aria-label="Botões de golpes">
+        <button type="button" class="arcade-btn atk-knee" id="btnArenaKnee" data-tap="knee">
+          JOELHO
+          <small>[L]</small>
+        </button>
+        <button type="button" class="arcade-btn atk-spec" id="btnSpecialTouch" data-tap="special" disabled>
+          ESPECIAL
+          <small>[Esp]</small>
+        </button>
+        <button type="button" class="arcade-btn atk-jab" id="btnArenaJab" data-tap="jab">
+          SOCO
+          <small>[J]</small>
+        </button>
+        <button type="button" class="arcade-btn atk-kick" id="btnArenaKick" data-tap="kick">
+          CHUTE
+          <small>[K]</small>
+        </button>
       </div>
     </div>
     <div class="controls-hint">
-      Teclado: ←/→ (ou A/D) mover • ↑/W pular • ↓/S defender (timing exato = PARRY!) • J soco • K chute • L joelhada • Espaço especial
+      Analógico (esq.): ◀/▶ mover, ▲ pular, ▼ defender (timing exato = PARRY!) • Golpes (dir.) • Teclado: W/A/S/D, J soco, K chute, L joelho, Espaço especial
     </div>
   </section>
 
@@ -793,6 +928,7 @@
   };
 
   function showScreen(name) {
+    if (name !== 'fight') resetArenaControls();
     Object.entries(screens).forEach(([key, el]) => {
       if (el) el.classList.toggle('active', key === name);
     });
@@ -1014,7 +1150,44 @@
 
   // ---------- Motor 2D 8-Bit da Luta ----------
   const inputState = { left: false, right: false, guard: false };
+  const arenaAnalog = { active: false, pointerId: null, x: 0, y: 0, jumpConsumed: false };
   let fightInstance = null;
+
+  const arenaAnalogBase = document.getElementById('arenaAnalogBase');
+  const arenaAnalogKnob = document.getElementById('arenaAnalogKnob');
+  const arenaDirUp = document.getElementById('arenaDirUp');
+  const arenaDirDown = document.getElementById('arenaDirDown');
+  const arenaDirLeft = document.getElementById('arenaDirLeft');
+  const arenaDirRight = document.getElementById('arenaDirRight');
+
+  function updateArenaAnalogVisual(nx, ny, maxTravel) {
+    if (arenaAnalogKnob) {
+      const px = Math.round(nx * maxTravel);
+      const py = Math.round(ny * maxTravel);
+      arenaAnalogKnob.style.transform = `translate3d(${px}px, ${py}px, 0)`;
+    }
+    if (arenaDirLeft) arenaDirLeft.classList.toggle('active', arenaAnalog.active && nx < -0.20);
+    if (arenaDirRight) arenaDirRight.classList.toggle('active', arenaAnalog.active && nx > 0.20);
+    if (arenaDirUp) arenaDirUp.classList.toggle('active', arenaAnalog.active && ny < -0.45);
+    if (arenaDirDown) arenaDirDown.classList.toggle('active', arenaAnalog.active && ny > 0.45);
+  }
+
+  function resetArenaAnalog() {
+    arenaAnalog.active = false;
+    arenaAnalog.pointerId = null;
+    arenaAnalog.x = 0;
+    arenaAnalog.y = 0;
+    arenaAnalog.jumpConsumed = false;
+    updateArenaAnalogVisual(0, 0, 0);
+  }
+
+  function resetArenaControls() {
+    inputState.left = false;
+    inputState.right = false;
+    inputState.guard = false;
+    resetArenaAnalog();
+    document.querySelectorAll('.arcade-btn.is-down').forEach(b => b.classList.remove('is-down'));
+  }
 
   function makeFighterActor(profile, side, startX) {
     const cs = profile.combat_stats;
@@ -1199,6 +1372,7 @@
     };
 
     const resetRoundPositions = () => {
+      resetArenaControls();
       P.x = 250; P.y = 445; P.vy = 0; P.hp = P.maxHp; P.stamina = P.maxStamina; P.pose = 'idle'; P.attackType = null; P.stunTimer = 0;
       E.x = 710; E.y = 445; E.vy = 0; E.hp = E.maxHp; E.stamina = E.maxStamina; E.pose = 'idle'; E.attackType = null; E.stunTimer = 0; E.telegraphTimer = 0; E.queuedAiAction = null;
       roundTimer = 60;
@@ -1209,6 +1383,7 @@
     };
 
     const endMatch = async () => {
+      resetArenaControls();
       statePhase = 'match_over';
       if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
       const durSec = Math.max(4, Math.min(590, Math.round((Date.now() - telemetry.startAtMs) / 1000)));
@@ -1299,9 +1474,12 @@
           }
         });
 
-        // Controles Jogador
+        // Controles Jogador (Teclado + Analógico Virtual)
         if (P.stunTimer <= 0 && P.hurtTimer <= 0 && !P.attackType) {
-          if (inputState.guard && P.y >= 445) {
+          const wantGuard = inputState.guard || (arenaAnalog.active && arenaAnalog.y > 0.45);
+          const analogAxisX = (arenaAnalog.active && Math.abs(arenaAnalog.x) > 0.20) ? arenaAnalog.x : 0;
+
+          if (wantGuard && P.y >= 445) {
             if (!P.wasGuarding) P.guardStartMs = now;
             P.wasGuarding = true;
             P.pose = 'guard';
@@ -1314,6 +1492,10 @@
             } else if (inputState.right && !inputState.left) {
               P.x = Math.min(900, P.x + speed * dt);
               P.pose = 'walk';
+            } else if (analogAxisX !== 0) {
+              const mag = Math.min(1, Math.max(0.45, Math.abs(analogAxisX)));
+              P.x = Math.max(60, Math.min(900, P.x + Math.sign(analogAxisX) * speed * mag * dt));
+              P.pose = 'walk';
             } else if (P.pose !== 'guard') {
               P.pose = 'idle';
             }
@@ -1322,7 +1504,11 @@
 
         // Botão Especial touch
         const specBtn = document.getElementById('btnSpecialTouch');
-        if (specBtn) specBtn.disabled = P.special < 100;
+        if (specBtn) {
+          const canSpec = P.special >= 100;
+          specBtn.disabled = !canSpec;
+          specBtn.classList.toggle('is-ready', canSpec);
+        }
 
         // IA do Lutador Fantasma
         if (E.telegraphTimer > 0) {
@@ -1583,22 +1769,77 @@
     if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') inputState.guard = false;
   });
 
-  // Touch / Pointer
-  document.querySelectorAll('[data-hold]').forEach(btn => {
-    const key = btn.getAttribute('data-hold');
-    const setVal = (v) => { inputState[key] = v; btn.classList.toggle('is-down', v); };
-    btn.addEventListener('pointerdown', (e) => { e.preventDefault(); setVal(true); });
-    btn.addEventListener('pointerup', () => setVal(false));
-    btn.addEventListener('pointercancel', () => setVal(false));
-    btn.addEventListener('pointerleave', () => setVal(false));
-  });
+  // Touch / Pointer (Analógico Esquerdo Multi-Touch + Cluster de Golpes Direito)
+  function applyArenaAnalogPointer(e) {
+    if (!arenaAnalogBase) return;
+    const rect = arenaAnalogBase.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const maxRadius = Math.max(24, rect.width * 0.32);
+    let dx = e.clientX - cx;
+    let dy = e.clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxRadius && dist > 0) {
+      dx = (dx / dist) * maxRadius;
+      dy = (dy / dist) * maxRadius;
+    }
+    arenaAnalog.x = dx / maxRadius;
+    arenaAnalog.y = dy / maxRadius;
+
+    if (arenaAnalog.y < -0.45 && !arenaAnalog.jumpConsumed) {
+      arenaAnalog.jumpConsumed = true;
+      if (fightInstance) fightInstance.triggerPlayerAction('jump');
+    } else if (arenaAnalog.y >= -0.30) {
+      arenaAnalog.jumpConsumed = false;
+    }
+    updateArenaAnalogVisual(arenaAnalog.x, arenaAnalog.y, maxRadius);
+  }
+
+  if (arenaAnalogBase) {
+    arenaAnalogBase.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      Sound8Bit.init();
+      arenaAnalog.active = true;
+      arenaAnalog.pointerId = e.pointerId;
+      if (typeof arenaAnalogBase.setPointerCapture === 'function') {
+        try { arenaAnalogBase.setPointerCapture(e.pointerId); } catch {}
+      }
+      applyArenaAnalogPointer(e);
+    });
+    arenaAnalogBase.addEventListener('pointermove', (e) => {
+      if (!arenaAnalog.active || e.pointerId !== arenaAnalog.pointerId) return;
+      e.preventDefault();
+      applyArenaAnalogPointer(e);
+    });
+    arenaAnalogBase.addEventListener('pointerup', (e) => {
+      if (e.pointerId === arenaAnalog.pointerId) resetArenaAnalog();
+    });
+    arenaAnalogBase.addEventListener('pointercancel', (e) => {
+      if (e.pointerId === arenaAnalog.pointerId) resetArenaAnalog();
+    });
+    arenaAnalogBase.addEventListener('lostpointercapture', resetArenaAnalog);
+  }
+
   document.querySelectorAll('[data-tap]').forEach(btn => {
     const act = btn.getAttribute('data-tap');
     btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      e.stopPropagation();
+      Sound8Bit.init();
+      if (!btn.disabled) btn.classList.add('is-down');
       if (fightInstance) fightInstance.triggerPlayerAction(act);
     });
+    const release = (e) => {
+      if (e) e.stopPropagation();
+      btn.classList.remove('is-down');
+    };
+    btn.addEventListener('pointerup', release);
+    btn.addEventListener('pointercancel', release);
+    btn.addEventListener('pointerleave', release);
   });
+
+  window.addEventListener('blur', resetArenaControls);
 
   loadLobby();
 })();

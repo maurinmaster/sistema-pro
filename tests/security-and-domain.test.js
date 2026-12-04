@@ -4802,6 +4802,30 @@ test('Guia Interativo Muay Thai: Controles Analógico, Agachar e Golpes 8-Bit', 
     assert.doesNotThrow(() => new Function(scriptMatch[1]), 'Script inline do guia deve compilar sem erros de sintaxe');
 });
 
+test('Arena 8-Bit PRO COMBATE: Controles Ergonômicos (Analógico Esquerdo + Golpes Direito)', () => {
+    const arenaPath = path.join(__dirname, '../public/arena-muay-thai/index.html');
+    const html = fs.readFileSync(arenaPath, 'utf8');
+
+    assert.ok(html.includes('id="arenaTouchControls"'));
+    assert.ok(html.includes('id="arenaAnalogBase"'));
+    assert.ok(html.includes('id="arenaAnalogKnob"'));
+    assert.ok(html.includes('id="arenaDirUp"'));
+    assert.ok(html.includes('id="arenaDirDown"'));
+    assert.ok(html.includes('id="arenaDirLeft"'));
+    assert.ok(html.includes('id="arenaDirRight"'));
+    assert.ok(html.includes('id="btnArenaJab"'));
+    assert.ok(html.includes('id="btnArenaKick"'));
+    assert.ok(html.includes('id="btnArenaKnee"'));
+    assert.ok(html.includes('id="btnSpecialTouch"'));
+    assert.ok(html.includes('arenaAnalog'));
+    assert.ok(html.includes('resetArenaControls'));
+    assert.equal(html.includes('data-hold='), false, 'Botões antigos de D-Pad em linha devem ter sido substituídos pelo analógico');
+
+    const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>\s*<\/body>/i);
+    assert.ok(scriptMatch && scriptMatch[1], 'Deve conter bloco <script> inline na Arena');
+    assert.doesNotThrow(() => new Function(scriptMatch[1]), 'Script inline da Arena deve compilar sem erros de sintaxe');
+});
+
 test.after(async () => {
     try {
         await pool.end();
