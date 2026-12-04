@@ -3962,6 +3962,132 @@ test('Telefones Completos com DDI (+55 / 55): Formatação Flexível, Validaçã
     assert.ok(painelJs.includes('digitsAll.slice(0, 13)'));
 });
 
+test('Aba Alunos: Ordenação Recentes, Pontos de Cor na Foto e Inativação Automática', () => {
+    const domainRules = require('../services/domainRules');
+    const studentStatus = require('../services/studentStatusService');
+    const hojeIso = '2026-12-04';
+
+    // 1. Pontos de cor na foto do aluno
+    assert.equal(
+        domainRules.resolveAlunoAvatarStatus({ status: 'ativo', plano_nome: 'Mensal', matricula_status: 'ativa', faturas_atrasadas: 0 }).dotClass,
+        'status-dot-ativo'
+    );
+    assert.equal(
+        domainRules.resolveAlunoAvatarStatus({ status: 'ativo', plano_nome: null, matricula_status: null, faturas_atrasadas: 0 }).dotClass,
+        'status-dot-warning'
+    );
+    assert.equal(
+        domainRules.resolveAlunoAvatarStatus({ status: 'ativo', plano_nome: 'Mensal', faturas_atrasadas: 1 }).dotClass,
+        'status-dot-danger'
+    );
+    assert.equal(
+        domainRules.resolveAlunoAvatarStatus({ status: 'inativo', plano_nome: null, faturas_atrasadas: 2 }).dotClass,
+        'status-dot-inativo'
+    );
+
+    // 2. Regras de inativação automática
+    // Caso 1: 6 dias sem plano/check-in -> NÃO inativa
+    assert.equal(
+        studentStatus.evaluateAutoInactivationRule({
+            status: 'ativo',
+            created_at_iso: '2026-11-28',
+            has_active_plan: 0,
+            has_recent_checkin_7d: 0
+        }, hojeIso).shouldInactivate,
+        false
+    );
+
+    // Caso 1: 7+ dias sem plano e sem check-in -> INATIVA
+    const res7d = studentStatus.evaluateAutoInactivationRule({
+        status: 'ativo',
+        created_at_iso: '2026-11-27',
+        has_active_plan: 0,
+        has_recent_checkin_7d: 0
+    }, hojeIso);
+    assert.equal(res7d.shouldInactivate, true);
+    assert.equal(res7d.reason, 'sem_plano_e_sem_checkin_7d');
+
+    // Caso 1: 10 dias sem plano, MAS com check-in nos últimos 7 dias -> NÃO inativa
+    assert.equal(
+        studentStatus.evaluateAutoInactivationRule({
+            status: 'ativo',
+            created_at_iso: '2026-11-24',
+            has_active_plan: 0,
+            has_recent_checkin_7d: 1
+        }, hojeIso).shouldInactivate,
+        false
+    );
+
+    // Caso 1: 10 dias COM plano ativo e sem check-in -> NÃO inativa
+    assert.equal(
+        studentStatus.evaluateAutoInactivationRule({
+            status: 'ativo',
+            created_at_iso: '2026-11-24',
+            has_active_plan: 1,
+            has_recent_checkin_7d: 0
+        }, hojeIso).shouldInactivate,
+        false
+    );
+
+    // Caso 2: Inadimplente > 30 dias e sem check-in nos últimos 30 dias -> INATIVA
+    const res30d = studentStatus.evaluateAutoInactivationRule({
+        status: 'ativo',
+        created_at_iso: '2026-08-01',
+        has_active_plan: 1,
+        has_recent_checkin_30d: 0,
+        oldest_overdue_due_date: '2026-11-03' // 31 dias atrás
+    }, hojeIso);
+    assert.equal(res30d.shouldInactivate, true);
+    assert.equal(res30d.reason, 'inadimplente_30d_e_sem_checkin');
+
+    // Caso 2: Inadimplente 40 dias, MAS com check-in nos últimos 30 dias -> NÃO inativa
+    assert.equal(
+        studentStatus.evaluateAutoInactivationRule({
+            status: 'ativo',
+            created_at_iso: '2026-08-01',
+            has_active_plan: 1,
+            has_recent_checkin_30d: 1,
+            oldest_overdue_due_date: '2026-10-25'
+        }, hojeIso).shouldInactivate,
+        false
+    );
+
+    // Caso 2: Inadimplente exatamente 25 dias sem check-in -> NÃO inativa ainda
+    assert.equal(
+        studentStatus.evaluateAutoInactivationRule({
+            status: 'ativo',
+            created_at_iso: '2026-08-01',
+            has_active_plan: 1,
+            has_recent_checkin_30d: 0,
+            oldest_overdue_due_date: '2026-11-09'
+        }, hojeIso).shouldInactivate,
+        false
+    );
+
+    // Carência de 7 dias após reativação manual pelo admin
+    const graceRes = studentStatus.evaluateAutoInactivationRule({
+        status: 'ativo',
+        created_at_iso: '2026-08-01',
+        reativado_em_iso: '2026-12-02',
+        has_active_plan: 0,
+        has_recent_checkin_7d: 0
+    }, hojeIso);
+    assert.equal(graceRes.shouldInactivate, false);
+    assert.equal(graceRes.reason, 'grace_after_reactivation');
+
+    // 3. Contratos backend & frontend
+    const alunosRoute = fs.readFileSync(path.join(__dirname, '../routes/alunos.js'), 'utf8');
+    const alunosJs = fs.readFileSync(path.join(__dirname, '../public/js/alunos.js'), 'utf8');
+    const indexHtml = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+    const styleCss = fs.readFileSync(path.join(__dirname, '../public/css/style.css'), 'utf8');
+
+    assert.ok(alunosRoute.includes("recentes: 'a.created_at DESC, a.id DESC'"));
+    assert.ok(alunosRoute.includes('syncAutoInactiveStudents'));
+    assert.ok(indexHtml.includes('id="filter-ordem"'));
+    assert.ok(alunosJs.includes('status-dot-warning'));
+    assert.ok(styleCss.includes('.avatar-status-dot.status-dot-warning'));
+});
+
 test.after(async () => {
     try {
         await pool.end();

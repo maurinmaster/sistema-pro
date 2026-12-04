@@ -390,6 +390,49 @@ function validatePhoneInput(value) {
     };
 }
 
+/**
+ * Resolve cor e rótulo do indicador (point) na foto do aluno:
+ * - Cinza (.status-dot-inativo): inativo ou trancado
+ * - Vermelho (.status-dot-danger): inadimplente (faturas atrasadas) ou bloqueado
+ * - Verde (.status-dot-ativo): ativo/experimental com plano cadastrado e em dia
+ * - Amarelo (.status-dot-warning): ativo/experimental sem plano cadastrado
+ */
+function resolveAlunoAvatarStatus(aluno = {}) {
+    const status = String(aluno.status || '').toLowerCase();
+    const faturasAtrasadas = Number(aluno.faturas_atrasadas || 0);
+    const hasPlano = Boolean(aluno.plano_nome || aluno.matricula_status === 'ativa');
+
+    if (status === 'inativo' || status === 'trancado') {
+        return {
+            dotClass: 'status-dot-inativo',
+            color: 'cinza',
+            title: status === 'trancado' ? 'Trancado' : 'Inativo'
+        };
+    }
+
+    if (faturasAtrasadas > 0 || status === 'bloqueado') {
+        return {
+            dotClass: 'status-dot-danger',
+            color: 'vermelho',
+            title: status === 'bloqueado' ? 'Bloqueado' : 'Inadimplente'
+        };
+    }
+
+    if (hasPlano) {
+        return {
+            dotClass: 'status-dot-ativo',
+            color: 'verde',
+            title: status === 'experimental' ? 'Experimental com plano em dia' : 'Plano ativo e em dia'
+        };
+    }
+
+    return {
+        dotClass: 'status-dot-warning',
+        color: 'amarelo',
+        title: status === 'experimental' ? 'Experimental (sem plano)' : 'Sem plano cadastrado'
+    };
+}
+
 module.exports = {
     calculateAge,
     validateMinorGuardian,
@@ -403,5 +446,6 @@ module.exports = {
     hasValidImageSignature,
     formatShortDisplayName,
     formatPhoneFlexible,
-    validatePhoneInput
+    validatePhoneInput,
+    resolveAlunoAvatarStatus
 };

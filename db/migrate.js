@@ -689,8 +689,9 @@ async function runMigrations() {
         await ensureColumn('graduacoes_niveis', 'rpg_pontuacao_minima_atributo', 'TINYINT UNSIGNED NULL DEFAULT NULL AFTER rpg_rank_minimo');
         await ensureColumn('graduacoes_niveis', 'rpg_exige_apto_sparring', 'TINYINT(1) NOT NULL DEFAULT 0 AFTER rpg_pontuacao_minima_atributo');
 
-        // 19. Soft delete e lixeira para cadastros de alunos
+        // 19. Soft delete, lixeira e carência de reativação para cadastros de alunos
         await ensureColumn('alunos', 'deleted_at', 'DATETIME NULL DEFAULT NULL AFTER updated_at');
+        await ensureColumn('alunos', 'reativado_em', 'DATETIME NULL DEFAULT NULL AFTER status');
         await pool.query('ALTER TABLE alunos ADD INDEX idx_alunos_deleted_at (deleted_at)').catch(() => {});
 
         // 19b. Preferência de recebimento de mensagens via WhatsApp

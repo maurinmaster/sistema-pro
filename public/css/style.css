@@ -662,6 +662,10 @@ input[type="month"].select-filter::-webkit-calendar-picker-indicator {
     background: #10b981;
 }
 
+.avatar-status-dot.status-dot-warning {
+    background: #f59e0b;
+}
+
 .avatar-status-dot.status-dot-danger {
     background: #ef4444;
 }

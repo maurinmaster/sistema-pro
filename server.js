@@ -283,6 +283,9 @@ if (require.main === module) {
 
         const messageLogService = require('./services/messageLogService');
         messageLogService.ensureTable().catch(() => {});
+
+        const studentStatusService = require('./services/studentStatusService');
+        studentStatusService.startAutoInactivationScheduler(pool);
     });
 
     // 2. Servidor HTTPS seguro para desbloquear Câmera ao Vivo no celular (Porta 3443)

@@ -57,6 +57,15 @@ const AlunosModule = {
             });
         }
 
+        // Ordenação da lista (padrão: cadastros mais recentes)
+        const ordemFilter = document.getElementById('filter-ordem');
+        if (ordemFilter) {
+            ordemFilter.addEventListener('change', () => {
+                this.updateActiveFiltersCount();
+                this.loadAlunos();
+            });
+        }
+
         // Painel retrátil de filtros no mobile
         const btnToggleFiltros = document.getElementById('btn-toggle-filtros-alunos');
         const filtersPanel = document.getElementById('alunos-filters-collapsible');
@@ -402,11 +411,13 @@ const AlunosModule = {
         const status = document.getElementById('filter-status')?.value || 'todos';
         const modalidade = document.getElementById('filter-modalidade')?.value || 'todas';
         const menor = document.getElementById('filter-menor')?.value || 'todos';
+        const ordem = document.getElementById('filter-ordem')?.value || 'recentes';
 
         let activeCount = 0;
         if (status !== 'todos') activeCount++;
         if (modalidade !== 'todas') activeCount++;
         if (menor !== 'todos') activeCount++;
+        if (ordem !== 'recentes') activeCount++;
 
         const btnToggle = document.getElementById('btn-toggle-filtros-alunos');
         const label = document.getElementById('btn-filtros-label');
@@ -609,9 +620,10 @@ const AlunosModule = {
         const status = document.getElementById('filter-status')?.value || 'todos';
         const modalidade_id = document.getElementById('filter-modalidade')?.value || 'todas';
         const menor = document.getElementById('filter-menor')?.value || 'todos';
+        const ordem = document.getElementById('filter-ordem')?.value || 'recentes';
 
         try {
-            const res = await API.get(`/alunos?busca=${encodeURIComponent(busca)}&status=${status}&modalidade_id=${modalidade_id}&menor=${menor}`);
+            const res = await API.get(`/alunos?busca=${encodeURIComponent(busca)}&status=${status}&modalidade_id=${modalidade_id}&menor=${menor}&ordem=${encodeURIComponent(ordem)}`);
             this.alunosList = res.data || [];
 
             if (countSpan) {
@@ -643,17 +655,23 @@ const AlunosModule = {
                 const isMenor = a.idade !== null && a.idade < 18;
                 const menorBadge = isMenor ? `<span class="minor-tag">MENOR</span>` : '';
 
-                let dotClass = 'status-dot-inativo';
-                let dotTitle = 'Inativo';
-                if (Number(a.faturas_atrasadas) > 0 || a.status === 'bloqueado') {
-                    dotClass = 'status-dot-danger';
-                    dotTitle = a.status === 'bloqueado' ? 'Bloqueado' : 'Inadimplente';
-                } else if (a.status === 'ativo' || a.status === 'experimental') {
-                    dotClass = 'status-dot-ativo';
-                    dotTitle = a.status === 'experimental' ? 'Experimental' : 'Ativo';
-                } else if (a.status === 'trancado') {
+                const st = String(a.status || '').toLowerCase();
+                const hasPlanoAtivo = Boolean(a.plano_nome || a.matricula_status === 'ativa');
+                let dotClass = 'status-dot-warning';
+                let dotTitle = 'Sem plano cadastrado';
+
+                if (st === 'inativo' || st === 'trancado') {
                     dotClass = 'status-dot-inativo';
-                    dotTitle = 'Trancado';
+                    dotTitle = st === 'trancado' ? 'Trancado' : 'Inativo';
+                } else if (Number(a.faturas_atrasadas) > 0 || st === 'bloqueado') {
+                    dotClass = 'status-dot-danger';
+                    dotTitle = st === 'bloqueado' ? 'Bloqueado' : 'Inadimplente';
+                } else if (hasPlanoAtivo) {
+                    dotClass = 'status-dot-ativo';
+                    dotTitle = st === 'experimental' ? 'Experimental com plano em dia' : 'Plano ativo e em dia';
+                } else if (st === 'experimental') {
+                    dotClass = 'status-dot-warning';
+                    dotTitle = 'Experimental (sem plano)';
                 }
 
                 let financeiroIndicator;

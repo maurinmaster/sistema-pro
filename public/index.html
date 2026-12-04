@@ -15,7 +15,7 @@
     <!-- CSS Design Tokens & Components -->
     <link rel="stylesheet" href="/css/variables.css?v=3.7">
     <link rel="stylesheet" href="/css/animations.css?v=3.7">
-    <link rel="stylesheet" href="/css/style.css?v=6.2">
+    <link rel="stylesheet" href="/css/style.css?v=6.3">
     <link rel="stylesheet" href="/css/components.css?v=4.0">
     <link rel="stylesheet" href="/css/responsive.css?v=4.6">
 </head>
@@ -406,6 +406,13 @@
                                     <option value="todos">Faixa Etária (Todas)</option>
                                     <option value="sim">Menores de 18 anos</option>
                                     <option value="nao">Adultos (18+)</option>
+                                </select>
+
+                                <select id="filter-ordem" class="select-filter" title="Ordenação da lista de alunos">
+                                    <option value="recentes" selected>Mais recentes</option>
+                                    <option value="nome_asc">Nome (A–Z)</option>
+                                    <option value="nome_desc">Nome (Z–A)</option>
+                                    <option value="antigos">Mais antigos</option>
                                 </select>
 
                                 <button type="button" class="btn btn-secondary" id="btn-abrir-lixeira" title="Abrir Lixeira de Cadastros" style="display: inline-flex; align-items: center; gap: 7px; border-color: rgba(239, 68, 68, 0.3);">
@@ -4374,7 +4381,7 @@
     <script src="/js/auth.js?v=1.4"></script>
     <script src="/js/rpg-avaliacao.js?v=2.4"></script>
     <script src="/js/aluno-detalhes.js?v=3.0"></script>
-    <script src="/js/alunos.js?v=6.0"></script>
+    <script src="/js/alunos.js?v=6.1"></script>
     <script src="/js/dashboard.js?v=1.5"></script>
     <script src="/js/checkins.js?v=2.2"></script>
     <script src="/js/graduacoes.js?v=1.1"></script>

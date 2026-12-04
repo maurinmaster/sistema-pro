@@ -3,10 +3,13 @@ const router = express.Router();
 const pool = require('../db/connection');
 const { authenticateToken, authorizeRoles } = require('../middlewares/auth');
 const checkinSmartService = require('../services/checkinSmartService');
+const studentStatusService = require('../services/studentStatusService');
 
 // GET /api/dashboard/stats - Métricas gerais consolidadas (exclusivo equipe)
 router.get('/stats', authenticateToken, authorizeRoles('admin', 'professor', 'recepcao'), async (req, res) => {
     try {
+        await studentStatusService.syncAutoInactiveStudents(pool).catch(() => {});
+
         const nowParts = checkinSmartService.getBrazilNowParts();
         const hojeIso = nowParts.dateIso;
         const competenciaAtual = hojeIso.slice(0, 7);

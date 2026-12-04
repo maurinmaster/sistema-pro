@@ -16,6 +16,8 @@ const notificationConfigService = require('../services/notificationConfigService
 const rpgEvaluationService = require('../services/rpgEvaluationService');
 const examEligibilityService = require('../services/examEligibilityService');
 const conquistasService = require('../services/conquistasService');
+const checkinSmartService = require('../services/checkinSmartService');
+const studentStatusService = require('../services/studentStatusService');
 
 // Configuração do Multer para armazenamento de fotos de perfil
 const uploadDir = path.join(__dirname, '../public/uploads/alunos');
@@ -168,7 +170,18 @@ router.post('/conquistas-upload-icone', authenticateToken, authorizeRoles('admin
 // GET /api/alunos - Listagem com filtros, busca e estatísticas básicas (equipe)
 router.get('/', authenticateToken, authorizeRoles('admin', 'professor', 'recepcao'), async (req, res) => {
     try {
-        const { busca, status, modalidade_id, menor, limit, offset } = req.query;
+        await studentStatusService.syncAutoInactiveStudents(pool).catch(() => {});
+
+        const { busca, status, modalidade_id, menor, ordem, limit, offset } = req.query;
+        const hojeIso = checkinSmartService.getBrazilNowParts().dateIso;
+
+        const orderByWhitelist = {
+            recentes: 'a.created_at DESC, a.id DESC',
+            antigos: 'a.created_at ASC, a.id ASC',
+            nome_asc: 'a.nome_completo ASC',
+            nome_desc: 'a.nome_completo DESC'
+        };
+        const orderByClause = orderByWhitelist[String(ordem || 'recentes').toLowerCase()] || orderByWhitelist.recentes;
 
         let query = `
             SELECT 
@@ -176,7 +189,7 @@ router.get('/', authenticateToken, authorizeRoles('admin', 'professor', 'recepca
                 a.nome_completo,
                 a.cpf,
                 a.data_nascimento,
-                TIMESTAMPDIFF(YEAR, a.data_nascimento, CURDATE()) AS idade,
+                TIMESTAMPDIFF(YEAR, a.data_nascimento, ?) AS idade,
                 a.genero,
                 a.email,
                 a.telefone_whatsapp,
@@ -206,13 +219,13 @@ router.get('/', authenticateToken, authorizeRoles('admin', 'professor', 'recepca
                     SELECT COUNT(*) 
                     FROM faturas f 
                     WHERE f.aluno_id = a.id 
-                      AND (f.status = 'atrasado' OR (f.status = 'pendente' AND f.data_vencimento < CURDATE()))
+                      AND (f.status = 'atrasado' OR (f.status = 'pendente' AND f.data_vencimento < ?))
                 ) AS faturas_atrasadas,
                 (
                     SELECT COUNT(*) 
                     FROM faturas f 
                     WHERE f.aluno_id = a.id 
-                      AND f.status = 'pendente' AND f.data_vencimento >= CURDATE()
+                      AND f.status = 'pendente' AND f.data_vencimento >= ?
                 ) AS faturas_pendentes,
                 -- Última avaliação real feita (graduação avaliada ou avaliação técnica de desempenho)
                 (
@@ -246,7 +259,7 @@ router.get('/', authenticateToken, authorizeRoles('admin', 'professor', 'recepca
             WHERE a.deleted_at IS NULL
         `;
 
-        const params = [];
+        const params = [hojeIso, hojeIso, hojeIso];
         if (modalidade_id && modalidade_id !== 'todas') {
             params.push(modalidade_id);
         }
@@ -268,12 +281,14 @@ router.get('/', authenticateToken, authorizeRoles('admin', 'professor', 'recepca
         }
 
         if (menor === 'sim') {
-            query += ` AND TIMESTAMPDIFF(YEAR, a.data_nascimento, CURDATE()) < 18`;
+            query += ` AND TIMESTAMPDIFF(YEAR, a.data_nascimento, ?) < 18`;
+            params.push(hojeIso);
         } else if (menor === 'nao') {
-            query += ` AND TIMESTAMPDIFF(YEAR, a.data_nascimento, CURDATE()) >= 18`;
+            query += ` AND TIMESTAMPDIFF(YEAR, a.data_nascimento, ?) >= 18`;
+            params.push(hojeIso);
         }
 
-        query += ` GROUP BY a.id ORDER BY a.nome_completo ASC`;
+        query += ` GROUP BY a.id ORDER BY ${orderByClause}`;
 
         if (limit !== undefined) {
             const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 500);
@@ -1067,6 +1082,19 @@ router.put('/:id', authenticateToken, authorizeRoles('admin', 'recepcao'), async
 
         const receberWhatsappFlag = (receber_whatsapp === false || receber_whatsapp === 0 || receber_whatsapp === '0') ? 0 : 1;
         await whatsappService.ensureWhatsAppColumn();
+        await studentStatusService.ensureStudentStatusSchema(pool);
+
+        const [prevAlunoRows] = await pool.query(
+            'SELECT status FROM alunos WHERE id = ? AND deleted_at IS NULL LIMIT 1',
+            [id]
+        );
+        if (prevAlunoRows.length === 0) {
+            return res.status(404).json({ success: false, error: 'Aluno não encontrado.' });
+        }
+
+        const prevStatus = String(prevAlunoRows[0].status || '').toLowerCase();
+        const nextStatus = String(status || 'ativo').toLowerCase();
+        const isReactivating = nextStatus === 'ativo' && ['inativo', 'trancado', 'bloqueado'].includes(prevStatus);
 
         const [result] = await pool.query(`
             UPDATE alunos SET
@@ -1086,6 +1114,7 @@ router.put('/:id', authenticateToken, authorizeRoles('admin', 'recepcao'), async
                 observacoes_medicas = ?,
                 foto_perfil_url = ?,
                 status = ?
+                ${isReactivating ? ', reativado_em = NOW()' : ''}
             WHERE id = ? AND deleted_at IS NULL
         `, [
             nome_completo.trim(),
