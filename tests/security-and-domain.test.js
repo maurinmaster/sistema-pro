@@ -4088,6 +4088,236 @@ test('Aba Alunos: Ordenação Recentes, Pontos de Cor na Foto e Inativação Aut
     assert.ok(styleCss.includes('.avatar-status-dot.status-dot-warning'));
 });
 
+test('WhatsApp Envio em Massa Pausado (Anti-Bloqueio): Fila Sequencial, Pausa/Retomada, Circuit-Breaker e RBAC', async () => {
+    const bulkMod = require('../services/whatsappBulkQueueService');
+    const {
+        BULK_PROFILES,
+        WhatsAppBulkQueueService,
+        prepareBulkItems,
+        estimateDurationSeconds
+    } = bulkMod;
+
+    // 1. prepareBulkItems: deduplicação, opt-out, inválidos e personalização de saudação
+    const prepared = prepareBulkItems(
+        [
+            { id: 1, nome_completo: 'Carlos Silva', telefone_whatsapp: '(75) 99111-1111', receber_whatsapp: 1 },
+            { id: 2, nome_completo: 'Carlos Duplicado', telefone_whatsapp: '5575991111111', receber_whatsapp: 1 },
+            { id: 3, nome_completo: 'Maria OptOut', telefone_whatsapp: '75992222222', receber_whatsapp: 0 },
+            { id: 4, nome_completo: 'Sem Telefone', telefone_whatsapp: '', receber_whatsapp: 1 },
+            { id: 5, nome_completo: 'Ana Costa', telefone_whatsapp: '75993333333', receber_whatsapp: 1 }
+        ],
+        (r) => (r.id === 5 ? 'Ana, treino confirmado hoje!' : 'Treino confirmado hoje às 19h!'),
+        { personalizeGreeting: true }
+    );
+
+    assert.equal(prepared.items.length, 2);
+    assert.equal(prepared.duplicados, 1);
+    assert.equal(prepared.ignorados, 3);
+    assert.match(prepared.items[0].texto, /^(Olá|Oi|Fala), Carlos!\n\nTreino confirmado hoje às 19h!$/);
+    // Não duplica saudação se o texto já cita o nome
+    assert.equal(prepared.items[1].texto, 'Ana, treino confirmado hoje!');
+    assert.ok(estimateDurationSeconds(10, 'seguro') > 0);
+    assert.equal(estimateDurationSeconds(0, 'seguro'), 0);
+
+    // 2. Execução sequencial (concorrência = 1), pausas dentro do perfil e pausa longa de lote
+    const queueSvc = new WhatsAppBulkQueueService();
+    const callOrder = [];
+    const recordedSleeps = [];
+    let activeNow = 0;
+    let maxConcurrency = 0;
+
+    const recipients3 = [
+        { id: 10, nome_completo: 'Aluno Um', telefone_whatsapp: '75991000001', receber_whatsapp: 1 },
+        { id: 11, nome_completo: 'Aluno Dois', telefone_whatsapp: '75991000002', receber_whatsapp: 1 },
+        { id: 12, nome_completo: 'Aluno Tres', telefone_whatsapp: '75991000003', receber_whatsapp: 1 }
+    ];
+
+    const enq = queueSvc.enqueueCampaign({
+        titulo: 'Aviso Treino',
+        recipients: recipients3,
+        buildMessageFn: () => 'Oss! Aviso geral.',
+        profileKey: 'seguro',
+        profileOverride: {
+            minDelayMs: 100,
+            maxDelayMs: 200,
+            batchSize: 2,
+            batchRestMinMs: 500,
+            batchRestMaxMs: 600,
+            simulateTyping: true
+        },
+        sendFn: async (phone, text, tipo, opts) => {
+            activeNow++;
+            maxConcurrency = Math.max(maxConcurrency, activeNow);
+            callOrder.push({ phone, tipo, simulateTyping: opts?.simulateTyping });
+            await new Promise(r => setTimeout(r, 5));
+            activeNow--;
+            return { success: true };
+        },
+        sleepFn: async (ms) => {
+            recordedSleeps.push(ms);
+        }
+    });
+
+    assert.equal(enq.queued, true);
+    assert.equal(enq.campaign.total_fila, 3);
+    await queueSvc._runningPromise;
+
+    assert.equal(maxConcurrency, 1, 'Envio em massa nunca deve rodar em paralelo');
+    assert.equal(callOrder.length, 3);
+    assert.ok(callOrder.every(c => c.simulateTyping === true && c.tipo === 'manual_massa'));
+    // Intervalo 1 (< batchSize) deve ficar entre 100..200; Intervalo 2 (após 2º envio = batchSize) entre 500..600
+    assert.equal(recordedSleeps.length, 2);
+    assert.ok(recordedSleeps[0] >= 100 && recordedSleeps[0] <= 200);
+    assert.ok(recordedSleeps[1] >= 500 && recordedSleeps[1] <= 600);
+    assert.equal(queueSvc.getStatus().active.status, 'concluido');
+    assert.equal(queueSvc.getStatus().quota.enviados_hoje, 3);
+
+    // 3. Campanha concorrente deve falhar com statusCode 409 e limite diário com 429
+    await queueSvc.resetForTests();
+    let releaseFirst;
+    const firstSendGate = new Promise(resolve => { releaseFirst = resolve; });
+    queueSvc.enqueueCampaign({
+        titulo: 'Campanha A',
+        recipients: recipients3.slice(0, 2),
+        buildMessageFn: () => 'Teste pausa',
+        sendFn: async () => {
+            await firstSendGate;
+            return { success: true };
+        },
+        sleepFn: async () => {}
+    });
+
+    assert.throws(
+        () => queueSvc.enqueueCampaign({
+            titulo: 'Campanha Concorrente',
+            recipients: recipients3.slice(0, 1),
+            buildMessageFn: () => 'Bloqueada',
+            sendFn: async () => ({ success: true }),
+            sleepFn: async () => {}
+        }),
+        (err) => err && err.statusCode === 409
+    );
+
+    const pausedSnap = queueSvc.pause('Teste de pausa');
+    assert.equal(pausedSnap.status, 'pausado');
+    releaseFirst();
+    await new Promise(r => setTimeout(r, 20));
+    const canceledSnap = queueSvc.cancel();
+    assert.equal(canceledSnap.status, 'cancelado');
+    await queueSvc._runningPromise;
+
+    // 4. Pause & Resume mantendo progresso sem duplicar, e Circuit-Breaker (3 falhas consecutivas)
+    await queueSvc.resetForTests();
+    let failCount = 0;
+    const sentAfterResume = [];
+    queueSvc.enqueueCampaign({
+        titulo: 'Teste Circuit Breaker',
+        recipients: [
+            { id: 20, nome_completo: 'Falha 1', telefone_whatsapp: '75991000010', receber_whatsapp: 1 },
+            { id: 21, nome_completo: 'Falha 2', telefone_whatsapp: '75991000011', receber_whatsapp: 1 },
+            { id: 22, nome_completo: 'Falha 3', telefone_whatsapp: '75991000012', receber_whatsapp: 1 },
+            { id: 23, nome_completo: 'Aluno Recuperado', telefone_whatsapp: '75991000013', receber_whatsapp: 1 }
+        ],
+        buildMessageFn: () => 'Teste CB',
+        sendFn: async (phone) => {
+            if (failCount < 3) {
+                failCount++;
+                return { success: false, error: 'Erro temporário Meta' };
+            }
+            sentAfterResume.push(phone);
+            return { success: true };
+        },
+        sleepFn: async () => {}
+    });
+
+    // Aguarda pausa automática após 3 falhas consecutivas
+    for (let i = 0; i < 30; i++) {
+        if (queueSvc.getStatus().active?.status === 'pausado') break;
+        await new Promise(r => setTimeout(r, 15));
+    }
+    const cbState = queueSvc.getStatus().active;
+    assert.equal(cbState.status, 'pausado');
+    assert.equal(cbState.falhas, 3);
+    assert.equal(cbState.restantes, 1);
+    assert.match(cbState.motivo_pausa || '', /3 falhas consecutivas/);
+
+    const resumed = queueSvc.resume();
+    assert.equal(resumed.status, 'em_andamento');
+    await queueSvc._runningPromise;
+    assert.deepEqual(sentAfterResume, ['5575991000013']);
+    assert.equal(queueSvc.getStatus().active.status, 'concluido');
+
+    // Limite diário esgotado -> 429
+    await queueSvc.resetForTests();
+    queueSvc.dailySentCount = queueSvc.dailyLimit;
+    assert.throws(
+        () => queueSvc.enqueueCampaign({
+            titulo: 'Acima da Cota',
+            recipients: recipients3.slice(0, 1),
+            buildMessageFn: () => 'Teste cota',
+            sendFn: async () => ({ success: true }),
+            sleepFn: async () => {}
+        }),
+        (err) => err && err.statusCode === 429
+    );
+    await queueSvc.resetForTests();
+
+    // 5. RBAC HTTP nos novos endpoints da fila WhatsApp (apenas admin)
+    const server = app.listen(0);
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    const baseUrl = `http://127.0.0.1:${port}`;
+    try {
+        const noAuthGet = await fetch(`${baseUrl}/api/mensagens-config/fila-whatsapp`);
+        assert.equal(noAuthGet.status, 401);
+
+        const noAuthPause = await fetch(`${baseUrl}/api/mensagens-config/fila-whatsapp/pausar`, { method: 'POST' });
+        assert.equal(noAuthPause.status, 401);
+
+        const alunoToken = jwt.sign(
+            { id: 90, nome: 'Aluno', cargo: 'aluno', tipo: 'aluno', aluno_id: 90 },
+            JWT_SECRET,
+            { algorithm: 'HS256', expiresIn: '5m' }
+        );
+        const profToken = jwt.sign(
+            { id: 91, nome: 'Professor', cargo: 'professor' },
+            JWT_SECRET,
+            { algorithm: 'HS256', expiresIn: '5m' }
+        );
+
+        const alunoRes = await fetch(`${baseUrl}/api/mensagens-config/fila-whatsapp`, {
+            headers: { Authorization: `Bearer ${alunoToken}` }
+        });
+        assert.equal(alunoRes.status, 403);
+
+        const profPauseRes = await fetch(`${baseUrl}/api/mensagens-config/fila-whatsapp/pausar`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${profToken}` }
+        });
+        assert.equal(profPauseRes.status, 403);
+    } finally {
+        server.close();
+    }
+
+    // 6. Contratos de backend e frontend
+    const msgRoute = fs.readFileSync(path.join(__dirname, '../routes/mensagensConfig.js'), 'utf8');
+    const indexHtml = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+    const msgJs = fs.readFileSync(path.join(__dirname, '../public/js/mensagens-config.js'), 'utf8');
+
+    assert.equal(msgRoute.includes('sendWhatsAppBatch'), false, 'Rajada paralela antiga deve ser removida');
+    assert.ok(msgRoute.includes("router.get('/fila-whatsapp'"));
+    assert.ok(msgRoute.includes("router.post('/fila-whatsapp/pausar'"));
+    assert.ok(indexHtml.includes('id="msg-manual-antiban-box"'));
+    assert.ok(indexHtml.includes('id="msg-manual-modo-envio"'));
+    assert.ok(indexHtml.includes('id="msg-wa-queue-panel"'));
+    assert.ok(indexHtml.includes('id="btn-wa-queue-pause"'));
+    assert.ok(indexHtml.includes('id="btn-wa-queue-resume"'));
+    assert.ok(indexHtml.includes('id="btn-wa-queue-cancel"'));
+    assert.ok(indexHtml.includes('mensagens-config.js?v=1.5'));
+    assert.ok(msgJs.includes('loadWaQueueStatus'));
+    assert.ok(BULK_PROFILES.seguro && BULK_PROFILES.ultra_seguro && BULK_PROFILES.moderado);
+});
+
 test.after(async () => {
     try {
         await pool.end();

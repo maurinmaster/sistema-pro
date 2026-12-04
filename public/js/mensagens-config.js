@@ -8,6 +8,8 @@ const MensagensConfigModule = {
     logsPage: 1,
     logsLimit: 15,
     logsPagination: { page: 1, limit: 15, total: 0, total_pages: 1, has_prev: false, has_next: false, from: 0, to: 0 },
+    waQueuePollTimer: null,
+    waQueueState: null,
     initialized: false,
 
     init() {
@@ -115,7 +117,12 @@ const MensagensConfigModule = {
             const portalWrap = document.getElementById('msg-manual-portal-wrap');
             if (alunoWrap) alunoWrap.style.display = val === 'aluno' ? 'block' : 'none';
             if (portalWrap) portalWrap.style.display = val === 'todos_alunos' ? 'flex' : 'none';
+            this.updateAntiBanVisibility();
         });
+        document.getElementById('msg-manual-wa')?.addEventListener('change', () => this.updateAntiBanVisibility());
+        document.getElementById('btn-wa-queue-pause')?.addEventListener('click', () => this.controlWaQueue('pausar'));
+        document.getElementById('btn-wa-queue-resume')?.addEventListener('click', () => this.controlWaQueue('retomar'));
+        document.getElementById('btn-wa-queue-cancel')?.addEventListener('click', () => this.controlWaQueue('cancelar'));
         document.getElementById('msg-manual-texto')?.addEventListener('input', () => this.updateManualPreview());
         document.getElementById('msg-manual-incluir-link')?.addEventListener('change', () => this.updateManualPreview());
         document.getElementById('btn-msg-manual-inserir-link')?.addEventListener('click', () => {
@@ -224,8 +231,13 @@ const MensagensConfigModule = {
         if (isManual) {
             this.loadManualAlunos();
             this.updateManualPreview();
-        } else if (isLogs) {
-            this.loadLogsAndPendentes();
+            this.updateAntiBanVisibility();
+            this.loadWaQueueStatus();
+        } else {
+            this.stopWaQueuePolling();
+            if (isLogs) {
+                this.loadLogsAndPendentes();
+            }
         }
     },
 
@@ -256,6 +268,8 @@ const MensagensConfigModule = {
             this.populateManualPresets();
             this.loadManualAlunos();
             this.loadPendentes();
+            this.updateAntiBanVisibility();
+            this.loadWaQueueStatus();
         } catch (err) {
             UI.showToast(err.message || 'Erro ao carregar configurações de mensagens.', 'error');
         }
@@ -634,6 +648,173 @@ const MensagensConfigModule = {
         }
     },
 
+    updateAntiBanVisibility() {
+        const box = document.getElementById('msg-manual-antiban-box');
+        if (!box) return;
+        const destino = document.getElementById('msg-manual-destino')?.value || 'todos_alunos';
+        const waChecked = document.getElementById('msg-manual-wa')?.checked === true;
+        box.style.display = (destino === 'todos_alunos' && waChecked) ? 'block' : 'none';
+    },
+
+    stopWaQueuePolling() {
+        if (this.waQueuePollTimer) {
+            clearTimeout(this.waQueuePollTimer);
+            this.waQueuePollTimer = null;
+        }
+    },
+
+    scheduleWaQueuePolling() {
+        this.stopWaQueuePolling();
+        const tabManual = document.getElementById('tab-msg-manual');
+        const active = this.waQueueState?.active;
+        const shouldPoll = Boolean(
+            tabManual
+            && tabManual.style.display !== 'none'
+            && active
+            && ['em_andamento', 'pausado'].includes(active.status)
+        );
+        if (!shouldPoll) return;
+        this.waQueuePollTimer = setTimeout(() => this.loadWaQueueStatus(), 3000);
+    },
+
+    async loadWaQueueStatus(forcePoll = false) {
+        try {
+            const res = await API.get('/mensagens-config/fila-whatsapp');
+            if (!res?.success || !res.data) return;
+            this.waQueueState = res.data;
+            this.renderWaQueuePanel(res.data);
+            if (forcePoll || ['em_andamento', 'pausado'].includes(res.data?.active?.status)) {
+                this.scheduleWaQueuePolling();
+            } else {
+                this.stopWaQueuePolling();
+            }
+        } catch (err) {
+            console.warn('[MensagensConfig] Falha ao consultar fila WhatsApp:', err.message);
+        }
+    },
+
+    renderWaQueuePanel(state) {
+        const quotaEl = document.getElementById('msg-manual-quota-info');
+        const quota = state?.quota;
+        if (quotaEl && quota) {
+            const usados = Number(quota.enviados_hoje || 0);
+            const limite = Number(quota.limite_diario || 150);
+            const restantes = Number(quota.restantes_hoje || 0);
+            quotaEl.textContent = `Cota diária segura: ${usados} / ${limite} envios (${restantes} restantes hoje)`;
+        }
+
+        const panel = document.getElementById('msg-wa-queue-panel');
+        if (!panel) return;
+
+        const camp = state?.active;
+        if (!camp) {
+            panel.style.display = 'none';
+            return;
+        }
+
+        panel.style.display = 'block';
+
+        const totalFila = Math.max(1, Number(camp.total_fila || 0));
+        const processados = Math.min(totalFila, totalFila - Number(camp.restantes || 0));
+        const pct = Math.min(100, Math.round((processados / totalFila) * 100));
+
+        const titleEl = document.getElementById('msg-wa-queue-title');
+        const subtitleEl = document.getElementById('msg-wa-queue-subtitle');
+        const badgeEl = document.getElementById('msg-wa-queue-status-badge');
+        const barEl = document.getElementById('msg-wa-queue-progress-bar');
+        const pctEl = document.getElementById('msg-wa-queue-progress-pct');
+        const sentEl = document.getElementById('msg-wa-queue-sent');
+        const remEl = document.getElementById('msg-wa-queue-remaining');
+        const skipEl = document.getElementById('msg-wa-queue-skipped');
+        const failEl = document.getElementById('msg-wa-queue-failed');
+        const liveEl = document.getElementById('msg-wa-queue-live-info');
+        const alertEl = document.getElementById('msg-wa-queue-pause-alert');
+
+        if (titleEl) titleEl.textContent = `Fila WhatsApp: ${camp.titulo || 'Comunicado'}`;
+        if (subtitleEl) {
+            const estMin = Math.max(1, Math.round(Number(camp.estimativa_segundos || 0) / 60));
+            subtitleEl.textContent = `Modo: ${camp.perfil_label || camp.perfil} • Total na fila: ${camp.total_fila} • Estimativa inicial: ~${estMin} min`;
+        }
+
+        const badgeMap = {
+            em_andamento: { text: camp.em_pausa_lote ? 'Pausa de Lote (Anti-Ban)' : 'Em Andamento', cls: 'is-running' },
+            pausado: { text: 'Pausado', cls: 'is-paused' },
+            concluido: { text: 'Concluído', cls: 'is-done' },
+            cancelado: { text: 'Cancelado', cls: 'is-canceled' }
+        };
+        const badgeCfg = badgeMap[camp.status] || badgeMap.em_andamento;
+        if (badgeEl) {
+            badgeEl.textContent = badgeCfg.text;
+            badgeEl.className = `wa-queue-badge ${badgeCfg.cls}`;
+        }
+
+        if (barEl) barEl.style.width = `${pct}%`;
+        if (pctEl) pctEl.textContent = `${pct}%`;
+        if (sentEl) sentEl.textContent = String(Number(camp.enviados || 0));
+        if (remEl) remEl.textContent = String(Number(camp.restantes || 0));
+        if (skipEl) skipEl.textContent = String(Number(camp.ignorados || 0));
+        if (failEl) failEl.textContent = String(Number(camp.falhas || 0));
+
+        if (liveEl) {
+            if (camp.status === 'em_andamento') {
+                if (camp.destinatario_atual) {
+                    liveEl.textContent = `Enviando agora (digitando...) para: ${camp.destinatario_atual}`;
+                } else if (camp.proximo_envio_em) {
+                    const diffSec = Math.max(1, Math.ceil((new Date(camp.proximo_envio_em).getTime() - Date.now()) / 1000));
+                    liveEl.textContent = camp.em_pausa_lote
+                        ? `Descanso de segurança entre lotes... próximo envio em ~${diffSec}s.`
+                        : `Intervalo aleatório anti-bloqueio... próximo envio em ~${diffSec}s.`;
+                } else {
+                    liveEl.textContent = 'Processando próximo destinatário da fila...';
+                }
+            } else if (camp.status === 'pausado') {
+                liveEl.textContent = `Fila pausada com ${Number(camp.restantes || 0)} envio(s) pendente(s).`;
+            } else if (camp.status === 'concluido') {
+                liveEl.textContent = `Disparo finalizado! ${Number(camp.enviados || 0)} enviado(s), ${Number(camp.ignorados || 0)} ignorado(s), ${Number(camp.falhas || 0)} falha(s).`;
+            } else {
+                liveEl.textContent = `Disparo cancelado com ${Number(camp.enviados || 0)} mensagem(ns) já enviada(s).`;
+            }
+        }
+
+        if (alertEl) {
+            if (camp.motivo_pausa && ['pausado', 'cancelado'].includes(camp.status)) {
+                alertEl.style.display = 'block';
+                alertEl.textContent = camp.motivo_pausa;
+            } else {
+                alertEl.style.display = 'none';
+                alertEl.textContent = '';
+            }
+        }
+
+        const btnPause = document.getElementById('btn-wa-queue-pause');
+        const btnResume = document.getElementById('btn-wa-queue-resume');
+        const btnCancel = document.getElementById('btn-wa-queue-cancel');
+        if (btnPause) btnPause.style.display = camp.status === 'em_andamento' ? 'inline-flex' : 'none';
+        if (btnResume) btnResume.style.display = camp.status === 'pausado' ? 'inline-flex' : 'none';
+        if (btnCancel) btnCancel.style.display = ['em_andamento', 'pausado'].includes(camp.status) ? 'inline-flex' : 'none';
+    },
+
+    async controlWaQueue(action) {
+        if (!['pausar', 'retomar', 'cancelar'].includes(action)) return;
+        if (action === 'cancelar' && !confirm('Deseja cancelar o restante desta fila de envio no WhatsApp?')) {
+            return;
+        }
+        try {
+            const res = await API.post(`/mensagens-config/fila-whatsapp/${action}`, {});
+            if (!res?.success) {
+                throw new Error(res?.error || 'Não foi possível atualizar a fila.');
+            }
+            UI.showToast(res.message || 'Fila atualizada.', 'success');
+            if (res.data) {
+                this.waQueueState = res.data;
+                this.renderWaQueuePanel(res.data);
+                this.scheduleWaQueuePolling();
+            }
+        } catch (err) {
+            UI.showToast(err.message || 'Erro ao controlar fila do WhatsApp.', 'error');
+        }
+    },
+
     async submitManualMessage() {
         const btn = document.getElementById('btn-enviar-msg-manual');
         const destinoTipo = document.getElementById('msg-manual-destino')?.value || 'todos_alunos';
@@ -642,6 +823,9 @@ const MensagensConfigModule = {
         const enviarEmail = document.getElementById('msg-manual-email')?.checked === true;
         const incluirLink = document.getElementById('msg-manual-incluir-link')?.checked !== false;
         const publicarNoPortal = document.getElementById('msg-manual-publicar-portal')?.checked === true;
+        const modoEnvio = document.getElementById('msg-manual-modo-envio')?.value || 'seguro';
+        const personalizarSaudacao = document.getElementById('msg-manual-personalizar-saudacao')?.checked !== false;
+        const apenasHorarioComercial = document.getElementById('msg-manual-horario-comercial')?.checked === true;
         const titulo = document.getElementById('msg-manual-titulo')?.value?.trim() || '';
         const mensagem = document.getElementById('msg-manual-texto')?.value?.trim() || '';
 
@@ -660,7 +844,7 @@ const MensagensConfigModule = {
 
         if (btn) {
             btn.disabled = true;
-            btn.textContent = 'Enviando...';
+            btn.textContent = 'Processando...';
         }
 
         try {
@@ -671,6 +855,9 @@ const MensagensConfigModule = {
                 enviar_email: enviarEmail,
                 incluir_link: incluirLink,
                 publicar_no_portal: destinoTipo === 'todos_alunos' && publicarNoPortal,
+                modo_envio: modoEnvio,
+                personalizar_saudacao: personalizarSaudacao,
+                apenas_horario_comercial: apenasHorarioComercial,
                 titulo,
                 mensagem
             });
@@ -679,6 +866,9 @@ const MensagensConfigModule = {
                 throw new Error(res?.error || 'Falha ao enviar mensagem.');
             }
             UI.showToast(res.message || 'Mensagem enviada com sucesso!', 'success');
+            if (res.data?.whatsapp_queue || (destinoTipo === 'todos_alunos' && enviarWhatsapp)) {
+                await this.loadWaQueueStatus(true);
+            }
         } catch (err) {
             UI.showToast(err.message || 'Erro ao enviar mensagem.', 'error');
         } finally {

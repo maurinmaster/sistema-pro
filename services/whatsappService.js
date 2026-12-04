@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const QRCode = require('qrcode');
 const pool = require('../db/connection');
 const messageLogService = require('./messageLogService');
@@ -401,7 +402,7 @@ class WhatsAppService {
         return firstLine.replace(/\*+/g, '').slice(0, 120) || null;
     }
 
-    async sendTextMessage(phone, text, tipo = 'whatsapp') {
+    async sendTextMessage(phone, text, tipo = 'whatsapp', options = {}) {
         const summary = this.extractSummary(text);
 
         if (this.status !== 'connected' || !this.sock) {
@@ -445,6 +446,24 @@ class WhatsAppService {
                 }
             } catch {
                 // Usa JID padrão se consulta onWhatsApp falhar
+            }
+
+            if (options && options.simulateTyping === true && typeof this.sock.sendPresenceUpdate === 'function') {
+                try {
+                    const typingMs = Number.isFinite(Number(options.typingDelayMs))
+                        ? Math.max(0, Number(options.typingDelayMs))
+                        : crypto.randomInt(1500, 3001);
+                    await this.sock.sendPresenceUpdate('composing', targetJid);
+                    if (typingMs > 0) {
+                        await new Promise(resolve => {
+                            const t = setTimeout(resolve, typingMs);
+                            if (typeof t.unref === 'function') t.unref();
+                        });
+                    }
+                    await this.sock.sendPresenceUpdate('paused', targetJid);
+                } catch {
+                    // Simulação de digitação não-bloqueante
+                }
             }
 
             await this.sock.sendMessage(targetJid, { text: cleanText });

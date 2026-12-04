@@ -4,6 +4,7 @@ const router = express.Router();
 const pool = require('../db/connection');
 const emailService = require('../services/emailService');
 const whatsappService = require('../services/whatsappService');
+const { whatsappBulkQueueService } = require('../services/whatsappBulkQueueService');
 const notificationConfigService = require('../services/notificationConfigService');
 const messageLogService = require('../services/messageLogService');
 const { authenticateToken, authorizeRoles } = require('../middlewares/auth');
@@ -69,38 +70,105 @@ router.post('/restaurar-padrao', async (req, res) => {
     }
 });
 
-// Helper para enviar WhatsApp em lote respeitando pequenos batches
-async function sendWhatsAppBatch(recipients, buildMessageFn) {
+// Envio sequencial seguro para pequenos grupos (ex.: admins) evitando rajadas paralelas
+async function sendWhatsAppSequential(phones, text, tipo = 'manual_admin') {
     let enviados = 0;
     let ignorados = 0;
     let falhas = 0;
-    const BATCH_SIZE = 5;
 
-    for (let i = 0; i < recipients.length; i += BATCH_SIZE) {
-        const batch = recipients.slice(i, i + BATCH_SIZE);
-        const results = await Promise.allSettled(
-            batch.map(async (r) => {
-                if (r.receber_whatsapp === 0 || r.receber_whatsapp === false) {
-                    return { success: false, skipped: true };
-                }
-                const text = buildMessageFn(r);
-                return whatsappService.sendTextMessage(r.telefone_whatsapp || r.telefone, text);
-            })
-        );
+    for (let i = 0; i < phones.length; i++) {
+        const res = await whatsappService.sendTextMessage(phones[i], text, tipo, { simulateTyping: true });
+        if (res?.success) enviados++;
+        else if (res?.skipped) ignorados++;
+        else falhas++;
 
-        for (const item of results) {
-            if (item.status === 'fulfilled') {
-                if (item.value?.success) enviados++;
-                else if (item.value?.skipped) ignorados++;
-                else falhas++;
-            } else {
-                falhas++;
-            }
+        if (i < phones.length - 1) {
+            await new Promise(resolve => {
+                const t = setTimeout(resolve, 2000);
+                if (typeof t.unref === 'function') t.unref();
+            });
         }
     }
 
     return { enviados, ignorados, falhas };
 }
+
+// GET /api/mensagens-config/fila-whatsapp - Estado atual da fila anti-bloqueio e cota diária
+router.get('/fila-whatsapp', (req, res) => {
+    try {
+        res.json({
+            success: true,
+            data: whatsappBulkQueueService.getStatus()
+        });
+    } catch (err) {
+        console.error('[MensagensConfig] Erro ao consultar fila WhatsApp:', err);
+        res.status(500).json({ success: false, error: 'Erro interno ao consultar fila do WhatsApp.' });
+    }
+});
+
+// POST /api/mensagens-config/fila-whatsapp/pausar - Pausa o disparo em massa em andamento
+router.post('/fila-whatsapp/pausar', (req, res) => {
+    try {
+        const paused = whatsappBulkQueueService.pause('Pausado manualmente pelo administrador.');
+        if (!paused) {
+            return res.status(400).json({ success: false, error: 'Não há disparo em andamento para pausar.' });
+        }
+        res.json({
+            success: true,
+            message: 'Envio em massa pausado com segurança.',
+            data: whatsappBulkQueueService.getStatus()
+        });
+    } catch (err) {
+        console.error('[MensagensConfig] Erro ao pausar fila WhatsApp:', err);
+        res.status(500).json({ success: false, error: 'Erro interno ao pausar fila do WhatsApp.' });
+    }
+});
+
+// POST /api/mensagens-config/fila-whatsapp/retomar - Retoma disparo em massa pausado
+router.post('/fila-whatsapp/retomar', async (req, res) => {
+    try {
+        if (whatsappService.status !== 'connected' || !whatsappService.sock) {
+            await whatsappService.ensureConnectedIfSaved({ waitMs: 4000 });
+        }
+        if (whatsappService.status !== 'connected' || !whatsappService.sock) {
+            return res.status(400).json({
+                success: false,
+                error: 'WhatsApp desconectado. Reconecte o aparelho antes de retomar a fila.'
+            });
+        }
+
+        const resumed = whatsappBulkQueueService.resume();
+        if (!resumed) {
+            return res.status(400).json({ success: false, error: 'Não há fila pausada para retomar.' });
+        }
+        res.json({
+            success: true,
+            message: 'Fila retomada! Os envios continuarão com intervalos seguros.',
+            data: whatsappBulkQueueService.getStatus()
+        });
+    } catch (err) {
+        console.error('[MensagensConfig] Erro ao retomar fila WhatsApp:', err);
+        res.status(500).json({ success: false, error: 'Erro interno ao retomar fila do WhatsApp.' });
+    }
+});
+
+// POST /api/mensagens-config/fila-whatsapp/cancelar - Cancela disparo em massa ativo ou pausado
+router.post('/fila-whatsapp/cancelar', (req, res) => {
+    try {
+        const canceled = whatsappBulkQueueService.cancel();
+        if (!canceled) {
+            return res.status(400).json({ success: false, error: 'Não há fila ativa ou pausada para cancelar.' });
+        }
+        res.json({
+            success: true,
+            message: 'Disparo em massa cancelado.',
+            data: whatsappBulkQueueService.getStatus()
+        });
+    } catch (err) {
+        console.error('[MensagensConfig] Erro ao cancelar fila WhatsApp:', err);
+        res.status(500).json({ success: false, error: 'Erro interno ao cancelar fila do WhatsApp.' });
+    }
+});
 
 // POST /api/mensagens-config/enviar-manual - Envio avulso (WhatsApp e/ou E-mail) com modelos e link do portal
 router.post('/enviar-manual', async (req, res) => {
@@ -111,6 +179,9 @@ router.post('/enviar-manual', async (req, res) => {
         const enviarEmail = Boolean(req.body?.enviar_email);
         const incluirLink = req.body?.incluir_link !== false;
         const publicarNoPortal = Boolean(req.body?.publicar_no_portal);
+        const modoEnvio = typeof req.body?.modo_envio === 'string' ? req.body.modo_envio.trim() : 'seguro';
+        const personalizarSaudacao = req.body?.personalizar_saudacao !== false;
+        const apenasHorarioComercial = Boolean(req.body?.apenas_horario_comercial);
         const titulo = typeof req.body?.titulo === 'string' ? req.body.titulo.trim() : '';
         const mensagem = typeof req.body?.mensagem === 'string' ? req.body.mensagem.trim() : '';
 
@@ -130,7 +201,8 @@ router.post('/enviar-manual', async (req, res) => {
         const config = await notificationConfigService.getConfig();
         const portalUrl = config.portal_url || 'https://gestor.procombate.com';
 
-        let waStats = { enviados: 0, ignorados: 0, falhas: 0 };
+        let waStats = { enviados: 0, ignorados: 0, falhas: 0, queued: false };
+        let waCampaign = null;
         let emailStats = { total_destinatarios: 0, enviados: 0, falhas: 0 };
 
         if (destinoTipo === 'admin') {
@@ -154,10 +226,7 @@ router.post('/enviar-manual', async (req, res) => {
             );
 
             if (enviarWhatsapp && adminPhones.length > 0) {
-                waStats = await sendWhatsAppBatch(
-                    adminPhones.map(p => ({ telefone: p, receber_whatsapp: 1 })),
-                    () => adminText
-                );
+                waStats = await sendWhatsAppSequential(adminPhones, adminText, 'manual_admin');
             }
 
             if (enviarEmail && adminEmails.length > 0) {
@@ -200,7 +269,7 @@ router.post('/enviar-manual', async (req, res) => {
                 if (aluno.receber_whatsapp === 0) {
                     waStats.ignorados = 1;
                 } else {
-                    const waRes = await whatsappService.sendTextMessage(aluno.telefone_whatsapp, renderedText);
+                    const waRes = await whatsappService.sendTextMessage(aluno.telefone_whatsapp, renderedText, 'manual_aluno', { simulateTyping: true });
                     if (waRes.success) waStats.enviados = 1;
                     else if (waRes.skipped) waStats.ignorados = 1;
                     else waStats.falhas = 1;
@@ -229,6 +298,57 @@ router.post('/enviar-manual', async (req, res) => {
                 "SELECT id, nome_completo, email, telefone_whatsapp, COALESCE(receber_whatsapp, 1) AS receber_whatsapp FROM alunos WHERE status = 'ativo' AND deleted_at IS NULL"
             );
 
+            if (enviarWhatsapp) {
+                if (whatsappService.status !== 'connected' || !whatsappService.sock) {
+                    await whatsappService.ensureConnectedIfSaved({ waitMs: 5000 });
+                }
+
+                const waConnected = whatsappService.status === 'connected' && Boolean(whatsappService.sock);
+                if (!waConnected) {
+                    if (!enviarEmail) {
+                        return res.status(400).json({
+                            success: false,
+                            error: 'WhatsApp desconectado. Conecte o QR Code antes de iniciar o disparo em massa.'
+                        });
+                    }
+                    waStats = { enviados: 0, ignorados: alunos.length, falhas: 0, queued: false, skipped_disconnected: true };
+                } else {
+                    try {
+                        const queueRes = whatsappBulkQueueService.enqueueCampaign({
+                            titulo,
+                            recipients: alunos,
+                            profileKey: modoEnvio,
+                            personalizeGreeting: personalizarSaudacao,
+                            businessHoursOnly: apenasHorarioComercial,
+                            buildMessageFn: (r) => {
+                                const primeiroNome = String(r.nome_completo || '').trim().split(/\s+/)[0] || 'Atleta';
+                                return notificationConfigService.renderTemplate(
+                                    mensagem,
+                                    { nome: primeiroNome, nome_completo: r.nome_completo, email: r.email || '', telefone: r.telefone_whatsapp || '' },
+                                    { includeLink, portalUrl }
+                                );
+                            }
+                        });
+                        waCampaign = queueRes.campaign;
+                        waStats = {
+                            enviados: 0,
+                            ignorados: queueRes.campaign ? queueRes.campaign.ignorados : queueRes.ignorados,
+                            falhas: 0,
+                            queued: Boolean(queueRes.queued),
+                            total_fila: queueRes.campaign ? queueRes.campaign.total_fila : 0
+                        };
+                    } catch (queueErr) {
+                        if (queueErr.statusCode === 409 || queueErr.statusCode === 429) {
+                            return res.status(queueErr.statusCode).json({
+                                success: false,
+                                error: queueErr.message
+                            });
+                        }
+                        throw queueErr;
+                    }
+                }
+            }
+
             if (publicarNoPortal) {
                 try {
                     const portalDesc = notificationConfigService.stripWhatsAppFormatting(
@@ -242,17 +362,6 @@ router.post('/enviar-manual', async (req, res) => {
                 } catch (avisoErr) {
                     console.warn('[MensagensConfig] Falha ao salvar em avisos_campanhas:', avisoErr.message);
                 }
-            }
-
-            if (enviarWhatsapp) {
-                waStats = await sendWhatsAppBatch(alunos, (r) => {
-                    const primeiroNome = String(r.nome_completo || '').trim().split(/\s+/)[0] || 'Atleta';
-                    return notificationConfigService.renderTemplate(
-                        mensagem,
-                        { nome: primeiroNome, nome_completo: r.nome_completo, email: r.email || '', telefone: r.telefone_whatsapp || '' },
-                        { includeLink, portalUrl }
-                    );
-                });
             }
 
             if (enviarEmail) {
@@ -278,13 +387,25 @@ router.post('/enviar-manual', async (req, res) => {
         }
 
         const partes = [];
-        if (enviarWhatsapp) partes.push(`WhatsApp: ${waStats.enviados} enviado(s)`);
+        if (enviarWhatsapp) {
+            if (waCampaign) {
+                partes.push(`WhatsApp: ${waCampaign.total_fila} na fila pausada`);
+            } else if (waStats.skipped_disconnected) {
+                partes.push('WhatsApp desconectado (não enviado)');
+            } else {
+                partes.push(`WhatsApp: ${waStats.enviados} enviado(s)`);
+            }
+        }
         if (enviarEmail) partes.push(`E-mail: ${emailStats.enviados} enviado(s)`);
+
+        const responseMessage = waCampaign
+            ? `Fila segura do WhatsApp iniciada em segundo plano! ${partes.join(' | ')}`
+            : `Disparo concluído! ${partes.join(' | ')}`;
 
         res.json({
             success: true,
-            message: `Disparo concluído! ${partes.join(' | ')}`,
-            data: { whatsapp: waStats, email: emailStats }
+            message: responseMessage,
+            data: { whatsapp: waStats, whatsapp_queue: waCampaign, email: emailStats }
         });
     } catch (err) {
         console.error('[MensagensConfig] Erro no envio manual:', err);
