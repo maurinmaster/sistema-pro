@@ -141,12 +141,15 @@ function resolveArchetypeSpecial(arquetipo) {
 }
 
 /**
- * Converte a última avaliação RPG normalizada do aluno em atributos de combate balanceados (~30% máx. vantagem).
+ * Converte a última avaliação RPG normalizada, graduação, presença e tarefas desafio em atributos reais (~30% base + bônus de evolução).
  */
 function mapRpgToFighterStats(rpgNormalized = null, options = {}) {
     const isEvaluated = Boolean(rpgNormalized && rpgNormalized.is_rpg && rpgNormalized.pilares);
     const rawPilares = isEvaluated ? rpgNormalized.pilares : NOVICE_PILLARS;
     const emRitmoTreino = Boolean(options?.emRitmoTreino);
+    const graduacaoOrdem = Math.max(0, Math.min(12, parseInt(options?.graduacaoOrdem || 0, 10) || 0));
+    const checkins30d = Math.max(0, parseInt(options?.checkins30d || 0, 10) || 0);
+    const missoesConcluidas = Math.max(0, parseInt(options?.missoesConcluidas || 0, 10) || 0);
 
     const pilares = {
         inteligencia: clampPillar(rawPilares.inteligencia, NOVICE_PILLARS.inteligencia),
@@ -161,6 +164,20 @@ function mapRpgToFighterStats(rpgNormalized = null, options = {}) {
     const agi = pilares.agilidade;
     const des = pilares.destreza;
     const intel = pilares.inteligencia;
+
+    // 1. Vantagem por Graduação (Prajied): até +20 HP, +10% dano, +30ms Parry
+    const gradSteps = Math.min(10, Math.max(0, graduacaoOrdem - 1));
+    const gradHpBonus = gradSteps * 2;
+    const gradDamageBonus = gradSteps * 0.01;
+    const gradParryBonusMs = gradSteps * 3;
+
+    // 2. Vantagem por Presença em Aula: +5% regen fôlego recente e até +12 fôlego máximo (30d)
+    const staminaPresencaBonus = Math.min(12, Math.floor(checkins30d / 4) * 2);
+
+    // 3. Vantagem por Tarefas Desafio (Missões): até +20% carga especial e +5% crítico
+    const missaoSteps = Math.min(10, missoesConcluidas);
+    const missaoSpecialBonus = missaoSteps * 0.02;
+    const missaoCritBonus = missaoSteps * 0.005;
 
     const scoreTotal = isEvaluated && Number.isFinite(Number(rpgNormalized.score_total))
         ? Number(rpgNormalized.score_total)
@@ -186,18 +203,37 @@ function mapRpgToFighterStats(rpgNormalized = null, options = {}) {
         especial_assinatura: especialAssinatura,
         em_ritmo_treino: emRitmoTreino,
         bonus_ritmo_label: emRitmoTreino ? '🔥 Em Ritmo de Treino (+5% Fôlego)' : null,
+        bonus_evolucao: {
+            graduacao: {
+                ordem: graduacaoOrdem,
+                hp_bonus: gradHpBonus,
+                dano_bonus_pct: Math.round(gradDamageBonus * 100),
+                parry_bonus_ms: gradParryBonusMs
+            },
+            presenca: {
+                em_ritmo_treino: emRitmoTreino,
+                checkins_30d: checkins30d,
+                regen_bonus_pct: emRitmoTreino ? 5 : 0,
+                stamina_bonus: staminaPresencaBonus
+            },
+            missoes: {
+                concluidas: missoesConcluidas,
+                especial_bonus_pct: Math.round(missaoSpecialBonus * 100),
+                crit_bonus_pct: Number((missaoCritBonus * 100).toFixed(1))
+            }
+        },
         combat_stats: {
-            maxHp: Math.round(100 + vit * 1.75),
-            maxStamina: Math.round(100 + vit * 1.5),
+            maxHp: Math.round(100 + vit * 1.75 + gradHpBonus),
+            maxStamina: Math.round(100 + vit * 1.5 + staminaPresencaBonus),
             staminaRegen,
-            damageMult: Number((1.0 + forca * 0.015).toFixed(3)),
-            guardBreakMult: Number((1.0 + forca * 0.02).toFixed(3)),
+            damageMult: Number((1.0 + forca * 0.015 + gradDamageBonus).toFixed(3)),
+            guardBreakMult: Number((1.0 + forca * 0.02 + gradDamageBonus * 0.5).toFixed(3)),
             moveSpeedMult: Number((1.0 + agi * 0.015).toFixed(3)),
             cooldownScale: Number((1.0 - agi * 0.011).toFixed(3)),
-            critChance: Number((0.05 + des * 0.0075).toFixed(4)),
-            parryWindowMs: Math.round(110 + des * 4.5),
+            critChance: Number((0.05 + des * 0.0075 + missaoCritBonus).toFixed(4)),
+            parryWindowMs: Math.round(110 + des * 4.5 + gradParryBonusMs),
             counterBonus: Number((0.10 + intel * 0.0125).toFixed(4)),
-            specialChargeMult: Number((1.0 + intel * 0.015).toFixed(3)),
+            specialChargeMult: Number((1.0 + intel * 0.015 + missaoSpecialBonus).toFixed(3)),
             telegraphBonusMs: Math.round(40 + intel * 6)
         }
     };
@@ -310,14 +346,24 @@ function generateTrainingTip(playerProfile = {}, opponentProfile = {}, won = fal
 }
 
 function resolveWikiRecommendation(playerProfile = {}, opponentProfile = {}, won = false) {
+    if (!playerProfile.avaliado_pelo_professor) {
+        return {
+            pilar: 'evolucao',
+            secao: 'evolucao',
+            titulo: 'Ver Guia da Arena: Como Jogar, Combos e Evoluir seu Lutador',
+            foco: 'Evolução & Combos da Arena',
+            url: '/arena-muay-thai/guia.html#evolucao'
+        };
+    }
+
     const pPilares = playerProfile.pilares || NOVICE_PILLARS;
     const oPilares = opponentProfile.pilares || NOVICE_PILLARS;
     const focusMap = {
-        inteligencia: { titulo: 'Revisar Controle de Distância (Teep) & Contra-Ataque', foco: 'Inteligência (INT)' },
-        destreza: { titulo: 'Revisar Bloqueio de Canela (Check) & Precisão', foco: 'Destreza (DES)' },
-        agilidade: { titulo: 'Revisar Esquiva, Passo Rápido & Combos', foco: 'Agilidade (AGI)' },
-        forca: { titulo: 'Revisar Chute Alto, Cotovelada & Clinch', foco: 'Força (FOR)' },
-        vitalidade: { titulo: 'Revisar Cadência & Controle de Fôlego no Tatame', foco: 'Vitalidade (VIT)' }
+        inteligencia: { titulo: 'Guia da Arena: Teep, Counter Hit & Leitura Tática', foco: 'Inteligência (INT)', secao: 'combos' },
+        destreza: { titulo: 'Guia da Arena: Parry Perfeito & Check de Canela', foco: 'Destreza (DES)', secao: 'combos' },
+        agilidade: { titulo: 'Guia da Arena: Combos (J-J-K) & Esquiva Rápida', foco: 'Agilidade (AGI)', secao: 'combos' },
+        forca: { titulo: 'Guia da Arena: Chute Alto, Cotovelada & Mini-Clinch', foco: 'Força (FOR)', secao: 'combos' },
+        vitalidade: { titulo: 'Guia da Arena: Fôlego, Check-ins & Missões', foco: 'Vitalidade (VIT)', secao: 'evolucao' }
     };
 
     let targetKey = 'destreza';
@@ -339,11 +385,14 @@ function resolveWikiRecommendation(playerProfile = {}, opponentProfile = {}, won
     const picked = focusMap[targetKey] || focusMap.destreza;
     return {
         pilar: targetKey,
+        secao: picked.secao,
         titulo: picked.titulo,
         foco: picked.foco,
-        url: '/guia-interativo-muay-thai/'
+        url: `/arena-muay-thai/guia.html#${picked.secao}`
     };
 }
+
+const resolveArenaGuideRecommendation = resolveWikiRecommendation;
 
 /**
  * Valida telemetria e placar enviados ao finalizar uma partida na Arena.
@@ -637,6 +686,7 @@ module.exports = {
     deriveAiProfile,
     generateTrainingTip,
     resolveWikiRecommendation,
+    resolveArenaGuideRecommendation,
     validateMatchResultPayload,
     getBahiaDateIso,
     ArenaCombatService,

@@ -44,7 +44,13 @@ function resolveArenaActor(req) {
 }
 
 function formatFighterResponse(alunoRow, rpgNormalized, options = {}) {
-    const stats = mapRpgToFighterStats(rpgNormalized, options);
+    const graduacaoOrdem = options.graduacaoOrdem !== undefined
+        ? Number(options.graduacaoOrdem || 0)
+        : Number(alunoRow.prajied_ordem || 0);
+    const stats = mapRpgToFighterStats(rpgNormalized, {
+        ...options,
+        graduacaoOrdem
+    });
     const fullName = String(alunoRow.nome_completo || 'Atleta').trim();
     const firstName = fullName.split(/\s+/)[0] || 'Atleta';
     const shortName = fullName.split(/\s+/).slice(0, 2).join(' ') || firstName;
@@ -55,6 +61,7 @@ function formatFighterResponse(alunoRow, rpgNormalized, options = {}) {
         primeiro_nome: firstName,
         nome_curto: shortName,
         prajied_nome: alunoRow.prajied_nome || 'Iniciante',
+        prajied_ordem: graduacaoOrdem,
         prajied_cor: alunoRow.prajied_cor || '#e2e8f0',
         prajied_cor_sec: alunoRow.prajied_cor_sec || alunoRow.prajied_cor || '#e2e8f0',
         luva_id: alunoRow.avatar_luva || 'padrao',
@@ -102,6 +109,7 @@ async function fetchAlunoWithBelt(alunoId) {
         SELECT a.id, a.nome_completo, a.genero, a.avatar_tom, a.avatar_luva, a.titulo_ativo,
                COALESCE(ap.aceitar_desafios, 1) AS aceitar_desafios,
                gn.nome AS prajied_nome,
+               gn.ordem_hierarquica AS prajied_ordem,
                gn.cor_hex_primaria AS prajied_cor,
                gn.cor_hex_secundaria AS prajied_cor_sec
         FROM alunos a
@@ -120,26 +128,54 @@ async function fetchAlunoWithBelt(alunoId) {
     return rows[0] || null;
 }
 
-async function fetchRecentCheckinAlunoIds(alunoIds = []) {
+async function fetchAttendanceStatsByAlunoIds(alunoIds = []) {
     const cleanIds = Array.from(new Set(alunoIds.map(id => parseInt(id, 10)).filter(id => Number.isInteger(id) && id > 0)));
-    const activeSet = new Set();
-    if (cleanIds.length === 0) return activeSet;
+    const map = new Map();
+    if (cleanIds.length === 0) return map;
     try {
         const placeholders = cleanIds.map(() => '?').join(', ');
         const [rows] = await pool.query(`
-            SELECT DISTINCT aluno_id
+            SELECT aluno_id,
+                   COUNT(*) AS checkins_30d,
+                   MAX(CASE WHEN data_hora_checkin >= DATE_SUB(NOW(), INTERVAL 2 DAY) THEN 1 ELSE 0 END) AS recente_2d
             FROM checkins
             WHERE aluno_id IN (${placeholders})
               AND status = 'aprovado'
-              AND data_hora_checkin >= DATE_SUB(NOW(), INTERVAL 2 DAY)
+              AND data_hora_checkin >= DATE_SUB(NOW(), INTERVAL 30 DAY)
+            GROUP BY aluno_id
         `, cleanIds);
         for (const r of rows) {
-            activeSet.add(Number(r.aluno_id));
+            map.set(Number(r.aluno_id), {
+                emRitmoTreino: Number(r.recente_2d || 0) > 0,
+                checkins30d: Number(r.checkins_30d || 0)
+            });
         }
     } catch {
         // fail-safe se tabela/permissão não existir
     }
-    return activeSet;
+    return map;
+}
+
+async function fetchCompletedMissionsByAlunoIds(alunoIds = []) {
+    const cleanIds = Array.from(new Set(alunoIds.map(id => parseInt(id, 10)).filter(id => Number.isInteger(id) && id > 0)));
+    const map = new Map();
+    if (cleanIds.length === 0) return map;
+    try {
+        const placeholders = cleanIds.map(() => '?').join(', ');
+        const [rows] = await pool.query(`
+            SELECT aluno_id, COUNT(*) AS concluidas
+            FROM aluno_missoes
+            WHERE aluno_id IN (${placeholders})
+              AND status = 'concluida'
+            GROUP BY aluno_id
+        `, cleanIds);
+        for (const r of rows) {
+            map.set(Number(r.aluno_id), Number(r.concluidas || 0));
+        }
+    } catch {
+        // fail-safe se tabela ainda não existir
+    }
+    return map;
 }
 
 function buildSparringBotProfile(playerProfile) {
@@ -294,12 +330,16 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
                 return res.status(404).json({ success: false, error: 'Aluno não encontrado ou inativo.' });
             }
             aceitarDesafios = Boolean(alunoRow.aceitar_desafios);
-            const [rpgMap, ritmoSet] = await Promise.all([
+            const [rpgMap, attendanceMap, missionsMap] = await Promise.all([
                 fetchLatestRpgByAlunoIds([alunoId]),
-                fetchRecentCheckinAlunoIds([alunoId])
+                fetchAttendanceStatsByAlunoIds([alunoId]),
+                fetchCompletedMissionsByAlunoIds([alunoId])
             ]);
+            const att = attendanceMap.get(alunoId) || { emRitmoTreino: false, checkins30d: 0 };
             playerProfile = formatFighterResponse(alunoRow, rpgMap.get(alunoId) || null, {
-                emRitmoTreino: ritmoSet.has(alunoId)
+                emRitmoTreino: att.emRitmoTreino,
+                checkins30d: att.checkins30d,
+                missoesConcluidas: missionsMap.get(alunoId) || 0
             });
         } else {
             // Pré-visualização de professor/admin sem ?aluno_id=
@@ -329,6 +369,7 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
             SELECT a.id, a.nome_completo, a.genero, a.avatar_tom, a.avatar_luva, a.titulo_ativo,
                    COALESCE(ap.aceitar_desafios, 1) AS aceitar_desafios,
                    gn.nome AS prajied_nome,
+                   gn.ordem_hierarquica AS prajied_ordem,
                    gn.cor_hex_primaria AS prajied_cor,
                    gn.cor_hex_secundaria AS prajied_cor_sec
             FROM alunos a
@@ -350,14 +391,18 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
         `, alunoId ? [alunoId] : []);
 
         const colleagueIds = colleagueRows.map(c => Number(c.id));
-        const [colleaguesRpgMap, colleaguesRitmoSet] = await Promise.all([
+        const [colleaguesRpgMap, colleaguesAttMap, colleaguesMisMap] = await Promise.all([
             fetchLatestRpgByAlunoIds(colleagueIds),
-            fetchRecentCheckinAlunoIds(colleagueIds)
+            fetchAttendanceStatsByAlunoIds(colleagueIds),
+            fetchCompletedMissionsByAlunoIds(colleagueIds)
         ]);
         const adversarios = colleagueRows.map(row => {
             const aid = Number(row.id);
+            const att = colleaguesAttMap.get(aid) || { emRitmoTreino: false, checkins30d: 0 };
             const prof = formatFighterResponse(row, colleaguesRpgMap.get(aid) || null, {
-                emRitmoTreino: colleaguesRitmoSet.has(aid)
+                emRitmoTreino: att.emRitmoTreino,
+                checkins30d: att.checkins30d,
+                missoesConcluidas: colleaguesMisMap.get(aid) || 0
             });
             return {
                 ...prof,
@@ -601,12 +646,16 @@ alunoRouter.post('/iniciar', authenticateToken, async (req, res) => {
             if (!alunoRow) {
                 return res.status(404).json({ success: false, error: 'Aluno não encontrado ou inativo.' });
             }
-            const [rpgMap, ritmoSet] = await Promise.all([
+            const [rpgMap, attendanceMap, missionsMap] = await Promise.all([
                 fetchLatestRpgByAlunoIds([alunoId]),
-                fetchRecentCheckinAlunoIds([alunoId])
+                fetchAttendanceStatsByAlunoIds([alunoId]),
+                fetchCompletedMissionsByAlunoIds([alunoId])
             ]);
+            const att = attendanceMap.get(alunoId) || { emRitmoTreino: false, checkins30d: 0 };
             playerProfile = formatFighterResponse(alunoRow, rpgMap.get(alunoId) || null, {
-                emRitmoTreino: ritmoSet.has(alunoId)
+                emRitmoTreino: att.emRitmoTreino,
+                checkins30d: att.checkins30d,
+                missoesConcluidas: missionsMap.get(alunoId) || 0
             });
         } else {
             const staffStats = mapRpgToFighterStats({
@@ -652,12 +701,16 @@ alunoRouter.post('/iniciar', authenticateToken, async (req, res) => {
             if (!oponenteRow.aceitar_desafios) {
                 return res.status(403).json({ success: false, error: 'Este atleta desativou o recebimento de desafios.' });
             }
-            const [opRpgMap, opRitmoSet] = await Promise.all([
+            const [opRpgMap, opAttMap, opMisMap] = await Promise.all([
                 fetchLatestRpgByAlunoIds([rawOponenteId]),
-                fetchRecentCheckinAlunoIds([rawOponenteId])
+                fetchAttendanceStatsByAlunoIds([rawOponenteId]),
+                fetchCompletedMissionsByAlunoIds([rawOponenteId])
             ]);
+            const opAtt = opAttMap.get(rawOponenteId) || { emRitmoTreino: false, checkins30d: 0 };
             opponentProfile = formatFighterResponse(oponenteRow, opRpgMap.get(rawOponenteId) || null, {
-                emRitmoTreino: opRitmoSet.has(rawOponenteId)
+                emRitmoTreino: opAtt.emRitmoTreino,
+                checkins30d: opAtt.checkins30d,
+                missoesConcluidas: opMisMap.get(rawOponenteId) || 0
             });
         }
 

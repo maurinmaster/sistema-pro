@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Guia Oficial do Lutador — Arena 8-Bit PRO COMBATE</title>
+<link rel="stylesheet" href="/guia-interativo-muay-thai/fonts/fonts.css" />
+<style>
+  :root {
+    --bg: #070913;
+    --panel: #11182c;
+    --panel-2: #17213b;
+    --border: #334155;
+    --gold: #ffe34d;
+    --cyan: #38bdf8;
+    --red: #ef4444;
+    --green: #22c55e;
+    --purple: #a855f7;
+    --orange: #f97316;
+    --text: #f8fafc;
+    --muted: #94a3b8;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: radial-gradient(circle at 50% 0%, #172554 0%, #070913 55%);
+    color: var(--text);
+    font-family: 'Nunito', sans-serif;
+    line-height: 1.5;
+  }
+  .pixel-font { font-family: 'VT323', monospace; letter-spacing: 0.04em; }
+
+  .top-bar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 10px 16px;
+    background: rgba(15, 23, 42, 0.96);
+    border-bottom: 2px solid #1e293b;
+    backdrop-filter: blur(8px);
+  }
+  .brand-title h1 {
+    margin: 0;
+    font-family: 'VT323', monospace;
+    font-size: 26px;
+    color: var(--gold);
+    text-shadow: 2px 2px 0 #000;
+    line-height: 1;
+  }
+  .brand-title small {
+    display: block;
+    font-size: 11.5px;
+    color: var(--cyan);
+    font-weight: 700;
+  }
+  .btn-8bit {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 2px solid #475569;
+    background: #1e293b;
+    color: #f8fafc;
+    border-radius: 8px;
+    padding: 7px 13px;
+    font-size: 12.5px;
+    font-weight: 800;
+    text-decoration: none;
+    cursor: pointer;
+    box-shadow: 0 3px 0 #090d16;
+  }
+  .btn-8bit.primary {
+    background: linear-gradient(180deg, #f97316, #dc2626);
+    border-color: #fb923c;
+  }
+
+  .guide-shell {
+    max-width: 1040px;
+    margin: 0 auto;
+    padding: 16px 14px 40px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .quick-nav {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .nav-pill {
+    padding: 7px 14px;
+    border-radius: 999px;
+    border: 1.5px solid #334155;
+    background: #0f172a;
+    color: #e2e8f0;
+    font-size: 12.5px;
+    font-weight: 800;
+    text-decoration: none;
+  }
+  .nav-pill.highlight {
+    border-color: rgba(255, 227, 77, 0.55);
+    background: rgba(250, 204, 21, 0.12);
+    color: var(--gold);
+  }
+
+  .section-card {
+    background: var(--panel);
+    border: 2px solid #28354f;
+    border-radius: 16px;
+    padding: 18px;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+    scroll-margin-top: 72px;
+  }
+  .section-kicker {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 3px 9px;
+    border-radius: 999px;
+    margin-bottom: 6px;
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    color: #bae6fd;
+  }
+  .section-card h2 {
+    margin: 0 0 8px 0;
+    font-family: 'VT323', monospace;
+    font-size: 32px;
+    line-height: 1.05;
+    color: var(--gold);
+  }
+  .section-lead {
+    margin: 0 0 14px 0;
+    font-size: 13.5px;
+    color: #cbd5e1;
+  }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+  @media (max-width: 780px) {
+    .grid-2, .grid-3 { grid-template-columns: 1fr; }
+  }
+
+  .info-box {
+    background: #0c1324;
+    border: 1.5px solid #243047;
+    border-radius: 12px;
+    padding: 12px 14px;
+  }
+  .info-box h3 {
+    margin: 0 0 6px 0;
+    font-size: 14.5px;
+    color: #f8fafc;
+  }
+  .info-box p, .info-box li {
+    margin: 0;
+    font-size: 12.5px;
+    color: #cbd5e1;
+  }
+  .info-box ul {
+    margin: 6px 0 0 0;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .combo-card {
+    background: #0b1120;
+    border: 1.5px solid #28354f;
+    border-radius: 12px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .combo-keys {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .key-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 9px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 800;
+    border: 1.5px solid #475569;
+    background: #1e293b;
+    color: #fff;
+  }
+  .key-chip.soco { background: #1d4ed8; border-color: #93c5fd; }
+  .key-chip.chute { background: #b45309; border-color: #fde68a; }
+  .key-chip.joelho { background: #7e22ce; border-color: #e9d5ff; }
+  .key-chip.esp { background: #b91c1c; border-color: #fde047; color: #fef08a; }
+  .key-chip.dir { background: #0f766e; border-color: #5eead4; }
+
+  .evo-pillar {
+    background: linear-gradient(160deg, rgba(15, 23, 42, 0.98), rgba(23, 37, 84, 0.72));
+    border: 1.5px solid rgba(56, 189, 248, 0.32);
+    border-radius: 14px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .evo-pillar strong {
+    font-size: 15px;
+    color: #fff;
+  }
+  .evo-gain {
+    display: inline-block;
+    align-self: flex-start;
+    padding: 3px 9px;
+    border-radius: 8px;
+    font-size: 11.5px;
+    font-weight: 800;
+    background: rgba(34, 197, 94, 0.16);
+    border: 1px solid rgba(34, 197, 94, 0.42);
+    color: #86efac;
+  }
+
+  .live-progress-box {
+    background: linear-gradient(135deg, rgba(249, 115, 22, 0.14), rgba(56, 189, 248, 0.12));
+    border: 1.5px solid rgba(255, 227, 77, 0.45);
+    border-radius: 14px;
+    padding: 14px;
+    margin-bottom: 14px;
+  }
+  .live-bonus-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 10px;
+  }
+  @media (max-width: 780px) {
+    .live-bonus-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  .live-bonus-chip {
+    background: rgba(7, 9, 19, 0.78);
+    border: 1px solid #334155;
+    border-radius: 10px;
+    padding: 8px 10px;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .live-bonus-chip strong {
+    display: block;
+    font-size: 13px;
+    color: #f8fafc;
+    margin-top: 2px;
+  }
+</style>
+</head>
+<body>
+<header class="top-bar">
+  <div class="brand-title">
+    <h1>📖 GUIA OFICIAL DA ARENA 8-BIT</h1>
+    <small>Como jogar, combos avançados e como evoluir seu lutador dentro e fora do tatame</small>
+  </div>
+  <a href="/arena-muay-thai/" class="btn-8bit primary" id="btnBackToArena">← Voltar para a Arena</a>
+</header>
+
+<main class="guide-shell">
+  <nav class="quick-nav" aria-label="Navegação do guia">
+    <a class="nav-pill" href="#como-jogar">1. Como Jogar</a>
+    <a class="nav-pill" href="#combos">2. Como Realizar Combos</a>
+    <a class="nav-pill highlight" href="#evolucao">3. Como Evoluir o Personagem ⭐</a>
+  </nav>
+
+  <!-- SEÇÃO 1: COMO JOGAR -->
+  <section class="section-card" id="como-jogar">
+    <span class="section-kicker">Parte 1 • Controles &amp; Regras</span>
+    <h2>🎮 COMO JOGAR NA ARENA PRO COMBATE</h2>
+    <p class="section-lead">
+      Cada luta é disputada em melhor de 3 rounds (quem vencer <strong>2 rounds</strong> primeiro leva a vitória). Os mesmos comandos funcionam no analógico do celular e no teclado do computador.
+    </p>
+
+    <div class="grid-2">
+      <div class="info-box">
+        <h3>🕹️ Movimento, Defesa e Esquiva (Lado Esquerdo)</h3>
+        <ul>
+          <li><strong>◀ / ▶ (ou A / D):</strong> avança para pressionar ou recua para controlar a distância.</li>
+          <li><strong>▲ (ou W):</strong> pula — ótimo para desviar de <em>chutes baixos</em>.</li>
+          <li><strong>▼ Segurar (ou S):</strong> fecha a guarda e reduz o dano recebido.</li>
+          <li><strong>PARRY PERFEITO:</strong> aperte <strong>▼ Defender</strong> no exato instante do impacto inimigo para travar o oponente e abrir janela de <strong>CONTRA-ATAQUE</strong>!</li>
+          <li><strong>2x ◀ / ▶ rápidos (ou Shift):</strong> executa <strong>Esquiva / Passo Rápido</strong>; dar passo para trás cria invulnerabilidade rápida para punir golpes no vazio.</li>
+        </ul>
+      </div>
+
+      <div class="info-box">
+        <h3>🥊 Botões de Golpes e Regras do Ringue (Lado Direito)</h3>
+        <ul>
+          <li><strong>SOCO [J]:</strong> golpe rápido de curta/média distância. Inicia combos.</li>
+          <li><strong>CHUTE [K]:</strong> chute circular com grande alcance (varia conforme a direção!).</li>
+          <li><strong>JOELHO [L]:</strong> impacto pesado para quebrar a guarda; colado no rival inicia o <strong>Clinch</strong>.</li>
+          <li><strong>ESPECIAL [Espaço]:</strong> enche a barra dourada ao acertar ou defender — ao chegar a <strong>100%</strong>, libera a técnica assinatura do seu Arquétipo RPG!</li>
+          <li><strong>Fadiga Realista (Gás):</strong> se a barra azul cair abaixo de <strong>20%</strong>, você entra em estado <strong>OFEGANTE</strong> (golpes mais lentos e risco de <strong>GUARDA QUEBRADA!</strong>).</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- SEÇÃO 2: COMO REALIZAR OS COMBOS -->
+  <section class="section-card" id="combos">
+    <span class="section-kicker">Parte 2 • Técnicas do Muay Thai</span>
+    <h2>⚡ COMO REALIZAR COMBOS E GOLPES ESPECIAIS</h2>
+    <p class="section-lead">
+      Combine a direção do analógico com os 4 botões para executar o arsenal completo de Muay Thai. Acertar botões em sequência rápida gera <strong>COMBO x2 / x3 (-18% de atraso e +15% de dano)</strong>!
+    </p>
+
+    <div class="grid-3">
+      <div class="combo-card">
+        <div class="combo-keys">
+          <span class="key-chip soco">SOCO</span>
+          <span>→</span>
+          <span class="key-chip soco">SOCO</span>
+        </div>
+        <strong>Jab → Direto (COMBO x2)</strong>
+        <p style="font-size:12px;color:#cbd5e1;margin:0;">Aperte Soco duas vezes no ritmo para sair o Jab seguido de um Direto pesado que avança o passo.</p>
+      </div>
+
+      <div class="combo-card">
+        <div class="combo-keys">
+          <span class="key-chip soco">SOCO</span>
+          <span>→</span>
+          <span class="key-chip soco">SOCO</span>
+          <span>→</span>
+          <span class="key-chip chute">CHUTE</span>
+        </div>
+        <strong>Combo Completo (COMBO x3)</strong>
+        <p style="font-size:12px;color:#cbd5e1;margin:0;">Encadeie Jab + Direto e finalize com Chute ou Joelho para máximo dano com redução de tempo.</p>
+      </div>
+
+      <div class="combo-card">
+        <div class="combo-keys">
+          <span class="key-chip dir">TRÁS</span>
+          <span>+</span>
+          <span class="key-chip chute">CHUTE</span>
+        </div>
+        <strong>Teep (Chute Frontal)</strong>
+        <p style="font-size:12px;color:#cbd5e1;margin:0;">Empurra o adversário para longe, interrompe avanços e ajuda você a respirar quando estiver ofegante.</p>
+      </div>
+
+      <div class="combo-card">
+        <div class="combo-keys">
+          <span class="key-chip dir">FRENTE</span>
+          <span>+</span>
+          <span class="key-chip chute">CHUTE</span>
+        </div>
+        <strong>Chute Alto (High Kick)</strong>
+        <p style="font-size:12px;color:#cbd5e1;margin:0;">Mais lento, porém mira na cabeça com dano alto e não pode ser parado por bloqueio baixo de canela.</p>
+      </div>
+
+      <div class="combo-card">
+        <div class="combo-keys">
+          <span class="key-chip dir">PERTO</span>
+          <span>+</span>
+          <span class="key-chip soco">SOCO</span>
+        </div>
+        <strong>Cotovelada Curta</strong>
+        <p style="font-size:12px;color:#cbd5e1;margin:0;">Colado no oponente, o botão de Soco vira automaticamente uma cotovelada cortante que castiga a guarda.</p>
+      </div>
+
+      <div class="combo-card">
+        <div class="combo-keys">
+          <span class="key-chip dir">PERTO</span>
+          <span>+</span>
+          <span class="key-chip joelho">JOELHO</span>
+        </div>
+        <strong>Mini-Clinch + Queda (SWEEP!)</strong>
+        <p style="font-size:12px;color:#cbd5e1;margin:0;">Agarra o adversário por 0,8s! Toque rápido nos botões de golpe durante o clinch para vencer e derrubar.</p>
+      </div>
+
+      <div class="combo-card">
+        <div class="combo-keys">
+          <span class="key-chip dir">▼ DEFENDER</span>
+          <span>no chute</span>
+        </div>
+        <strong>Check de Canela</strong>
+        <p style="font-size:12px;color:#cbd5e1;margin:0;">Defender um chute baixo no timing ergue a canela, anula o dano e devolve impacto direto na perna do rival.</p>
+      </div>
+
+      <div class="combo-card">
+        <div class="combo-keys">
+          <span class="key-chip esp">ESPECIAL 100%</span>
+        </div>
+        <strong>Especial Único por Arquétipo RPG</strong>
+        <p style="font-size:12px;color:#cbd5e1;margin:0;">Cada estilo RPG tem o próprio especial: <em>Joelhada Voadora</em>, <em>Sequência Relâmpago</em>, <em>Cotovelada Giratória</em> ou <em>Clinch + Queda</em>.</p>
+      </div>
+
+      <div class="combo-card">
+        <div class="combo-keys">
+          <span class="key-chip soco">ATACA</span>
+          <span>durante</span>
+          <span class="key-chip dir">PREPARAÇÃO</span>
+        </div>
+        <strong>Counter Hit (+25% Dano)</strong>
+        <p style="font-size:12px;color:#cbd5e1;margin:0;">Se acertar o adversário enquanto ele arma um golpe pesado, o ataque dele é cancelado na hora!</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- SEÇÃO 3: COMO EVOLUIR O PERSONAGEM -->
+  <section class="section-card" id="evolucao">
+    <span class="section-kicker" style="background:rgba(250,204,21,0.16);border-color:rgba(250,204,21,0.45);color:#ffe34d;">Parte 3 • A Melhor Parte</span>
+    <h2>🚀 COMO EVOLUIR SEU PERSONAGEM NA ARENA</h2>
+    <p class="section-lead">
+      Na Arena 8-Bit PRO COMBATE <strong>ninguém compra força com botão</strong>: seu lutador é o espelho exato da sua dedicação no mundo real! Veja as <strong>4 fontes oficiais de evolução</strong>:
+    </p>
+
+    <div class="live-progress-box" id="liveEvolutionPanel">
+      <strong style="font-size:14px;color:#ffe34d;" id="liveEvoTitle">Seu Progresso Atual Conectado ao Tatame</strong>
+      <p style="margin:4px 0 0 0;font-size:12px;color:#e2e8f0;" id="liveEvoSubtitle">Carregando seus bônus reais da academia...</p>
+      <div class="live-bonus-grid" id="liveBonusGrid"></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="evo-pillar">
+        <span style="font-size:24px;">🥋</span>
+        <strong>1. Sua Graduação (Prajied)</strong>
+        <span class="evo-gain">Até +20 HP • +10% Dano • +30ms Parry</span>
+        <p style="font-size:12.5px;color:#cbd5e1;margin:0;">
+          Subir de graduação no Muay Thai mostra experiência real de ringue. A cada nível acima de Iniciante, seu lutador recebe <strong>+2 HP máximo, +1% de dano e +3ms de janela de Parry</strong> automaticamente!
+        </p>
+      </div>
+
+      <div class="evo-pillar">
+        <span style="font-size:24px;">📋</span>
+        <strong>2. Avaliação Técnica RPG do Professor</strong>
+        <span class="evo-gain">Pilares 1 → 20 • Rank D → S • Especial Único</span>
+        <p style="font-size:12.5px;color:#cbd5e1;margin:0;">
+          Quem ainda não fez avaliação começa na ficha de Novato (<strong>1/20 em cada atributo</strong>). Quando o professor registra sua Avaliação RPG no tatame, seus pilares reais (<strong>FOR, AGI, DES, VIT, INT</strong>), seu Rank e seu Arquétipo Especial entram na hora na Arena!
+        </p>
+      </div>
+
+      <div class="evo-pillar">
+        <span style="font-size:24px;">🔥</span>
+        <strong>3. Presença em Aula (Check-in Real)</strong>
+        <span class="evo-gain">+5% Fôlego/s + Até +12 Fôlego Máximo</span>
+        <p style="font-size:12.5px;color:#cbd5e1;margin:0;">
+          Treinou nos últimos 2 dias? Seu personagem entra com o selo <strong>🔥 Em Ritmo de Treino</strong> (+5% de recuperação de fôlego e aura visual). Além disso, cada <strong>4 presenças nos últimos 30 dias</strong> somam <strong>+2 de Fôlego máximo</strong> (até +12), evitando entrar no estado Ofegante!
+        </p>
+      </div>
+
+      <div class="evo-pillar">
+        <span style="font-size:24px;">🎯</span>
+        <strong>4. Bônus das Tarefas Desafio (Missões)</strong>
+        <span class="evo-gain">Até +20% Carga de Especial • +5% Crítico</span>
+        <p style="font-size:12.5px;color:#cbd5e1;margin:0;">
+          Completar as <strong>Tarefas Desafio</strong> no portal do aluno e ter aprovação do professor dá vantagem direta na luta: cada missão concluída adiciona <strong>+2% na carga do Especial e +0,5% de chance de golpe Crítico</strong> (até 10 missões)!
+        </p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const escapeHtml = (str) => {
+    if (str === null || str === undefined) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  };
+
+  const urlParams = new URLSearchParams(window.location.search);
+  const queryAlunoId = urlParams.get('aluno_id');
+  const backBtn = document.getElementById('btnBackToArena');
+  if (backBtn && queryAlunoId) {
+    backBtn.href = `/arena-muay-thai/?aluno_id=${encodeURIComponent(queryAlunoId)}`;
+  }
+
+  async function loadMyProgress() {
+    const titleEl = document.getElementById('liveEvoTitle');
+    const subEl = document.getElementById('liveEvoSubtitle');
+    const gridEl = document.getElementById('liveBonusGrid');
+    const token = localStorage.getItem('auth_token') || localStorage.getItem('kaizen_token') || localStorage.getItem('token') || '';
+
+    if (!token) {
+      if (subEl) subEl.textContent = 'Entre no Portal do Aluno para visualizar suas vantagens ativas de graduação, presença, avaliação e missões.';
+      return;
+    }
+
+    try {
+      const apiPath = queryAlunoId
+        ? `/api/aluno/arena/lobby?aluno_id=${encodeURIComponent(queryAlunoId)}`
+        : '/api/aluno/arena/lobby';
+      const res = await fetch(apiPath, { headers: { Authorization: `Bearer ${token}` } });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.data?.player) throw new Error('Sem sessão ativa');
+
+      const p = data.data.player;
+      const b = p.bonus_evolucao || {};
+      const grad = b.graduacao || {};
+      const pres = b.presenca || {};
+      const mis = b.missoes || {};
+
+      if (titleEl) titleEl.textContent = `${p.nome_curto} — Rank ${p.rank} (${p.prajied_nome})`;
+      if (subEl) {
+        subEl.textContent = p.avaliado_pelo_professor
+          ? `Arquétipo: ${p.arquetipo?.titulo || 'Equilibrado'} • Especial: ${p.especial_assinatura?.nome || 'Golpe do Tigre'}`
+          : 'Ficha Novato (1/20 por atributo): faça sua Avaliação RPG com o professor para destravar seus pilares reais!';
+      }
+      if (gridEl) {
+        gridEl.innerHTML = `
+          <div class="live-bonus-chip">
+            🥋 Graduação (${escapeHtml(p.prajied_nome)})
+            <strong>+${Number(grad.hp_bonus || 0)} HP • +${Number(grad.dano_bonus_pct || 0)}% Dano</strong>
+          </div>
+          <div class="live-bonus-chip">
+            📋 Avaliação RPG
+            <strong>${p.avaliado_pelo_professor ? `Score ${Number(p.score_total || 0).toFixed(0)}/100` : 'Novato (1/20)'}</strong>
+          </div>
+          <div class="live-bonus-chip">
+            🔥 Presença (${Number(pres.checkins_30d || 0)} em 30d)
+            <strong>${pres.em_ritmo_treino ? '+5% Fôlego/s • ' : ''}+${Number(pres.stamina_bonus || 0)} Fôlego Máx.</strong>
+          </div>
+          <div class="live-bonus-chip">
+            🎯 Tarefas Desafio (${Number(mis.concluidas || 0)})
+            <strong>+${Number(mis.especial_bonus_pct || 0)}% Especial • +${Number(mis.crit_bonus_pct || 0)}% Crít.</strong>
+          </div>
+        `;
+      }
+    } catch {
+      if (subEl) subEl.textContent = 'Jogue pela aba Arena no Portal do Aluno para acompanhar seus bônus reais em tempo real.';
+    }
+  }
+
+  loadMyProgress();
+})();
+</script>
+</body>
+</html>

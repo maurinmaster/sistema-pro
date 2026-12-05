@@ -654,6 +654,7 @@
     </div>
     <div class="top-actions">
       <span class="pill-badge" id="quotaBadge">Lutas hoje: --/--</span>
+      <a href="/arena-muay-thai/guia.html" class="btn-8bit cyan" id="btnOpenArenaGuide" style="text-decoration: none;">📖 Guia do Jogo</a>
       <button type="button" class="btn-8bit" id="btnSoundToggle">🔊 Som: ON</button>
       <button type="button" class="btn-8bit" id="btnRefreshLobby">↻ Atualizar</button>
     </div>
@@ -682,9 +683,10 @@
         <div id="playerRitmoBox" style="margin-bottom: 10px;"></div>
         <div id="playerPilaresBars"></div>
         <div class="derived-grid" id="playerDerivedStats"></div>
+        <div id="playerEvolutionBonuses" style="margin-top: 10px; font-size: 11.5px; color: #cbd5e1; background: #0b1120; border: 1px solid #243047; border-radius: 10px; padding: 8px 10px; line-height: 1.45;"></div>
 
         <div class="rule-note" id="playerEvalNote">
-          Seus atributos sobem apenas nas avaliações oficiais do professor no tatame.
+          Seus atributos evoluem com sua graduação, avaliação RPG do professor, presença e tarefas desafio!
         </div>
 
         <label style="display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 12px; color: #cbd5e1; cursor: pointer;">
@@ -827,8 +829,8 @@
         <strong style="color: #38bdf8; display: block; margin-bottom: 4px;">💡 Dica para o Treino Real no Tatame</strong>
         <span id="resultTrainingTip">Carregando análise dos atributos...</span>
         <div style="margin-top: 10px;">
-          <a href="/guia-interativo-muay-thai/" class="btn-8bit cyan" id="btnResultOpenGuia" style="display: inline-block; text-decoration: none;">
-            📖 Revisar Técnica no Guia 8-Bit
+          <a href="/arena-muay-thai/guia.html#evolucao" class="btn-8bit cyan" id="btnResultOpenGuia" style="display: inline-block; text-decoration: none;">
+            📖 Guia da Arena: Combos &amp; Evolução
           </a>
         </div>
       </div>
@@ -859,6 +861,12 @@
 
   const urlParams = new URLSearchParams(window.location.search);
   const queryAlunoId = urlParams.get('aluno_id');
+  const buildGuideUrl = (hash = '') => {
+    const base = queryAlunoId ? `/arena-muay-thai/guia.html?aluno_id=${encodeURIComponent(queryAlunoId)}` : '/arena-muay-thai/guia.html';
+    return hash ? `${base}#${String(hash).replace(/^#/, '')}` : base;
+  };
+  const guideHeaderBtn = document.getElementById('btnOpenArenaGuide');
+  if (guideHeaderBtn) guideHeaderBtn.href = buildGuideUrl();
   const buildApiUrl = (path) => {
     if (!queryAlunoId) return path;
     const sep = path.includes('?') ? '&' : '?';
@@ -1369,10 +1377,25 @@
       <div class="derived-chip">Parry / Crítico<strong>${cs.parryWindowMs}ms • ${Math.round(cs.critChance * 100)}%</strong></div>
     `;
 
+    const evoBox = document.getElementById('playerEvolutionBonuses');
+    if (evoBox) {
+      const be = p.bonus_evolucao || {};
+      const grad = be.graduacao || {};
+      const pres = be.presenca || {};
+      const mis = be.missoes || {};
+      evoBox.innerHTML = `
+        <strong style="color:#ffe34d;display:block;margin-bottom:4px;">🚀 Vantagens Reais Ativas</strong>
+        <div>🥋 Graduação: <strong>+${Number(grad.hp_bonus || 0)} HP</strong> • <strong>+${Number(grad.dano_bonus_pct || 0)}% dano</strong> • <strong>+${Number(grad.parry_bonus_ms || 0)}ms Parry</strong></div>
+        <div>🔥 Presença (30d: ${Number(pres.checkins_30d || 0)}): <strong>+${Number(pres.stamina_bonus || 0)} Fôlego Máx.</strong>${pres.em_ritmo_treino ? ' • <strong>+5% regen</strong>' : ''}</div>
+        <div>🎯 Tarefas Desafio (${Number(mis.concluidas || 0)}): <strong>+${Number(mis.especial_bonus_pct || 0)}% Especial</strong> • <strong>+${Number(mis.crit_bonus_pct || 0)}% Crítico</strong></div>
+        <div style="margin-top:5px;"><a href="${escapeHtml(buildGuideUrl('evolucao'))}" style="color:#38bdf8;font-weight:800;text-decoration:none;">Ver como evoluir mais rápido →</a></div>
+      `;
+    }
+
     const evalNote = document.getElementById('playerEvalNote');
     evalNote.textContent = p.avaliado_pelo_professor
-      ? 'Atributos sincronizados com sua última Avaliação RPG do professor. Treine para evoluir!'
-      : 'Você ainda não tem Avaliação RPG — usando ficha inicial de Novato (1/20 em cada atributo). Peça uma avaliação ao professor!';
+      ? 'Atributos sincronizados com sua graduação, avaliação RPG do professor, presença e tarefas desafio!'
+      : 'Sem Avaliação RPG ainda — ficha inicial de Novato (1/20 em cada atributo) + bônus de graduação/presença/tarefas!';
 
     const chk = document.getElementById('chkAceitarDesafios');
     if (chk) chk.checked = Boolean(lobbyData.aceitar_desafios);
@@ -2167,9 +2190,10 @@
           document.getElementById('resultBossBanner').style.display = 'block';
         }
         const guiaBtn = document.getElementById('btnResultOpenGuia');
-        if (guiaBtn && res.data?.wiki_sugestao) {
-          guiaBtn.href = res.data.wiki_sugestao.url || '/guia-interativo-muay-thai/';
-          guiaBtn.textContent = `📖 ${res.data.wiki_sugestao.titulo || 'Revisar Técnica no Guia 8-Bit'}`;
+        if (guiaBtn) {
+          const sug = res.data?.wiki_sugestao;
+          guiaBtn.href = sug?.secao ? buildGuideUrl(sug.secao) : buildGuideUrl('evolucao');
+          guiaBtn.textContent = `📖 ${sug?.titulo || 'Guia da Arena: Combos & Evolução'}`;
         }
       } catch (err) {
         document.getElementById('resultTrainingTip').textContent = err.message || 'Luta encerrada.';

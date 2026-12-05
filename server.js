@@ -150,8 +150,8 @@ app.get(['/guia-interativo-muay-thai', '/guia-interativo-muay-thai/', '/guia-int
     }
 });
 
-// Arena 8-Bit PRO COMBATE (controlada pelo Admin e liberada para iframe SAMEORIGIN exclusivamente aqui)
-app.get(['/arena-muay-thai', '/arena-muay-thai/', '/arena-muay-thai/index.html'], async (req, res) => {
+// Arena 8-Bit PRO COMBATE e Guia Oficial da Arena (controlados pelo Admin e liberados para iframe SAMEORIGIN aqui)
+app.get(['/arena-muay-thai', '/arena-muay-thai/', '/arena-muay-thai/index.html', '/arena-muay-thai/guia', '/arena-muay-thai/guia.html'], async (req, res) => {
     try {
         const cfg = await arenaCombatService.getConfig();
         if (!cfg.arena_ativo) {
@@ -170,7 +170,8 @@ app.get(['/arena-muay-thai', '/arena-muay-thai/', '/arena-muay-thai/index.html']
             "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://ui-avatars.com https://images.unsplash.com; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'"
         );
         res.setHeader('Cache-Control', 'no-cache, must-revalidate');
-        return res.sendFile(path.join(__dirname, 'public', 'arena-muay-thai', 'index.html'));
+        const targetFile = String(req.path || '').toLowerCase().includes('guia') ? 'guia.html' : 'index.html';
+        return res.sendFile(path.join(__dirname, 'public', 'arena-muay-thai', targetFile));
     } catch (err) {
         console.error('Erro ao servir Arena 8-Bit:', err);
         return res.status(500).type('text/plain').send('Erro interno ao carregar Arena.');

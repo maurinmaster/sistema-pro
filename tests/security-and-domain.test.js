@@ -4728,9 +4728,27 @@ test('Arena 8-Bit PRO COMBATE: Conversão RPG -> Combate, Anti-Trapaça, CSP Sam
     assert.equal(bonusStatsRitmo.em_ritmo_treino, true);
     assert.ok(bonusStatsRitmo.combat_stats.staminaRegen > baseStatsNoRitmo.combat_stats.staminaRegen);
 
+    const evoBonusStats = mapRpgToFighterStats(normA, {
+        graduacaoOrdem: 4,
+        emRitmoTreino: true,
+        checkins30d: 12,
+        missoesConcluidas: 3
+    });
+    assert.equal(evoBonusStats.bonus_evolucao.graduacao.hp_bonus, 6);
+    assert.equal(evoBonusStats.bonus_evolucao.graduacao.dano_bonus_pct, 3);
+    assert.equal(evoBonusStats.bonus_evolucao.graduacao.parry_bonus_ms, 9);
+    assert.equal(evoBonusStats.bonus_evolucao.presenca.stamina_bonus, 6);
+    assert.equal(evoBonusStats.bonus_evolucao.missoes.especial_bonus_pct, 6);
+    assert.ok(evoBonusStats.combat_stats.maxHp > bonusStatsRitmo.combat_stats.maxHp);
+    assert.ok(evoBonusStats.combat_stats.damageMult > bonusStatsRitmo.combat_stats.damageMult);
+    assert.ok(evoBonusStats.combat_stats.maxStamina > bonusStatsRitmo.combat_stats.maxStamina);
+    assert.ok(evoBonusStats.combat_stats.specialChargeMult > bonusStatsRitmo.combat_stats.specialChargeMult);
+
     const wikiSug = resolveWikiRecommendation(fighterA, fighterB, false);
-    assert.equal(wikiSug.url, '/guia-interativo-muay-thai/');
+    assert.ok(wikiSug.url.startsWith('/arena-muay-thai/guia.html#'));
     assert.equal(wikiSug.pilar, 'forca');
+    const noviceGuideSug = resolveWikiRecommendation(noviceStats, fighterB, false);
+    assert.equal(noviceGuideSug.url, '/arena-muay-thai/guia.html#evolucao');
 
     // 2. Perfil de IA por arquétipo e dica de treino real
     const aiEstrategista = deriveAiProfile({
@@ -4831,6 +4849,12 @@ test('Arena 8-Bit PRO COMBATE: Conversão RPG -> Combate, Anti-Trapaça, CSP Sam
         const arenaHtml = await arenaOk.text();
         assert.ok(arenaHtml.includes('ARENA PRO COMBATE 8-BIT'));
 
+        const arenaGuiaOk = await fetch(`${baseUrl}/arena-muay-thai/guia.html`);
+        assert.equal(arenaGuiaOk.status, 200);
+        assert.equal(arenaGuiaOk.headers.get('x-frame-options'), 'SAMEORIGIN');
+        const arenaGuiaHtml = await arenaGuiaOk.text();
+        assert.ok(arenaGuiaHtml.includes('GUIA OFICIAL DA ARENA 8-BIT'));
+
         const healthRes = await fetch(`${baseUrl}/api/health`);
         assert.equal(healthRes.headers.get('x-frame-options'), 'DENY');
         assert.ok(healthRes.headers.get('content-security-policy')?.includes("frame-ancestors 'none'"));
@@ -4838,6 +4862,8 @@ test('Arena 8-Bit PRO COMBATE: Conversão RPG -> Combate, Anti-Trapaça, CSP Sam
         arenaCombatService.getConfig = async () => ({ arena_ativo: false, limite_diario_lutas: 10 });
         const arenaOff = await fetch(`${baseUrl}/arena-muay-thai/`);
         assert.equal(arenaOff.status, 403);
+        const arenaGuiaOff = await fetch(`${baseUrl}/arena-muay-thai/guia.html`);
+        assert.equal(arenaGuiaOff.status, 403);
     } finally {
         arenaCombatService.getConfig = origGetConfig;
         server.close();
@@ -4930,6 +4956,8 @@ test('Arena 8-Bit PRO COMBATE: Controles Ergonômicos (Analógico Esquerdo + Gol
     assert.ok(html.includes('PRO COMBATE MUAY THAI'));
     assert.ok(html.includes('showMongkon'));
     assert.ok(html.includes('em_ritmo_treino'));
+    assert.ok(html.includes('id="btnOpenArenaGuide"'));
+    assert.ok(html.includes('id="playerEvolutionBonuses"'));
     assert.ok(html.includes('id="btnStartWeeklyBoss"'));
     assert.ok(html.includes('id="btnResultOpenGuia"'));
     assert.equal(html.includes('6/20'), false, 'Texto antigo de ficha 6/20 não deve permanecer na Arena');
@@ -4938,6 +4966,24 @@ test('Arena 8-Bit PRO COMBATE: Controles Ergonômicos (Analógico Esquerdo + Gol
     const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>\s*<\/body>/i);
     assert.ok(scriptMatch && scriptMatch[1], 'Deve conter bloco <script> inline na Arena');
     assert.doesNotThrow(() => new Function(scriptMatch[1]), 'Script inline da Arena deve compilar sem erros de sintaxe');
+});
+
+test('Arena 8-Bit PRO COMBATE: Guia Oficial (Como Jogar, Combos e Evolução com Graduação/Presença/Missões)', () => {
+    const guiaPath = path.join(__dirname, '../public/arena-muay-thai/guia.html');
+    const html = fs.readFileSync(guiaPath, 'utf8');
+
+    assert.ok(html.includes('GUIA OFICIAL DA ARENA 8-BIT'));
+    assert.ok(html.includes('id="como-jogar"'));
+    assert.ok(html.includes('id="combos"'));
+    assert.ok(html.includes('id="evolucao"'));
+    assert.ok(html.includes('Sua Graduação (Prajied)'));
+    assert.ok(html.includes('Avaliação Técnica RPG do Professor'));
+    assert.ok(html.includes('Presença em Aula (Check-in Real)'));
+    assert.ok(html.includes('Bônus das Tarefas Desafio (Missões)'));
+
+    const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>\s*<\/body>/i);
+    assert.ok(scriptMatch && scriptMatch[1], 'Deve conter bloco <script> inline no Guia da Arena');
+    assert.doesNotThrow(() => new Function(scriptMatch[1]), 'Script inline do Guia da Arena deve compilar sem erros de sintaxe');
 });
 
 test.after(async () => {
