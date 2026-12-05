@@ -4845,15 +4845,32 @@ test('Arena 8-Bit PRO COMBATE: Conversão RPG -> Combate, Anti-Trapaça, CSP Sam
         const arenaOk = await fetch(`${baseUrl}/arena-muay-thai/`);
         assert.equal(arenaOk.status, 200);
         assert.equal(arenaOk.headers.get('x-frame-options'), 'SAMEORIGIN');
-        assert.ok(arenaOk.headers.get('content-security-policy')?.includes("frame-ancestors 'self'"));
+        const arenaCsp = arenaOk.headers.get('content-security-policy') || '';
+        assert.ok(arenaCsp.includes("frame-ancestors 'self'"));
+        assert.ok(arenaCsp.includes("script-src 'self';"));
+        assert.equal(arenaCsp.includes("script-src 'self' 'unsafe-inline'"), false, 'CSP da Arena não deve permitir unsafe-inline em scripts');
         const arenaHtml = await arenaOk.text();
         assert.ok(arenaHtml.includes('ARENA PRO COMBATE 8-BIT'));
 
         const arenaGuiaOk = await fetch(`${baseUrl}/arena-muay-thai/guia.html`);
         assert.equal(arenaGuiaOk.status, 200);
         assert.equal(arenaGuiaOk.headers.get('x-frame-options'), 'SAMEORIGIN');
+        const arenaGuiaCsp = arenaGuiaOk.headers.get('content-security-policy') || '';
+        assert.ok(arenaGuiaCsp.includes("script-src 'self';"));
         const arenaGuiaHtml = await arenaGuiaOk.text();
         assert.ok(arenaGuiaHtml.includes('GUIA OFICIAL DA ARENA 8-BIT'));
+
+        for (const assetPath of [
+            '/arena-muay-thai/css/arena.css?v=1.0',
+            '/arena-muay-thai/js/sound.js?v=1.0',
+            '/arena-muay-thai/js/sprites.js?v=1.0',
+            '/arena-muay-thai/js/engine.js?v=1.0',
+            '/arena-muay-thai/js/lobby.js?v=1.0',
+            '/arena-muay-thai/js/guia.js?v=1.0'
+        ]) {
+            const assetRes = await fetch(`${baseUrl}${assetPath}`);
+            assert.equal(assetRes.status, 200, `Asset ${assetPath} deve retornar 200`);
+        }
 
         const healthRes = await fetch(`${baseUrl}/api/health`);
         assert.equal(healthRes.headers.get('x-frame-options'), 'DENY');
@@ -4912,9 +4929,23 @@ test('Guia Interativo Muay Thai: Controles Analógico, Agachar e Golpes 8-Bit', 
     assert.doesNotThrow(() => new Function(scriptMatch[1]), 'Script inline do guia deve compilar sem erros de sintaxe');
 });
 
-test('Arena 8-Bit PRO COMBATE: Controles Ergonômicos (Analógico Esquerdo + Golpes Direito)', () => {
-    const arenaPath = path.join(__dirname, '../public/arena-muay-thai/index.html');
-    const html = fs.readFileSync(arenaPath, 'utf8');
+test('Arena 8-Bit PRO COMBATE: Módulos Externos, Controles Ergonômicos e Realismo 2D', () => {
+    const arenaDir = path.join(__dirname, '../public/arena-muay-thai');
+    const html = fs.readFileSync(path.join(arenaDir, 'index.html'), 'utf8');
+    const css = fs.readFileSync(path.join(arenaDir, 'css/arena.css'), 'utf8');
+    const soundJs = fs.readFileSync(path.join(arenaDir, 'js/sound.js'), 'utf8');
+    const spritesJs = fs.readFileSync(path.join(arenaDir, 'js/sprites.js'), 'utf8');
+    const engineJs = fs.readFileSync(path.join(arenaDir, 'js/engine.js'), 'utf8');
+    const lobbyJs = fs.readFileSync(path.join(arenaDir, 'js/lobby.js'), 'utf8');
+
+    // 1. HTML limpo sem scripts/estilos inline (permite CSP script-src 'self')
+    assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), false, 'index.html não deve conter <script> inline');
+    assert.equal(html.includes('<style>'), false, 'index.html não deve conter <style> inline');
+    assert.ok(html.includes('/arena-muay-thai/css/arena.css?v=1.0'));
+    assert.ok(html.includes('/arena-muay-thai/js/sound.js?v=1.0'));
+    assert.ok(html.includes('/arena-muay-thai/js/sprites.js?v=1.0'));
+    assert.ok(html.includes('/arena-muay-thai/js/engine.js?v=1.0'));
+    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=1.0'));
 
     assert.ok(html.includes('id="arenaTouchControls"'));
     assert.ok(html.includes('id="arenaAnalogBase"'));
@@ -4927,51 +4958,57 @@ test('Arena 8-Bit PRO COMBATE: Controles Ergonômicos (Analógico Esquerdo + Gol
     assert.ok(html.includes('id="btnArenaKick"'));
     assert.ok(html.includes('id="btnArenaKnee"'));
     assert.ok(html.includes('id="btnSpecialTouch"'));
-    assert.ok(html.includes('arenaAnalog'));
-    assert.ok(html.includes('resetArenaControls'));
-    assert.ok(html.includes('body.is-fighting'));
-    assert.ok(html.includes('syncCanvasResolution'));
     assert.ok(html.includes('id="btnFightExit"'));
-    assert.ok(html.includes('width: 78px;'));
-    assert.ok(html.includes('width: 72px;'));
-    assert.ok(html.includes('hitstopTimer'));
-    assert.ok(html.includes('shakeTime'));
-    assert.ok(html.includes('koSlowMoTimer'));
-    assert.ok(html.includes('MIN_BODY_DIST'));
-    assert.ok(html.includes('strikeTrails'));
-    assert.ok(html.includes("pose === 'teep'"));
-    assert.ok(html.includes("pose === 'elbow'"));
-    assert.ok(html.includes("pose === 'cross'"));
-    assert.ok(html.includes('CHECK DE CANELA!'));
-    assert.ok(html.includes('GUARDA QUEBRADA!'));
-    assert.ok(html.includes('COUNTER HIT!'));
-    assert.ok(html.includes('ESQUIVA!'));
-    assert.ok(html.includes('isExhausted'));
-    assert.ok(html.includes('OFEGANTE'));
-    assert.ok(html.includes('startSarama'));
-    assert.ok(html.includes('navigator.vibrate'));
-    assert.ok(html.includes('high_kick'));
-    assert.ok(html.includes('CLINCH!'));
-    assert.ok(html.includes('SWEEP!'));
-    assert.ok(html.includes('PRO COMBATE MUAY THAI'));
-    assert.ok(html.includes('showMongkon'));
-    assert.ok(html.includes('em_ritmo_treino'));
     assert.ok(html.includes('id="btnOpenArenaGuide"'));
     assert.ok(html.includes('id="playerEvolutionBonuses"'));
     assert.ok(html.includes('id="btnStartWeeklyBoss"'));
     assert.ok(html.includes('id="btnResultOpenGuia"'));
-    assert.equal(html.includes('6/20'), false, 'Texto antigo de ficha 6/20 não deve permanecer na Arena');
+
+    assert.ok(css.includes('body.is-fighting'));
+    assert.ok(css.includes('width: 78px;'));
+    assert.ok(css.includes('width: 72px;'));
+    assert.ok(soundJs.includes('startSarama'));
+    assert.ok(soundJs.includes('navigator.vibrate'));
+    assert.ok(spritesJs.includes("pose === 'teep'"));
+    assert.ok(spritesJs.includes("pose === 'elbow'"));
+    assert.ok(spritesJs.includes("pose === 'cross'"));
+    assert.ok(spritesJs.includes('showMongkon'));
+    assert.ok(spritesJs.includes('emRitmoTreino'));
+    assert.ok(engineJs.includes('arenaAnalog'));
+    assert.ok(engineJs.includes('resetArenaControls'));
+    assert.ok(engineJs.includes('syncCanvasResolution'));
+    assert.ok(engineJs.includes('hitstopTimer'));
+    assert.ok(engineJs.includes('shakeTime'));
+    assert.ok(engineJs.includes('koSlowMoTimer'));
+    assert.ok(engineJs.includes('MIN_BODY_DIST'));
+    assert.ok(engineJs.includes('strikeTrails'));
+    assert.ok(engineJs.includes('high_kick'));
+    assert.ok(engineJs.includes('CLINCH!'));
+    assert.ok(engineJs.includes('SWEEP!'));
+    assert.ok(engineJs.includes('PRO COMBATE MUAY THAI'));
+    assert.ok(engineJs.includes('CHECK DE CANELA!'));
+    assert.ok(engineJs.includes('GUARDA QUEBRADA!'));
+    assert.ok(engineJs.includes('COUNTER HIT!'));
+    assert.ok(engineJs.includes('ESQUIVA!'));
+    assert.ok(engineJs.includes('isExhausted'));
+    assert.ok(engineJs.includes('OFEGANTE'));
+    assert.ok(lobbyJs.includes('em_ritmo_treino'));
+    assert.ok(lobbyJs.includes('bonus_evolucao'));
+    assert.equal(html.includes('6/20') || lobbyJs.includes('6/20'), false, 'Texto antigo de ficha 6/20 não deve permanecer na Arena');
     assert.equal(html.includes('data-hold='), false, 'Botões antigos de D-Pad em linha devem ter sido substituídos pelo analógico');
 
-    const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>\s*<\/body>/i);
-    assert.ok(scriptMatch && scriptMatch[1], 'Deve conter bloco <script> inline na Arena');
-    assert.doesNotThrow(() => new Function(scriptMatch[1]), 'Script inline da Arena deve compilar sem erros de sintaxe');
+    for (const [name, src] of [['sound.js', soundJs], ['sprites.js', spritesJs], ['engine.js', engineJs], ['lobby.js', lobbyJs]]) {
+        assert.doesNotThrow(() => new Function(src), `Módulo ${name} deve compilar sem erros de sintaxe`);
+    }
 });
 
 test('Arena 8-Bit PRO COMBATE: Guia Oficial (Como Jogar, Combos e Evolução com Graduação/Presença/Missões)', () => {
-    const guiaPath = path.join(__dirname, '../public/arena-muay-thai/guia.html');
-    const html = fs.readFileSync(guiaPath, 'utf8');
+    const arenaDir = path.join(__dirname, '../public/arena-muay-thai');
+    const html = fs.readFileSync(path.join(arenaDir, 'guia.html'), 'utf8');
+    const guiaJs = fs.readFileSync(path.join(arenaDir, 'js/guia.js'), 'utf8');
 
+    assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), false, 'guia.html não deve conter <script> inline');
+    assert.ok(html.includes('/arena-muay-thai/js/guia.js?v=1.0'));
     assert.ok(html.includes('GUIA OFICIAL DA ARENA 8-BIT'));
     assert.ok(html.includes('id="como-jogar"'));
     assert.ok(html.includes('id="combos"'));
@@ -4981,9 +5018,7 @@ test('Arena 8-Bit PRO COMBATE: Guia Oficial (Como Jogar, Combos e Evolução com
     assert.ok(html.includes('Presença em Aula (Check-in Real)'));
     assert.ok(html.includes('Bônus das Tarefas Desafio (Missões)'));
 
-    const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>\s*<\/body>/i);
-    assert.ok(scriptMatch && scriptMatch[1], 'Deve conter bloco <script> inline no Guia da Arena');
-    assert.doesNotThrow(() => new Function(scriptMatch[1]), 'Script inline do Guia da Arena deve compilar sem erros de sintaxe');
+    assert.doesNotThrow(() => new Function(guiaJs), 'Módulo guia.js deve compilar sem erros de sintaxe');
 });
 
 test.after(async () => {

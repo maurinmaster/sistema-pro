@@ -167,7 +167,7 @@ app.get(['/arena-muay-thai', '/arena-muay-thai/', '/arena-muay-thai/index.html',
         res.setHeader('X-Frame-Options', 'SAMEORIGIN');
         res.setHeader(
             'Content-Security-Policy',
-            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://ui-avatars.com https://images.unsplash.com; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'"
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://ui-avatars.com https://images.unsplash.com; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'"
         );
         res.setHeader('Cache-Control', 'no-cache, must-revalidate');
         const targetFile = String(req.path || '').toLowerCase().includes('guia') ? 'guia.html' : 'index.html';
