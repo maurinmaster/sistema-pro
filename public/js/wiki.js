@@ -186,6 +186,9 @@ const WikiModule = {
         // Controles da Arena 8-Bit PRO COMBATE (Admin)
         document.getElementById('cfg-arena-ativa')?.addEventListener('change', () => this.saveArenaConfig());
         document.getElementById('cfg-arena-limite-diario')?.addEventListener('change', () => this.saveArenaConfig());
+        document.getElementById('cfg-arena-boss-ativo')?.addEventListener('change', () => this.saveArenaConfig());
+        document.getElementById('cfg-arena-boss-nome')?.addEventListener('change', () => this.saveArenaConfig());
+        document.getElementById('cfg-arena-boss-nivel')?.addEventListener('change', () => this.saveArenaConfig());
         document.getElementById('btn-admin-abrir-arena')?.addEventListener('click', () => {
             if (this.arenaConfig && !this.arenaConfig.arena_ativo) {
                 UI.showToast('Habilite a Arena 8-Bit primeiro para visualizá-la.', 'warning');
@@ -212,12 +215,18 @@ const WikiModule = {
         if (!cfg) return;
         const chkArena = document.getElementById('cfg-arena-ativa');
         const inputLimit = document.getElementById('cfg-arena-limite-diario');
+        const chkBoss = document.getElementById('cfg-arena-boss-ativo');
+        const inputBossNome = document.getElementById('cfg-arena-boss-nome');
+        const inputBossNivel = document.getElementById('cfg-arena-boss-nivel');
         const badgeEl = document.getElementById('admin-arena-status-badge');
         const infoEl = document.getElementById('admin-arena-stats-info');
 
         const isAdmin = String(API.getUser()?.cargo || '').toLowerCase() === 'admin';
         const ativo = Boolean(cfg.arena_ativo);
         const limite = Number(cfg.limite_diario_lutas || 10);
+        const bossAtivo = cfg.boss_ativo !== false;
+        const bossNome = String(cfg.boss_nome || 'Mestre Sombra — Desafio da Semana');
+        const bossNivel = Number(cfg.boss_nivel || 15);
         const totalLutas = Number(cfg.total_lutas || 0);
         const lutasHoje = Number(cfg.lutas_hoje || 0);
 
@@ -229,24 +238,42 @@ const WikiModule = {
             inputLimit.value = String(limite);
             inputLimit.disabled = !isAdmin || !ativo;
         }
+        if (chkBoss) {
+            chkBoss.checked = bossAtivo;
+            chkBoss.disabled = !isAdmin || !ativo;
+        }
+        if (inputBossNome) {
+            inputBossNome.value = bossNome;
+            inputBossNome.disabled = !isAdmin || !ativo || !bossAtivo;
+        }
+        if (inputBossNivel) {
+            inputBossNivel.value = String(bossNivel);
+            inputBossNivel.disabled = !isAdmin || !ativo || !bossAtivo;
+        }
         if (badgeEl) {
             badgeEl.textContent = ativo ? 'Ativa' : 'Desativada';
             badgeEl.className = `admin-guia-status-pill ${ativo ? 'is-active' : 'is-inactive'}`;
         }
         if (infoEl) {
-            infoEl.textContent = `${totalLutas} luta(s) no histórico (${lutasHoje} hoje) • Atributos evoluem somente na avaliação RPG`;
+            infoEl.textContent = `${totalLutas} luta(s) no histórico (${lutasHoje} hoje) • Boss Semanal: ${bossAtivo ? `${bossNome} (Nv.${bossNivel})` : 'Desativado'}`;
         }
     },
 
     async saveArenaConfig() {
         const chkArena = document.getElementById('cfg-arena-ativa');
         const inputLimit = document.getElementById('cfg-arena-limite-diario');
+        const chkBoss = document.getElementById('cfg-arena-boss-ativo');
+        const inputBossNome = document.getElementById('cfg-arena-boss-nome');
+        const inputBossNivel = document.getElementById('cfg-arena-boss-nivel');
         if (!chkArena || !inputLimit) return;
 
         try {
             const res = await API.put('/arena/config', {
                 arena_ativo: chkArena.checked,
-                limite_diario_lutas: Number(inputLimit.value || 10)
+                limite_diario_lutas: Number(inputLimit.value || 10),
+                boss_ativo: chkBoss ? chkBoss.checked : true,
+                boss_nome: inputBossNome ? inputBossNome.value : undefined,
+                boss_nivel: inputBossNivel ? Number(inputBossNivel.value || 15) : 15
             });
             if (!res?.success || !res.data) {
                 throw new Error(res?.error || 'Falha ao atualizar controle da Arena.');

@@ -201,6 +201,35 @@
     color: #bbf7d0;
     line-height: 1.4;
   }
+  .ritmo-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    background: rgba(249, 115, 22, 0.16);
+    border: 1px solid rgba(251, 146, 60, 0.45);
+    color: #fed7aa;
+  }
+  .boss-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 12px;
+    border-radius: 12px;
+    margin-bottom: 12px;
+    background: linear-gradient(135deg, rgba(220, 38, 38, 0.22), rgba(245, 158, 11, 0.16));
+    border: 1.5px solid rgba(248, 113, 113, 0.55);
+  }
+  .boss-winners-strip {
+    margin-top: 6px;
+    font-size: 11px;
+    color: #fde68a;
+  }
 
   .tabs-bar {
     display: flex;
@@ -648,7 +677,9 @@
           </div>
         </div>
 
-        <div id="playerArchetypeBox" style="font-size: 12px; color: #cbd5e1; margin-bottom: 10px;"></div>
+        <div id="playerArchetypeBox" style="font-size: 12px; color: #cbd5e1; margin-bottom: 6px;"></div>
+        <div id="playerSpecialBox" style="font-size: 11.5px; color: #fde68a; margin-bottom: 8px;"></div>
+        <div id="playerRitmoBox" style="margin-bottom: 10px;"></div>
         <div id="playerPilaresBars"></div>
         <div class="derived-grid" id="playerDerivedStats"></div>
 
@@ -671,6 +702,14 @@
         </div>
 
         <div id="tab-desafiar">
+          <div class="boss-banner" id="weeklyBossBanner" style="display: none;">
+            <div style="flex: 1; min-width: 200px;">
+              <strong id="weeklyBossTitle" style="font-size: 14px; color: #fecaca; display: block;">👑 Desafio do Professor — Boss Semanal</strong>
+              <span id="weeklyBossInfo" style="font-size: 12px; color: #f8fafc;">Enfrente o mestre convidado da semana</span>
+              <div class="boss-winners-strip" id="weeklyBossWinners"></div>
+            </div>
+            <button type="button" class="btn-8bit primary" id="btnStartWeeklyBoss">Desafiar Boss</button>
+          </div>
           <div class="sparring-banner">
             <div>
               <strong style="font-size: 14px; color: #fde68a; display: block;">🥋 Sparring de Treino (IA Oficial)</strong>
@@ -760,7 +799,7 @@
       </div>
     </div>
     <div class="controls-hint">
-      Analógico (esq.): ◀/▶ mover, ▲ pular, ▼ defender (timing = PARRY!) • Trás+Chute = Teep • Perto+Soco = Cotovelo • Combos J-J-K • 2x ◀/▶ (ou Shift) = Esquiva • Espaço = Especial
+      Analógico: ◀/▶ mover, ▲ pular, ▼ defender (PARRY!) • Trás+Chute = Teep • Frente+Chute = Chute Alto • Perto+Soco = Cotovelo • Perto+Joelho = Clinch! • Combos J-J-K • 2x ◀/▶ = Esquiva
     </div>
   </section>
 
@@ -769,9 +808,16 @@
     <div class="card result-card">
       <h2 class="result-banner win" id="resultTitle">VITÓRIA!</h2>
       <p id="resultScoreText" style="margin: 0; font-size: 15px; color: #cbd5e1;">2 x 0</p>
+      <div id="resultBossBanner" style="display:none;margin:10px auto 0 auto;padding:7px 12px;border-radius:10px;background:rgba(250,204,21,0.16);border:1px solid rgba(250,204,21,0.5);color:#ffe34d;font-size:12.5px;font-weight:800;max-width:420px;">
+        👑 Você derrotou o Desafio Semanal do Professor!
+      </div>
 
       <div class="result-stats">
         <div class="result-stat-box">Parries<strong id="resParries">0</strong></div>
+        <div class="result-stat-box">Checks<strong id="resChecks">0</strong></div>
+        <div class="result-stat-box">Combos<strong id="resCombos">0</strong></div>
+        <div class="result-stat-box">Counters<strong id="resCounters">0</strong></div>
+        <div class="result-stat-box">Esquivas<strong id="resDodges">0</strong></div>
         <div class="result-stat-box">Críticos<strong id="resCrits">0</strong></div>
         <div class="result-stat-box">Especiais<strong id="resSpecials">0</strong></div>
         <div class="result-stat-box">Dano Total<strong id="resDamage">0</strong></div>
@@ -780,6 +826,11 @@
       <div class="tip-box">
         <strong style="color: #38bdf8; display: block; margin-bottom: 4px;">💡 Dica para o Treino Real no Tatame</strong>
         <span id="resultTrainingTip">Carregando análise dos atributos...</span>
+        <div style="margin-top: 10px;">
+          <a href="/guia-interativo-muay-thai/" class="btn-8bit cyan" id="btnResultOpenGuia" style="display: inline-block; text-decoration: none;">
+            📖 Revisar Técnica no Guia 8-Bit
+          </a>
+        </div>
       </div>
 
       <div style="display: flex; justify-content: center; gap: 10px; flex-wrap: wrap;">
@@ -827,11 +878,20 @@
     return data;
   };
 
-  // ---------- Áudio 8-Bit Web Audio API Realista de Ringue ----------
+  // ---------- Vibração Tátil no Celular ----------
+  function haptic(pattern) {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try { navigator.vibrate(pattern); } catch {}
+    }
+  }
+
+  // ---------- Áudio 8-Bit Web Audio API Realista de Ringue + Sarama ----------
   const Sound8Bit = {
     ctx: null,
     muted: false,
     _noiseBuf: null,
+    _saramaTimer: null,
+    _saramaStep: 0,
     init() {
       if (this.muted) return;
       if (!this.ctx) {
@@ -847,6 +907,33 @@
         const data = buf.getChannelData(0);
         for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
         this._noiseBuf = buf;
+      }
+    },
+    startSarama() {
+      this.stopSarama();
+      if (this.muted) return;
+      const notes = [293.66, 0, 329.63, 392.00, 440.00, 392.00, 329.63, 293.66];
+      this._saramaStep = 0;
+      this._saramaTimer = setInterval(() => {
+        if (this.muted) return;
+        const step = this._saramaStep % 8;
+        this._saramaStep++;
+        if (step % 2 === 0) {
+          this.noise(0.035, 3400, 0.018, 'highpass', 1.8); // ching tailandês
+        }
+        if (step === 0 || step === 4 || step === 6) {
+          this.tone(step === 0 ? 96 : 112, 0.06, 'triangle', 0.032, 60); // tambor
+        }
+        const f = notes[step];
+        if (f > 0) {
+          this.tone(f, 0.09, 'triangle', 0.018, null); // melodia Sarama leve
+        }
+      }, 210);
+    },
+    stopSarama() {
+      if (this._saramaTimer) {
+        clearInterval(this._saramaTimer);
+        this._saramaTimer = null;
       }
     },
     tone(freq, dur = 0.08, type = 'square', vol = 0.08, slideTo = null) {
@@ -952,7 +1039,8 @@
       x, y, dir = 1, scale = 3.2,
       pose = 'idle', attackPhase = null,
       prajiedCor = '#e2e8f0', luvaCor = '#ef4444',
-      tomPele = 'branca', isHurt = false, isStunned = false, isParryGlow = false,
+      tomPele = 'branca', genero = 'M', showMongkon = false, emRitmoTreino = false,
+      isHurt = false, isStunned = false, isParryGlow = false,
       isExhausted = false, hpPct = 1, isDashing = false,
       telegraphWarning = false, animT = 0
     } = cfg;
@@ -971,7 +1059,13 @@
       ? gingaSin * (tired ? 1.25 : 0.9)
       : (pose === 'walk' ? Math.sin(animT * 14) * 1.2 : 0);
     const guardDrop = tired ? 2.2 : 0;
-    const torsoLean = isDashing ? 2.5 : (attackPhase === 'windup' ? -2 : (attackPhase === 'active' && (pose === 'cross' || pose === 'elbow' || pose === 'knee' || pose === 'special') ? 2.5 : 0));
+    const torsoLean = isDashing ? 2.5 : (attackPhase === 'windup' ? -2 : (attackPhase === 'active' && (pose === 'cross' || pose === 'elbow' || pose === 'knee' || pose === 'special' || pose === 'flying_knee' || pose === 'spinning_elbow' || pose === 'clinch') ? 2.5 : 0));
+
+    // Aura sutil de Em Ritmo de Treino (+5% fôlego por frequência real)
+    if (emRitmoTreino) {
+      ctx.fillStyle = 'rgba(249, 115, 22, 0.32)';
+      ctx.fillRect(-12, -3, 24, 4);
+    }
 
     // Sombra no chão
     ctx.fillStyle = isDashing ? 'rgba(56,189,248,0.35)' : 'rgba(0,0,0,0.45)';
@@ -995,7 +1089,7 @@
       return;
     }
 
-    // Pernas (inclui ginga, check de canela, teep frontal e fases do chute/joelho)
+    // Pernas (inclui ginga, check, teep frontal, chute alto e fases)
     ctx.fillStyle = skin;
     if (pose === 'check') {
       ctx.fillRect(-5, -13, 4, 13);
@@ -1013,6 +1107,18 @@
         ctx.fillStyle = '#fde68a';
         ctx.fillRect(17, -18, 3, 4);
       }
+    } else if (pose === 'high_kick') {
+      ctx.fillRect(-5, -13, 4, 13);
+      if (attackPhase === 'windup') {
+        ctx.fillRect(1, -21, 5, 6);
+        ctx.fillRect(1, -15, 4, 6);
+      } else if (attackPhase === 'recovery') {
+        ctx.fillRect(2, -24, 9, 4);
+      } else {
+        ctx.fillRect(2, -29, 15, 4);
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(15, -31, 4, 5);
+      }
     } else if (pose === 'teep') {
       ctx.fillRect(-5, -13, 4, 13);
       if (attackPhase === 'windup') {
@@ -1025,7 +1131,7 @@
         ctx.fillStyle = '#f8fafc';
         ctx.fillRect(19, -22, 3, 6);
       }
-    } else if (pose === 'knee') {
+    } else if (pose === 'knee' || pose === 'flying_knee') {
       ctx.fillRect(-5, -13, 4, 13);
       if (attackPhase === 'windup') {
         ctx.fillRect(2, -16, 6, 4);
@@ -1051,21 +1157,35 @@
     ctx.fillStyle = '#f8fafc';
     ctx.fillRect(-6 + torsoLean * 0.4, -18 + bob, 13, 2);
 
-    // Tronco
+    // Tronco (+ top esportivo se feminino)
     ctx.fillStyle = skin;
     ctx.fillRect(-6 + torsoLean, -29 + bob, 12, 11);
+    if (String(genero || 'M').toUpperCase() === 'F') {
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(-6 + torsoLean, -27 + bob, 12, 4);
+    }
 
     // Prajied no braço (faixa colorida visível)
     ctx.fillStyle = prajiedCor || '#e2e8f0';
     ctx.fillRect(-7 + torsoLean, -26 + bob, 4, 3);
 
-    // Cabeça e Mongkon/Cabelo
+    // Cabeça, Cabelo (masculino/feminino) e Mongkon na entrada do round
     ctx.fillStyle = skin;
     ctx.fillRect(-5 + torsoLean, -38 + bob, 10, 9);
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(-5 + torsoLean, -39 + bob, 10, 3);
-    ctx.fillStyle = prajiedCor || '#ffe34d';
-    ctx.fillRect(-5 + torsoLean, -37 + bob, 10, 1.5);
+    if (String(genero || 'M').toUpperCase() === 'F') {
+      ctx.fillRect(-8 + torsoLean, -38 + bob, 3, 7);
+      ctx.fillRect(-9 + torsoLean, -35 + bob, 2, 6);
+    }
+    if (showMongkon) {
+      ctx.fillStyle = prajiedCor || '#ffe34d';
+      ctx.fillRect(-6 + torsoLean, -40 + bob, 12, 2.5);
+      ctx.fillRect(-9 + torsoLean, -41 + bob, 4, 2);
+    } else {
+      ctx.fillStyle = prajiedCor || '#ffe34d';
+      ctx.fillRect(-5 + torsoLean, -37 + bob, 10, 1.5);
+    }
     // Olho
     ctx.fillStyle = '#090d16';
     ctx.fillRect(2 + torsoLean, -35 + bob, 2, 2);
@@ -1077,12 +1197,16 @@
       ctx.fillRect(-3 + torsoLean, -36 + sweatDrop, 1.5, 2.5);
     }
 
-    // Braço / Luvas em 3 fases (preparação -> extensão -> retorno)
+    // Braço / Luvas em 3 fases
     ctx.fillStyle = skin;
     if (pose === 'guard' || pose === 'check') {
       ctx.fillRect(3, -33 + bob + guardDrop, 4, 8);
       ctx.fillStyle = isParryGlow ? '#38bdf8' : shorts;
       ctx.fillRect(3, -35 + bob + guardDrop, 6, 6);
+    } else if (pose === 'clinch') {
+      ctx.fillRect(3 + torsoLean, -33 + bob, 10, 4);
+      ctx.fillStyle = '#f97316';
+      ctx.fillRect(11 + torsoLean, -35 + bob, 5, 6);
     } else if (pose === 'guard_break') {
       ctx.fillRect(-10, -29 + bob, 5, 4);
       ctx.fillRect(6, -29 + bob, 5, 4);
@@ -1105,7 +1229,7 @@
         ctx.fillStyle = isCross ? '#fb923c' : shorts;
         ctx.fillRect(2 + torsoLean + reach, -30 + bob, 6, 5);
       }
-    } else if (pose === 'elbow') {
+    } else if (pose === 'elbow' || pose === 'spinning_elbow') {
       if (attackPhase === 'windup') {
         ctx.fillRect(-3, -29 + bob, 7, 4);
         ctx.fillStyle = shorts;
@@ -1115,13 +1239,13 @@
         ctx.fillStyle = shorts;
         ctx.fillRect(4, -33 + bob, 5, 5);
       } else {
-        ctx.fillRect(2 + torsoLean, -31 + bob, 9, 4);
-        ctx.fillStyle = '#f8fafc';
-        ctx.fillRect(9 + torsoLean, -32 + bob, 3, 4);
+        ctx.fillRect(2 + torsoLean, -31 + bob, 10, 4);
+        ctx.fillStyle = pose === 'spinning_elbow' ? '#c084fc' : '#f8fafc';
+        ctx.fillRect(10 + torsoLean, -32 + bob, 4, 4);
         ctx.fillStyle = shorts;
         ctx.fillRect(3 + torsoLean, -34 + bob, 5, 4);
       }
-    } else if (pose === 'special') {
+    } else if (pose === 'special' || pose === 'flying_knee') {
       if (attackPhase === 'windup') {
         ctx.fillRect(-5, -30 + bob, 8, 4);
         ctx.fillStyle = '#ffe34d';
@@ -1231,6 +1355,10 @@
     document.getElementById('playerBeltLabel').textContent = p.prajied_nome;
     document.getElementById('playerRankTag').textContent = `Rank ${p.rank} • ${p.rank_titulo}`;
     document.getElementById('playerArchetypeBox').innerHTML = `Arquétipo: <strong style="color:${escapeHtml(p.arquetipo?.cor || '#38bdf8')}">${escapeHtml(p.arquetipo?.titulo || 'Equilibrado')}</strong>`;
+    document.getElementById('playerSpecialBox').innerHTML = `Especial: <strong style="color:${escapeHtml(p.especial_assinatura?.cor || '#ffe34d')}">${escapeHtml(p.especial_assinatura?.nome || 'Golpe do Tigre')}</strong>`;
+    document.getElementById('playerRitmoBox').innerHTML = p.em_ritmo_treino
+      ? `<span class="ritmo-badge">${escapeHtml(p.bonus_ritmo_label || '🔥 Em Ritmo de Treino (+5% Fôlego)')}</span>`
+      : `<span style="font-size:11px;color:#94a3b8;">Treine presencialmente (check-in nos últimos 2 dias) para ganhar +5% fôlego!</span>`;
     document.getElementById('playerPilaresBars').innerHTML = renderPillarBars(p.pilares);
 
     const cs = p.combat_stats;
@@ -1253,11 +1381,30 @@
     if (prevCanvas) {
       const pctx = prevCanvas.getContext('2d');
       pctx.clearRect(0, 0, 72, 72);
-      drawPixelFighter(pctx, { x: 36, y: 62, dir: 1, scale: 1.4, prajiedCor: p.prajied_cor, luvaCor: p.luva_cor, tomPele: p.tom_pele });
+      drawPixelFighter(pctx, { x: 36, y: 62, dir: 1, scale: 1.4, prajiedCor: p.prajied_cor, luvaCor: p.luva_cor, tomPele: p.tom_pele, genero: p.genero, showMongkon: true, emRitmoTreino: p.em_ritmo_treino });
     }
 
     const revCount = (lobbyData.revanches || []).filter(r => !r.visto).length;
     document.getElementById('revanchesCountBadge').textContent = revCount > 0 ? `(${revCount})` : '';
+
+    // Card do Desafio do Professor (Boss Semanal)
+    const boss = lobbyData.boss_semanal;
+    const bossBanner = document.getElementById('weeklyBossBanner');
+    if (bossBanner) {
+      if (boss && boss.ativo) {
+        bossBanner.style.display = 'flex';
+        document.getElementById('weeklyBossTitle').textContent = `👑 ${boss.nome} (Nv.${boss.nivel})`;
+        document.getElementById('weeklyBossInfo').textContent = boss.vencido_esta_semana
+          ? 'Você já venceu o Desafio da Semana! Pode lutar novamente para treinar.'
+          : `Desafio oficial do professor • IA: ${boss.estilo_ia || 'Pressão Tática'}`;
+        const winners = Array.isArray(boss.vencedores_semana) ? boss.vencedores_semana : [];
+        document.getElementById('weeklyBossWinners').textContent = winners.length > 0
+          ? `Vencedores da semana: ${winners.slice(0, 4).map(w => w.nome_curto).join(', ')}`
+          : 'Seja o primeiro atleta da academia a vencer o Boss esta semana!';
+      } else {
+        bossBanner.style.display = 'none';
+      }
+    }
 
     renderOpponentsList();
     renderRevanchesList();
@@ -1282,7 +1429,7 @@
     listEl.innerHTML = rows.map(a => `
       <div class="opponent-row">
         <div class="opponent-meta">
-          <strong>${escapeHtml(a.nome_curto)}</strong>
+          <strong>${escapeHtml(a.nome_curto)} ${a.em_ritmo_treino ? '🔥' : ''}</strong>
           <div class="opponent-sub">${escapeHtml(a.prajied_nome)} • Rank ${escapeHtml(a.rank)} • IA: ${escapeHtml(a.estilo_ia)}</div>
           <div class="mini-attrs">
             <span class="mini-attr-pill">FOR ${Number(a.pilares.forca).toFixed(0)}</span>
@@ -1329,8 +1476,8 @@
         <div style="display:flex;align-items:center;gap:10px;">
           <span class="pixel-font" style="font-size:24px;color:${r.posicao === 1 ? '#ffe34d' : '#94a3b8'};min-width:28px;">#${r.posicao}</span>
           <div>
-            <strong>${escapeHtml(r.nome_curto)}</strong>
-            <div class="opponent-sub">${escapeHtml(r.prajied_nome)}</div>
+            <strong>${escapeHtml(r.nome_curto)} ${r.venceu_boss_semana ? '👑' : ''}</strong>
+            <div class="opponent-sub">${escapeHtml(r.prajied_nome)}${r.venceu_boss_semana ? ' • Venceu o Boss Semanal' : ''}</div>
           </div>
         </div>
         <div style="font-size:13px;font-weight:800;color:#4ade80;">
@@ -1358,18 +1505,18 @@
 
   function renderVsScreen(match) {
     const { player, opponent, ai_profile } = match;
-    document.getElementById('vsPlayerName').textContent = player.nome_curto;
-    document.getElementById('vsPlayerMeta').textContent = `${player.prajied_nome} • Rank ${player.rank}`;
-    document.getElementById('vsOpponentName').textContent = opponent.nome_curto;
+    document.getElementById('vsPlayerName').textContent = `${player.nome_curto}${player.em_ritmo_treino ? ' 🔥' : ''}`;
+    document.getElementById('vsPlayerMeta').textContent = `${player.prajied_nome} • Rank ${player.rank} • ${player.especial_assinatura?.nome || 'Especial'}`;
+    document.getElementById('vsOpponentName').textContent = `${opponent.nome_curto}${opponent.is_boss_semanal ? ' 👑' : (opponent.em_ritmo_treino ? ' 🔥' : '')}`;
     document.getElementById('vsOpponentMeta').textContent = `${opponent.prajied_nome} • IA: ${ai_profile.estilo_label}`;
 
     const c1 = document.getElementById('vsPlayerCanvas').getContext('2d');
     c1.clearRect(0, 0, 96, 96);
-    drawPixelFighter(c1, { x: 48, y: 84, dir: 1, scale: 1.9, prajiedCor: player.prajied_cor, luvaCor: player.luva_cor, tomPele: player.tom_pele });
+    drawPixelFighter(c1, { x: 48, y: 84, dir: 1, scale: 1.9, prajiedCor: player.prajied_cor, luvaCor: player.luva_cor, tomPele: player.tom_pele, genero: player.genero, showMongkon: true, emRitmoTreino: player.em_ritmo_treino });
 
     const c2 = document.getElementById('vsOpponentCanvas').getContext('2d');
     c2.clearRect(0, 0, 96, 96);
-    drawPixelFighter(c2, { x: 48, y: 84, dir: -1, scale: 1.9, prajiedCor: opponent.prajied_cor, luvaCor: opponent.luva_cor, tomPele: opponent.tom_pele });
+    drawPixelFighter(c2, { x: 48, y: 84, dir: -1, scale: 1.9, prajiedCor: opponent.prajied_cor, luvaCor: opponent.luva_cor, tomPele: opponent.tom_pele, genero: opponent.genero, showMongkon: true, emRitmoTreino: opponent.em_ritmo_treino });
 
     document.getElementById('vsCompareList').innerHTML = PILLAR_UI.map(p => {
       const pv = Number(player.pilares[p.key] || 0);
@@ -1487,6 +1634,7 @@
     cross: { label: 'DIRETO', dmg: 13, cost: 14, range: 100, windup: 0.12, active: 0.11, recovery: 0.17, hitY: 'high', guardDmg: 7, knockback: 200, hitstop: 0.055, shake: 5 },
     elbow: { label: 'COTOVELO', dmg: 14, cost: 15, range: 74, windup: 0.09, active: 0.11, recovery: 0.16, hitY: 'high', guardDmg: 12, knockback: 150, hitstop: 0.060, shake: 6 },
     kick: { label: 'CHUTE', dmg: 16, cost: 19, range: 122, windup: 0.18, active: 0.12, recovery: 0.22, hitY: 'low', guardDmg: 9, knockback: 260, hitstop: 0.068, shake: 7 },
+    high_kick: { label: 'CHUTE ALTO', dmg: 21, cost: 22, range: 118, windup: 0.23, active: 0.12, recovery: 0.25, hitY: 'high', guardDmg: 14, knockback: 310, hitstop: 0.080, shake: 9 },
     teep: { label: 'TEEP', dmg: 8, cost: 12, range: 128, windup: 0.12, active: 0.11, recovery: 0.17, hitY: 'mid', guardDmg: 6, knockback: 460, hitstop: 0.055, shake: 5 },
     knee: { label: 'JOELHO', dmg: 19, cost: 24, range: 90, windup: 0.20, active: 0.12, recovery: 0.24, hitY: 'mid', guardDmg: 16, knockback: 220, hitstop: 0.072, shake: 8 },
     special: { label: 'ESPECIAL!', dmg: 30, cost: 0, range: 152, windup: 0.22, active: 0.18, recovery: 0.28, hitY: 'mid', guardDmg: 24, knockback: 380, hitstop: 0.095, shake: 11 }
@@ -1497,6 +1645,7 @@
     if (rafId) cancelAnimationFrame(rafId);
     showScreen('fight');
     Sound8Bit.sfx('bell');
+    Sound8Bit.startSarama();
 
     const stageWrap = document.getElementById('fightStageWrap');
     const canvas = document.getElementById('fightCanvas');
@@ -1549,7 +1698,10 @@
     const particles = [];
     const floatTexts = [];
     const strikeTrails = [];
-    const telemetry = { parries: 0, criticos: 0, especiais_usados: 0, dano_causado: 0, startAtMs: Date.now() };
+    const telemetry = {
+      parries: 0, checks: 0, combos: 0, counters: 0, dodges: 0,
+      criticos: 0, especiais_usados: 0, dano_causado: 0, startAtMs: Date.now()
+    };
 
     let roundNum = 1;
     let roundTimer = 60;
@@ -1562,6 +1714,7 @@
     let shakeIntensity = 0;
     let koSlowMoTimer = 0;
     let crowdFlashTimer = 0;
+    const clinchState = { active: false, timer: 0, playerTaps: 0, initiator: null };
 
     const triggerShake = (intensity = 5, duration = 0.16) => {
       shakeIntensity = Math.max(shakeIntensity, intensity);
@@ -1602,7 +1755,16 @@
       return false;
     };
 
-    const resolveContextualAttack = (actor, requestedType, opponent, holdingBack = false) => {
+    const isHoldingForwardDir = (actor) => {
+      if (actor === P) {
+        const analogX = arenaAnalog.active ? arenaAnalog.x : 0;
+        const moveX = (inputState.right ? 1 : 0) - (inputState.left ? 1 : 0) + (Math.abs(analogX) > 0.28 ? analogX : 0);
+        return (actor.dir === 1 && moveX > 0.25) || (actor.dir === -1 && moveX < -0.25);
+      }
+      return false;
+    };
+
+    const resolveContextualAttack = (actor, requestedType, opponent, holdingBack = false, holdingForward = false) => {
       const dist = Math.abs(actor.x - opponent.x);
       if (requestedType === 'jab') {
         if (dist <= 68 && actor.comboStep === 0) return 'elbow';
@@ -1610,9 +1772,27 @@
         return 'jab';
       }
       if (requestedType === 'kick') {
-        return holdingBack ? 'teep' : 'kick';
+        if (holdingBack) return 'teep';
+        if (holdingForward) return 'high_kick';
+        return 'kick';
       }
       return requestedType;
+    };
+
+    const startClinch = (initiator, target) => {
+      clinchState.active = true;
+      clinchState.timer = 0.80;
+      clinchState.playerTaps = 0;
+      clinchState.initiator = initiator;
+      initiator.pose = 'clinch';
+      target.pose = 'clinch';
+      initiator.attackType = null;
+      target.attackType = null;
+      const mid = (initiator.x + target.x) / 2;
+      initiator.x = Math.max(70, Math.min(890, mid - initiator.dir * 22));
+      target.x = Math.max(70, Math.min(890, mid + initiator.dir * 22));
+      Sound8Bit.sfx('block');
+      addFloat(mid, WORLD_FLOOR_Y - 140, 'CLINCH!', '#f97316');
     };
 
     const triggerDash = (actor, moveDir) => {
@@ -1633,19 +1813,37 @@
 
     const launchAttack = (actor, requestedType, opts = {}) => {
       if (statePhase !== 'fight') return false;
+      if (clinchState.active) {
+        if (actor === P && requestedType !== 'special') {
+          clinchState.playerTaps++;
+          Sound8Bit.sfx('swing');
+          addSparks((P.x + E.x) / 2, WORLD_FLOOR_Y - 85, '#f97316', 3);
+        }
+        return false;
+      }
       if (actor.stunTimer > 0 || actor.hurtTimer > 0 || actor.cooldown > 0 || actor.attackType) return false;
 
       const opponent = actor === P ? E : P;
+      const dist = Math.abs(actor.x - opponent.x);
+      if (requestedType === 'knee' && dist <= 62 && opponent.y >= WORLD_FLOOR_Y && opponent.stunTimer <= 0 && !opponent.attackType && actor.stamina >= 18) {
+        actor.stamina -= 18;
+        startClinch(actor, opponent);
+        return true;
+      }
+
       const holdingBack = opts.holdingBack !== undefined ? opts.holdingBack : isHoldingBackDir(actor);
-      const type = resolveContextualAttack(actor, requestedType, opponent, holdingBack);
+      const holdingForward = opts.holdingForward !== undefined ? opts.holdingForward : isHoldingForwardDir(actor);
+      const type = resolveContextualAttack(actor, requestedType, opponent, holdingBack, holdingForward);
       const def = ATTACK_DEFS[type];
       if (!def) return false;
 
+      const specialId = actor.profile?.especial_assinatura?.id || 'tiger_strike';
       if (type === 'special') {
         if (actor.special < 100) return false;
         actor.special = 0;
         if (actor === P) telemetry.especiais_usados++;
         Sound8Bit.sfx('special');
+        haptic([35, 25, 55]);
       } else {
         if (actor.stamina < def.cost) return false;
         actor.stamina -= def.cost;
@@ -1661,23 +1859,46 @@
       const fatigueMult = actor.isExhausted ? 1.22 : 1.0;
       const scale = actor.profile.combat_stats.cooldownScale * fatigueMult;
       const comboSpeed = inComboChain ? 0.82 : 1.0;
+      const specialWindupFactor = (type === 'special' && specialId === 'blitz_combo') ? 0.65 : 1.0;
 
       actor.attackType = type;
       actor.attackHitDone = false;
       actor.attackPhase = 'windup';
       actor.attackElapsed = 0;
-      actor.attackWindup = def.windup * scale * comboSpeed;
+      actor.attackWindup = def.windup * scale * comboSpeed * specialWindupFactor;
       actor.attackActive = def.active * scale;
       actor.attackDuration = actor.attackWindup + actor.attackActive + (def.recovery * scale);
-      actor.pose = type;
+
+      if (type === 'special') {
+        actor.pose = specialId === 'flying_knee'
+          ? 'flying_knee'
+          : (specialId === 'spinning_elbow' ? 'spinning_elbow' : 'special');
+        if (specialId === 'flying_knee') {
+          actor.vy = -340;
+          actor.vx += actor.dir * 380;
+          addFloat(actor.x, actor.y - 155, 'JOELHADA VOADORA!', '#ef4444');
+        } else if (specialId === 'blitz_combo') {
+          actor.vx += actor.dir * 360;
+          addFloat(actor.x, actor.y - 155, 'SEQUÊNCIA RELÂMPAGO!', '#22c55e');
+        } else if (specialId === 'spinning_elbow') {
+          actor.vx += actor.dir * 260;
+          addFloat(actor.x, actor.y - 155, 'COTOVELADA GIRATÓRIA!', '#a855f7');
+        } else if (specialId === 'clinch_sweep') {
+          actor.vx += actor.dir * 290;
+          addFloat(actor.x, actor.y - 155, 'CLINCH + QUEDA!', '#f97316');
+        } else {
+          actor.vx += actor.dir * 320;
+          addFloat(actor.x, actor.y - 155, 'GOLPE DO TIGRE!', '#ffe34d');
+        }
+      } else {
+        actor.pose = type;
+        if (type === 'cross' || type === 'knee') actor.vx += actor.dir * 120;
+      }
+
       actor.poseTimer = actor.attackDuration;
       actor.cooldown = actor.attackDuration + (inComboChain ? 0.02 * scale : 0.055 * scale);
-      if (type === 'special') {
-        actor.vx += actor.dir * 320;
-      } else if (type === 'cross' || type === 'knee') {
-        actor.vx += actor.dir * 120;
-      }
       if (inComboChain) {
+        if (actor === P) telemetry.combos++;
         addFloat(actor.x, actor.y - 148, `COMBO x${nextStep}!`, '#38bdf8');
       }
       return true;
@@ -1713,6 +1934,7 @@
 
       // Esquiva rápida (footwork step back)
       if (defender.dashInvulnTimer > 0) {
+        if (defender === P) telemetry.dodges++;
         addFloat(defender.x, defender.y - 130, 'ESQUIVA!', '#38bdf8');
         addSparks(defender.x, defender.y - 70, '#38bdf8', 5);
         return;
@@ -1720,9 +1942,12 @@
 
       const atkStats = attacker.profile.combat_stats;
       const defStats = defender.profile.combat_stats;
+      const specialId = atkType === 'special' ? (attacker.profile?.especial_assinatura?.id || 'tiger_strike') : null;
 
       let dmg = def.dmg * atkStats.damageMult * (1 + (attacker.comboBonus || 0));
-      const isCrit = Math.random() < atkStats.critChance;
+      if (specialId === 'flying_knee') dmg *= 1.08;
+      const extraCrit = specialId === 'spinning_elbow' ? 0.15 : 0;
+      const isCrit = Math.random() < (atkStats.critChance + extraCrit);
       if (isCrit) {
         dmg *= 1.25;
         if (attacker === P) telemetry.criticos++;
@@ -1737,6 +1962,7 @@
       const isCounterHit = Boolean(defender.attackType && defender.attackPhase === 'windup');
       if (isCounterHit) {
         dmg *= 1.25;
+        if (attacker === P) telemetry.counters++;
         defender.attackType = null;
         defender.attackPhase = null;
         defender.poseTimer = 0;
@@ -1749,6 +1975,7 @@
       if (isDefenderGuarding && (nowMs - defender.guardStartMs) <= parryWindow) {
         Sound8Bit.sfx('parry');
         Sound8Bit.sfx('crowd');
+        haptic([25, 30, 45]);
         crowdFlashTimer = 0.55;
         hitstopTimer = 0.07;
         triggerShake(6, 0.16);
@@ -1769,6 +1996,7 @@
       if (isDefenderGuarding && def.hitY === 'low' && (((nowMs - defender.guardStartMs) <= parryWindow * 1.45) || (!defender.isExhausted && defender.stamina >= 35))) {
         Sound8Bit.sfx('check');
         Sound8Bit.sfx('crowd');
+        haptic([25, 30, 45]);
         crowdFlashTimer = 0.4;
         hitstopTimer = 0.065;
         triggerShake(5, 0.15);
@@ -1782,7 +2010,10 @@
         attacker.vx = -attacker.dir * 190;
         attacker.attackType = null;
         attacker.attackPhase = null;
-        if (defender === P) telemetry.dano_causado += recoilDmg;
+        if (defender === P) {
+          telemetry.checks++;
+          telemetry.dano_causado += recoilDmg;
+        }
         addSparks((attacker.x + defender.x) / 2, defender.y - 45, '#fde047', 10);
         addFloat(defender.x, defender.y - 130, 'CHECK DE CANELA!', '#fde047');
         return;
@@ -1792,7 +2023,8 @@
         const exhaustChip = defender.isExhausted ? 0.45 : 0.25;
         const chip = Math.max(2, Math.round(dmg * exhaustChip * atkStats.guardBreakMult));
         defender.hp = Math.max(0, defender.hp - chip);
-        const guardDrain = def.guardDmg * atkStats.guardBreakMult * (defender.isExhausted ? 1.4 : 1.0);
+        const guardBreakBonus = specialId === 'flying_knee' ? 1.35 : 1.0;
+        const guardDrain = def.guardDmg * atkStats.guardBreakMult * guardBreakBonus * (defender.isExhausted ? 1.4 : 1.0);
         defender.stamina = Math.max(0, defender.stamina - guardDrain);
         defender.vx = attacker.dir * (def.knockback * 0.45);
         if (attacker === P) telemetry.dano_causado += chip;
@@ -1808,12 +2040,14 @@
           crowdFlashTimer = 0.5;
           Sound8Bit.sfx('guard_break');
           Sound8Bit.sfx('crowd');
+          haptic([35, 25, 55]);
           addSparks(defender.x, defender.y - 80, '#f97316', 14);
           addFloat(defender.x, defender.y - 140, 'GUARDA QUEBRADA!', '#f97316');
         } else {
           hitstopTimer = 0.028;
           triggerShake(2.5, 0.09);
           Sound8Bit.sfx('block');
+          haptic(12);
           addSparks((attacker.x + defender.x) / 2, defender.y - 80, '#94a3b8', 5);
           addFloat(defender.x, defender.y - 120, `BLOQ -${chip}`, '#cbd5e1');
         }
@@ -1825,18 +2059,24 @@
       defender.hurtTimer = isCounterHit ? 0.30 : 0.18;
       defender.pose = 'hit';
       defender.vx = attacker.dir * (def.knockback || 180) * (isCounterHit ? 1.2 : 1.0);
+      if (specialId === 'clinch_sweep') {
+        defender.stunTimer = Math.max(defender.stunTimer, 0.75);
+        defender.pose = 'guard_break';
+        addFloat(defender.x, defender.y - 160, 'SWEEP!', '#f97316');
+      }
       attacker.special = Math.min(100, attacker.special + 14 * atkStats.specialChargeMult);
       defender.special = Math.min(100, defender.special + 8 * defStats.specialChargeMult);
       if (attacker === P) telemetry.dano_causado += finalDmg;
 
       hitstopTimer = Math.max(hitstopTimer, (def.hitstop || 0.05) + (isCounterHit || isCrit ? 0.025 : 0));
       triggerShake((def.shake || 5) + (isCrit || isCounterHit ? 3 : 0), 0.18);
+      haptic(atkType === 'special' || isCounterHit ? [35, 25, 55] : (['kick', 'high_kick', 'knee', 'teep'].includes(atkType) ? 35 : 15));
 
       if (isCounterHit) {
         Sound8Bit.sfx('counter');
         addFloat(defender.x, defender.y - 150, 'COUNTER HIT!', '#fde047');
       } else {
-        Sound8Bit.sfx(isCrit ? 'crit' : (ATTACK_DEFS[atkType] ? atkType : 'hit'));
+        Sound8Bit.sfx(isCrit ? 'crit' : (ATTACK_DEFS[atkType] ? (atkType === 'high_kick' ? 'kick' : atkType) : 'hit'));
       }
       if (atkType === 'special') {
         Sound8Bit.sfx('crowd');
@@ -1885,6 +2125,7 @@
     };
 
     const endMatch = async () => {
+      Sound8Bit.stopSarama();
       cleanupFightListeners();
       resetArenaControls();
       statePhase = 'match_over';
@@ -1896,9 +2137,14 @@
       document.getElementById('resultTitle').className = `result-banner ${venceu ? 'win' : 'lose'}`;
       document.getElementById('resultScoreText').textContent = `${P.roundsWon} x ${E.roundsWon} (${durSec}s)`;
       document.getElementById('resParries').textContent = String(telemetry.parries);
+      document.getElementById('resChecks').textContent = String(telemetry.checks);
+      document.getElementById('resCombos').textContent = String(telemetry.combos);
+      document.getElementById('resCounters').textContent = String(telemetry.counters);
+      document.getElementById('resDodges').textContent = String(telemetry.dodges);
       document.getElementById('resCrits').textContent = String(telemetry.criticos);
       document.getElementById('resSpecials').textContent = String(telemetry.especiais_usados);
       document.getElementById('resDamage').textContent = String(telemetry.dano_causado);
+      document.getElementById('resultBossBanner').style.display = 'none';
       document.getElementById('resultTrainingTip').textContent = 'Salvando luta e analisando atributos...';
       showScreen('result');
 
@@ -1917,6 +2163,14 @@
           })
         });
         document.getElementById('resultTrainingTip').textContent = res.data?.dica_treino || 'Continue treinando no tatame para elevar seus atributos RPG!';
+        if (res.data?.boss_vencido_agora) {
+          document.getElementById('resultBossBanner').style.display = 'block';
+        }
+        const guiaBtn = document.getElementById('btnResultOpenGuia');
+        if (guiaBtn && res.data?.wiki_sugestao) {
+          guiaBtn.href = res.data.wiki_sugestao.url || '/guia-interativo-muay-thai/';
+          guiaBtn.textContent = `📖 ${res.data.wiki_sugestao.titulo || 'Revisar Técnica no Guia 8-Bit'}`;
+        }
       } catch (err) {
         document.getElementById('resultTrainingTip').textContent = err.message || 'Luta encerrada.';
       }
@@ -1966,6 +2220,37 @@
         // Atualiza face direction
         if (P.x < E.x) { P.dir = 1; E.dir = -1; }
         else { P.dir = -1; E.dir = 1; }
+
+        // Mini-Clinch na curta distância
+        if (clinchState.active) {
+          clinchState.timer -= dt;
+          P.pose = 'clinch';
+          E.pose = 'clinch';
+          if (clinchState.timer <= 0) {
+            clinchState.active = false;
+            const pScore = (P.profile.pilares.forca + P.profile.pilares.agilidade) + clinchState.playerTaps * 2.4;
+            const eScore = (E.profile.pilares.forca + E.profile.pilares.agilidade) + Math.random() * 6;
+            const winner = pScore >= eScore ? P : E;
+            const loser = winner === P ? E : P;
+            const clinchDmg = Math.max(12, Math.round(14 * winner.profile.combat_stats.damageMult));
+            loser.hp = Math.max(0, loser.hp - clinchDmg);
+            loser.stunTimer = 0.72;
+            loser.pose = 'guard_break';
+            loser.vx = winner.dir * 320;
+            winner.pose = 'knee';
+            winner.poseTimer = 0.22;
+            winner.special = Math.min(100, winner.special + 16);
+            if (winner === P) telemetry.dano_causado += clinchDmg;
+            hitstopTimer = 0.085;
+            triggerShake(8, 0.20);
+            crowdFlashTimer = 0.45;
+            Sound8Bit.sfx('knee');
+            Sound8Bit.sfx('crowd');
+            haptic([35, 25, 55]);
+            addSparks(loser.x, loser.y - 80, '#f97316', 12);
+            addFloat(loser.x, loser.y - 140, `SWEEP! -${clinchDmg}`, '#f97316');
+          }
+        }
 
         // Regeneração, Fadiga realista, Física de empurrão & Ataque em 3 fases
         [P, E].forEach(a => {
@@ -2051,7 +2336,7 @@
         });
 
         // Controles Jogador (Teclado + Analógico Virtual)
-        if (P.stunTimer <= 0 && P.hurtTimer <= 0 && P.checkTimer <= 0 && P.guardBrokenTimer <= 0 && !P.attackType) {
+        if (!clinchState.active && P.stunTimer <= 0 && P.hurtTimer <= 0 && P.checkTimer <= 0 && P.guardBrokenTimer <= 0 && !P.attackType) {
           const wantGuard = inputState.guard || (arenaAnalog.active && arenaAnalog.y > 0.45);
           const analogAxisX = (arenaAnalog.active && Math.abs(arenaAnalog.x) > 0.20) ? arenaAnalog.x : 0;
 
@@ -2086,17 +2371,19 @@
           specBtn.classList.toggle('is-ready', canSpec);
         }
 
-        // IA do Lutador Fantasma (com combos, teep, cotovelo e gestão de fôlego)
-        if (E.telegraphTimer > 0) {
+        // IA do Lutador Fantasma (com combos, teep, high kick, cotovelo e gestão de fôlego)
+        if (!clinchState.active && E.telegraphTimer > 0) {
           E.telegraphTimer -= dt;
           if (E.telegraphTimer <= 0 && E.queuedAiAction) {
             const act = E.queuedAiAction;
             const holdBack = Boolean(E.queuedAiBack);
+            const holdFwd = Boolean(E.queuedAiForward);
             E.queuedAiAction = null;
             E.queuedAiBack = false;
-            launchAttack(E, act, { holdingBack: holdBack });
+            E.queuedAiForward = false;
+            launchAttack(E, act, { holdingBack: holdBack, holdingForward: holdFwd });
           }
-        } else if (E.stunTimer <= 0 && E.hurtTimer <= 0 && E.checkTimer <= 0 && E.guardBrokenTimer <= 0 && !E.attackType) {
+        } else if (!clinchState.active && E.stunTimer <= 0 && E.hurtTimer <= 0 && E.checkTimer <= 0 && E.guardBrokenTimer <= 0 && !E.attackType) {
           const dist = Math.abs(E.x - P.x);
           aiDecisionCooldown -= dt;
 
@@ -2183,6 +2470,7 @@
           }
           Sound8Bit.sfx('ko');
           Sound8Bit.sfx('crowd');
+          haptic([70, 40, 110]);
         }
       }
 
@@ -2231,11 +2519,26 @@
       ctx.scale(smoothCamZoom, smoothCamZoom);
       ctx.translate(-smoothCamX, -WORLD_FLOOR_Y);
 
-      // Lona do Ringue estendida até a base da tela
+      // Lona do Ringue estendida até a base da tela + Torcida pixelada viva + Faixa PRO COMBATE
+      const crowdTime = now / 1000;
+      const crowdJumpFreq = crowdFlashTimer > 0 ? 18 : 3.5;
+      const crowdAmp = crowdFlashTimer > 0 ? 7 : 2;
+      for (let cx = -140; cx <= 1080; cx += 46) {
+        const bounce = Math.abs(Math.sin(crowdTime * crowdJumpFreq + cx * 0.05)) * crowdAmp;
+        ctx.fillStyle = crowdFlashTimer > 0 ? '#475569' : '#1e293b';
+        ctx.fillRect(cx, WORLD_FLOOR_Y - 115 - bounce, 24, 34);
+        ctx.fillStyle = (Math.abs(cx) % 92 === 0) ? '#38bdf8' : '#f97316';
+        ctx.fillRect(cx + 5, WORLD_FLOOR_Y - 126 - bounce, 14, 11);
+      }
+
       ctx.fillStyle = '#0f172a';
       ctx.fillRect(-200, WORLD_FLOOR_Y, 1360, 560);
       ctx.fillStyle = '#1e293b';
       ctx.fillRect(-200, WORLD_FLOOR_Y, 1360, 12);
+      ctx.font = 'bold 26px VT323, monospace';
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.14)';
+      ctx.textAlign = 'center';
+      ctx.fillText('PRO COMBATE MUAY THAI', 480, WORLD_FLOOR_Y + 46);
       // Postes e Cordas
       ctx.fillStyle = '#334155';
       ctx.fillRect(36, 295, 12, 155);
@@ -2254,10 +2557,10 @@
         ctx.strokeStyle = tr.color;
         ctx.lineWidth = tr.kind === 'special' ? 7 : 5;
         ctx.beginPath();
-        if (tr.kind === 'kick') {
-          ctx.arc(tr.x, tr.y, 44, tr.dir === 1 ? -1.1 : 2.1, tr.dir === 1 ? 0.5 : 4.2);
-        } else if (tr.kind === 'elbow' || tr.kind === 'knee') {
-          ctx.arc(tr.x, tr.y, 26, tr.dir === 1 ? -0.9 : 2.2, tr.dir === 1 ? 0.7 : 3.9);
+        if (tr.kind === 'kick' || tr.kind === 'high_kick') {
+          ctx.arc(tr.x, tr.y - (tr.kind === 'high_kick' ? 28 : 0), 44, tr.dir === 1 ? -1.1 : 2.1, tr.dir === 1 ? 0.5 : 4.2);
+        } else if (tr.kind === 'elbow' || tr.kind === 'knee' || tr.kind === 'spinning_elbow') {
+          ctx.arc(tr.x, tr.y, 28, tr.dir === 1 ? -0.9 : 2.2, tr.dir === 1 ? 0.7 : 3.9);
         } else {
           const len = tr.kind === 'teep' ? 68 : (tr.kind === 'cross' ? 56 : 44);
           ctx.moveTo(tr.x, tr.y);
@@ -2267,11 +2570,13 @@
         ctx.restore();
       }
 
-      // Lutadores (3 fases, ginga, sinais de cansaço e dash)
+      // Lutadores (3 fases, ginga, sinais de cansaço, Mongkon no round intro e gênero real)
       const animT = now / 1000;
+      const showIntroMongkon = statePhase === 'intro';
       drawPixelFighter(ctx, {
         x: P.x, y: P.y, dir: P.dir, scale: 3.4, pose: P.pose, attackPhase: P.attackPhase,
         prajiedCor: P.profile.prajied_cor, luvaCor: P.profile.luva_cor, tomPele: P.profile.tom_pele,
+        genero: P.profile.genero, showMongkon: showIntroMongkon, emRitmoTreino: P.profile.em_ritmo_treino,
         isHurt: P.hurtTimer > 0, isStunned: P.stunTimer > 0,
         isParryGlow: (now - P.guardStartMs) <= P.profile.combat_stats.parryWindowMs && P.pose === 'guard',
         isExhausted: P.isExhausted, hpPct: P.hp / P.maxHp, isDashing: P.dashTimer > 0,
@@ -2280,6 +2585,7 @@
       drawPixelFighter(ctx, {
         x: E.x, y: E.y, dir: E.dir, scale: 3.4, pose: E.pose, attackPhase: E.attackPhase,
         prajiedCor: E.profile.prajied_cor, luvaCor: E.profile.luva_cor, tomPele: E.profile.tom_pele,
+        genero: E.profile.genero, showMongkon: showIntroMongkon, emRitmoTreino: E.profile.em_ritmo_treino,
         isHurt: E.hurtTimer > 0, isStunned: E.stunTimer > 0,
         telegraphWarning: E.telegraphTimer > 0,
         isExhausted: E.isExhausted, hpPct: E.hp / E.maxHp, isDashing: E.dashTimer > 0,
@@ -2393,13 +2699,18 @@
   };
   document.getElementById('btnSoundToggle').addEventListener('click', () => {
     Sound8Bit.muted = !Sound8Bit.muted;
+    if (Sound8Bit.muted) Sound8Bit.stopSarama();
+    else if (fightInstance) Sound8Bit.startSarama();
     syncSoundButtons();
   });
   document.getElementById('btnFightSoundToggle').addEventListener('click', () => {
     Sound8Bit.muted = !Sound8Bit.muted;
+    if (Sound8Bit.muted) Sound8Bit.stopSarama();
+    else if (fightInstance) Sound8Bit.startSarama();
     syncSoundButtons();
   });
   document.getElementById('btnFightExit').addEventListener('click', () => {
+    Sound8Bit.stopSarama();
     if (fightInstance && typeof fightInstance.destroy === 'function') {
       fightInstance.destroy();
     }
@@ -2431,6 +2742,9 @@
 
   document.getElementById('btnStartSparring').addEventListener('click', () => {
     prepareVsMatch({ oponente_tipo: 'sparring_ia' });
+  });
+  document.getElementById('btnStartWeeklyBoss').addEventListener('click', () => {
+    prepareVsMatch({ oponente_tipo: 'boss_semanal' });
   });
 
   const delegateChallenge = (e) => {

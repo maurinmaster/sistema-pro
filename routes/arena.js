@@ -43,8 +43,8 @@ function resolveArenaActor(req) {
     return { alunoId: null, isStaff: false };
 }
 
-function formatFighterResponse(alunoRow, rpgNormalized) {
-    const stats = mapRpgToFighterStats(rpgNormalized);
+function formatFighterResponse(alunoRow, rpgNormalized, options = {}) {
+    const stats = mapRpgToFighterStats(rpgNormalized, options);
     const fullName = String(alunoRow.nome_completo || 'Atleta').trim();
     const firstName = fullName.split(/\s+/)[0] || 'Atleta';
     const shortName = fullName.split(/\s+/).slice(0, 2).join(' ') || firstName;
@@ -120,6 +120,28 @@ async function fetchAlunoWithBelt(alunoId) {
     return rows[0] || null;
 }
 
+async function fetchRecentCheckinAlunoIds(alunoIds = []) {
+    const cleanIds = Array.from(new Set(alunoIds.map(id => parseInt(id, 10)).filter(id => Number.isInteger(id) && id > 0)));
+    const activeSet = new Set();
+    if (cleanIds.length === 0) return activeSet;
+    try {
+        const placeholders = cleanIds.map(() => '?').join(', ');
+        const [rows] = await pool.query(`
+            SELECT DISTINCT aluno_id
+            FROM checkins
+            WHERE aluno_id IN (${placeholders})
+              AND status = 'aprovado'
+              AND data_hora_checkin >= DATE_SUB(NOW(), INTERVAL 2 DAY)
+        `, cleanIds);
+        for (const r of rows) {
+            activeSet.add(Number(r.aluno_id));
+        }
+    } catch {
+        // fail-safe se tabela/permissão não existir
+    }
+    return activeSet;
+}
+
 function buildSparringBotProfile(playerProfile) {
     const p = playerProfile?.pilares || { inteligencia: 1, destreza: 1, agilidade: 1, forca: 1, vitalidade: 1 };
     const avg = (Number(p.inteligencia || 1) + Number(p.destreza || 1) + Number(p.agilidade || 1) + Number(p.forca || 1) + Number(p.vitalidade || 1)) / 5;
@@ -148,6 +170,45 @@ function buildSparringBotProfile(playerProfile) {
         tom_pele: 'negra',
         genero: 'M',
         titulo_ativo: 'Sparring Oficial',
+        ...stats
+    };
+}
+
+function buildWeeklyBossProfile(cfg = {}) {
+    const lvl = Math.max(10, Math.min(20, Number(cfg.boss_nivel || 15)));
+    const weekIdx = Math.floor(Date.now() / (7 * 24 * 60 * 60 * 1000));
+    const isTankWeek = weekIdx % 2 === 0;
+    const bossName = String(cfg.boss_nome || 'Mestre Sombra — Desafio da Semana').trim();
+
+    const botRow = {
+        is_rpg: true,
+        arquetipo: isTankWeek
+            ? { id: 'tanque_de_pressao', titulo: 'Tanque de Pressão', cor: '#ef4444' }
+            : { id: 'estrategista_cirurgico', titulo: 'Estrategista Cirúrgico', cor: '#a855f7' },
+        pilares: {
+            inteligencia: isTankWeek ? Math.max(10, lvl - 1) : Math.min(20, lvl + 1),
+            destreza: isTankWeek ? Math.max(10, lvl - 1) : Math.min(20, lvl + 1),
+            agilidade: Math.min(20, lvl),
+            forca: isTankWeek ? Math.min(20, lvl + 1) : Math.max(10, lvl - 1),
+            vitalidade: Math.min(20, lvl + 1)
+        }
+    };
+    const stats = mapRpgToFighterStats(botRow);
+    return {
+        id: null,
+        is_boss_semanal: true,
+        boss_nivel: lvl,
+        nome_completo: bossName,
+        primeiro_nome: bossName.split(/\s+/)[0] || 'Boss',
+        nome_curto: bossName.split(/\s+/).slice(0, 2).join(' '),
+        prajied_nome: `Boss Semanal Nv.${lvl}`,
+        prajied_cor: '#dc2626',
+        prajied_cor_sec: '#ffe34d',
+        luva_id: 'dark_elite',
+        luva_cor: '#dc2626',
+        tom_pele: 'negra',
+        genero: 'M',
+        titulo_ativo: 'Desafio do Professor',
         ...stats
     };
 }
@@ -233,8 +294,13 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
                 return res.status(404).json({ success: false, error: 'Aluno não encontrado ou inativo.' });
             }
             aceitarDesafios = Boolean(alunoRow.aceitar_desafios);
-            const rpgMap = await fetchLatestRpgByAlunoIds([alunoId]);
-            playerProfile = formatFighterResponse(alunoRow, rpgMap.get(alunoId) || null);
+            const [rpgMap, ritmoSet] = await Promise.all([
+                fetchLatestRpgByAlunoIds([alunoId]),
+                fetchRecentCheckinAlunoIds([alunoId])
+            ]);
+            playerProfile = formatFighterResponse(alunoRow, rpgMap.get(alunoId) || null, {
+                emRitmoTreino: ritmoSet.has(alunoId)
+            });
         } else {
             // Pré-visualização de professor/admin sem ?aluno_id=
             const staffStats = mapRpgToFighterStats({
@@ -284,9 +350,15 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
         `, alunoId ? [alunoId] : []);
 
         const colleagueIds = colleagueRows.map(c => Number(c.id));
-        const colleaguesRpgMap = await fetchLatestRpgByAlunoIds(colleagueIds);
+        const [colleaguesRpgMap, colleaguesRitmoSet] = await Promise.all([
+            fetchLatestRpgByAlunoIds(colleagueIds),
+            fetchRecentCheckinAlunoIds(colleagueIds)
+        ]);
         const adversarios = colleagueRows.map(row => {
-            const prof = formatFighterResponse(row, colleaguesRpgMap.get(Number(row.id)) || null);
+            const aid = Number(row.id);
+            const prof = formatFighterResponse(row, colleaguesRpgMap.get(aid) || null, {
+                emRitmoTreino: colleaguesRitmoSet.has(aid)
+            });
             return {
                 ...prof,
                 estilo_ia: deriveAiProfile(prof).estilo_label
@@ -391,6 +463,31 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
             LIMIT 10
         `);
 
+        // Vencedores do Desafio do Professor (Boss Semanal) nos últimos 7 dias
+        let bossWinnersSet = new Set();
+        let bossVencedoresSemana = [];
+        try {
+            const [bossRows] = await pool.query(`
+                SELECT ap.desafiante_id AS aluno_id, a.nome_completo, COUNT(*) AS vitorias_boss
+                FROM arena_partidas ap
+                JOIN alunos a ON a.id = ap.desafiante_id AND a.deleted_at IS NULL
+                WHERE ap.oponente_tipo = 'boss_semanal'
+                  AND ap.vencedor_lado = 'desafiante'
+                  AND ap.created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+                GROUP BY ap.desafiante_id, a.nome_completo
+                ORDER BY vitorias_boss DESC, a.nome_completo ASC
+                LIMIT 15
+            `);
+            bossWinnersSet = new Set(bossRows.map(b => Number(b.aluno_id)));
+            bossVencedoresSemana = bossRows.map(b => ({
+                aluno_id: Number(b.aluno_id),
+                nome_curto: String(b.nome_completo || 'Atleta').trim().split(/\s+/).slice(0, 2).join(' '),
+                vitorias_boss: Number(b.vitorias_boss || 1)
+            }));
+        } catch {
+            // fail-safe se tabela/enum ainda estiver em migração
+        }
+
         const ranking = rankingRows.map((r, idx) => ({
             posicao: idx + 1,
             aluno_id: Number(r.aluno_id),
@@ -399,8 +496,11 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
             prajied_cor: r.prajied_cor || '#e2e8f0',
             vitorias: Number(r.vitorias || 0),
             derrotas: Number(r.derrotas || 0),
-            total_lutas: Number(r.total_lutas || 0)
+            total_lutas: Number(r.total_lutas || 0),
+            venceu_boss_semana: bossWinnersSet.has(Number(r.aluno_id))
         }));
+
+        const bossProfile = cfg.boss_ativo ? buildWeeklyBossProfile(cfg) : null;
 
         res.json({
             success: true,
@@ -413,6 +513,15 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
                     lutas_hoje: lutasHoje,
                     limite_diario: cfg.limite_diario_lutas,
                     restantes_hoje: Math.max(0, cfg.limite_diario_lutas - lutasHoje)
+                },
+                boss_semanal: {
+                    ativo: Boolean(cfg.boss_ativo),
+                    nome: cfg.boss_nome,
+                    nivel: cfg.boss_nivel,
+                    profile: bossProfile,
+                    estilo_ia: bossProfile ? deriveAiProfile(bossProfile).estilo_label : null,
+                    vencido_esta_semana: alunoId ? bossWinnersSet.has(alunoId) : false,
+                    vencedores_semana: bossVencedoresSemana
                 },
                 minhas_estatisticas: minhasEstatisticas,
                 adversarios,
@@ -470,7 +579,10 @@ alunoRouter.post('/iniciar', authenticateToken, async (req, res) => {
             return res.status(401).json({ success: false, error: 'Atleta não autenticado.' });
         }
 
-        const oponenteTipo = req.body?.oponente_tipo === 'sparring_ia' ? 'sparring_ia' : 'aluno';
+        const rawTipo = req.body?.oponente_tipo;
+        const oponenteTipo = rawTipo === 'sparring_ia'
+            ? 'sparring_ia'
+            : (rawTipo === 'boss_semanal' ? 'boss_semanal' : 'aluno');
         const rawOponenteId = parseInt(req.body?.oponente_id, 10);
 
         let playerProfile;
@@ -489,8 +601,13 @@ alunoRouter.post('/iniciar', authenticateToken, async (req, res) => {
             if (!alunoRow) {
                 return res.status(404).json({ success: false, error: 'Aluno não encontrado ou inativo.' });
             }
-            const rpgMap = await fetchLatestRpgByAlunoIds([alunoId]);
-            playerProfile = formatFighterResponse(alunoRow, rpgMap.get(alunoId) || null);
+            const [rpgMap, ritmoSet] = await Promise.all([
+                fetchLatestRpgByAlunoIds([alunoId]),
+                fetchRecentCheckinAlunoIds([alunoId])
+            ]);
+            playerProfile = formatFighterResponse(alunoRow, rpgMap.get(alunoId) || null, {
+                emRitmoTreino: ritmoSet.has(alunoId)
+            });
         } else {
             const staffStats = mapRpgToFighterStats({
                 is_rpg: true,
@@ -516,6 +633,11 @@ alunoRouter.post('/iniciar', authenticateToken, async (req, res) => {
         let opponentProfile;
         if (oponenteTipo === 'sparring_ia') {
             opponentProfile = buildSparringBotProfile(playerProfile);
+        } else if (oponenteTipo === 'boss_semanal') {
+            if (!cfg.boss_ativo) {
+                return res.status(403).json({ success: false, error: 'O Desafio do Professor (Boss Semanal) está desativado no momento.' });
+            }
+            opponentProfile = buildWeeklyBossProfile(cfg);
         } else {
             if (Number.isNaN(rawOponenteId) || rawOponenteId <= 0) {
                 return res.status(400).json({ success: false, error: 'Selecione um colega válido para desafiar.' });
@@ -530,8 +652,13 @@ alunoRouter.post('/iniciar', authenticateToken, async (req, res) => {
             if (!oponenteRow.aceitar_desafios) {
                 return res.status(403).json({ success: false, error: 'Este atleta desativou o recebimento de desafios.' });
             }
-            const opRpgMap = await fetchLatestRpgByAlunoIds([rawOponenteId]);
-            opponentProfile = formatFighterResponse(oponenteRow, opRpgMap.get(rawOponenteId) || null);
+            const [opRpgMap, opRitmoSet] = await Promise.all([
+                fetchLatestRpgByAlunoIds([rawOponenteId]),
+                fetchRecentCheckinAlunoIds([rawOponenteId])
+            ]);
+            opponentProfile = formatFighterResponse(oponenteRow, opRpgMap.get(rawOponenteId) || null, {
+                emRitmoTreino: opRitmoSet.has(rawOponenteId)
+            });
         }
 
         const aiProfile = deriveAiProfile(opponentProfile);
@@ -576,6 +703,8 @@ alunoRouter.post('/finalizar', authenticateToken, async (req, res) => {
 
         const d = validation.data;
         const dicaTreino = generateTrainingTip(pendingSession.player_profile, pendingSession.opponent_profile, d.venceu);
+        const wikiSugestao = resolveWikiRecommendation(pendingSession.player_profile, pendingSession.opponent_profile, d.venceu);
+        const bossVencidoAgora = Boolean(pendingSession.oponente_tipo === 'boss_semanal' && d.venceu);
 
         let partidaId = null;
         let lutasHoje = 0;
@@ -619,7 +748,9 @@ alunoRouter.post('/finalizar', authenticateToken, async (req, res) => {
             data: {
                 partida_id: partidaId,
                 venceu: d.venceu,
+                boss_vencido_agora: bossVencidoAgora,
                 dica_treino: dicaTreino,
+                wiki_sugestao: wikiSugestao,
                 lutas_hoje: lutasHoje,
                 limite_diario: cfg.limite_diario_lutas,
                 restantes_hoje: Math.max(0, cfg.limite_diario_lutas - lutasHoje)

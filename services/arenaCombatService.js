@@ -8,7 +8,55 @@ const MATCH_SESSION_TTL_MS = 20 * 60 * 1000;
 
 const DEFAULT_ARENA_CONFIG = {
     arena_ativo: true,
-    limite_diario_lutas: 10
+    limite_diario_lutas: 10,
+    boss_ativo: true,
+    boss_nome: 'Mestre Sombra — Desafio da Semana',
+    boss_nivel: 15
+};
+
+const ARCHETYPE_SPECIALS = {
+    tanque_de_pressao: {
+        id: 'flying_knee',
+        nome: 'Joelhada Voadora',
+        descricao: 'Salta e dispara uma joelhada explosiva com alto poder de quebra de guarda.',
+        cor: '#ef4444'
+    },
+    velocista_francoatirador: {
+        id: 'blitz_combo',
+        nome: 'Sequência Relâmpago',
+        descricao: 'Rajada veloz de Jab + Direto + High Kick em fração de segundo.',
+        cor: '#22c55e'
+    },
+    explosao_pura: {
+        id: 'blitz_combo',
+        nome: 'Sequência Relâmpago',
+        descricao: 'Rajada veloz de Jab + Direto + High Kick em fração de segundo.',
+        cor: '#fb7185'
+    },
+    estrategista_cirurgico: {
+        id: 'spinning_elbow',
+        nome: 'Cotovelada Giratória',
+        descricao: 'Gira o quadril e corta a guarda rival com +15% de chance crítica.',
+        cor: '#a855f7'
+    },
+    contra_atacante_fantasma: {
+        id: 'spinning_elbow',
+        nome: 'Cotovelada Giratória',
+        descricao: 'Gira o quadril e corta a guarda rival com +15% de chance crítica.',
+        cor: '#38bdf8'
+    },
+    controlador_de_clinch: {
+        id: 'clinch_sweep',
+        nome: 'Clinch + Queda',
+        descricao: 'Trava a nuca, aplica joelhada pesada e derruba o oponente (atordoa).',
+        cor: '#f97316'
+    },
+    default: {
+        id: 'tiger_strike',
+        nome: 'Golpe do Tigre',
+        descricao: 'Avanço poderoso do Muay Thai clássico com impacto de campeão.',
+        cor: '#ffe34d'
+    }
 };
 
 const NOVICE_PILLARS = {
@@ -53,6 +101,14 @@ function getBahiaDateIso(referenceDate = new Date()) {
     }).format(dt);
 }
 
+function sanitizeBossName(rawName, fallback = DEFAULT_ARENA_CONFIG.boss_nome) {
+    const cleaned = String(rawName || '')
+        .replace(/[\r\n\t]+/g, ' ')
+        .trim()
+        .slice(0, 60);
+    return cleaned.length >= 3 ? cleaned : fallback;
+}
+
 function normalizeArenaConfig(payload = {}, current = DEFAULT_ARENA_CONFIG) {
     const base = current && typeof current === 'object' ? current : DEFAULT_ARENA_CONFIG;
     const arenaAtivo = toBoolFlag(payload.arena_ativo, base.arena_ativo);
@@ -60,19 +116,37 @@ function normalizeArenaConfig(payload = {}, current = DEFAULT_ARENA_CONFIG) {
     const limiteDiarioLutas = Number.isInteger(parsedLimit)
         ? Math.max(1, Math.min(50, parsedLimit))
         : DEFAULT_ARENA_CONFIG.limite_diario_lutas;
+    const bossAtivo = toBoolFlag(payload.boss_ativo, base.boss_ativo ?? DEFAULT_ARENA_CONFIG.boss_ativo);
+    const bossNome = sanitizeBossName(
+        payload.boss_nome !== undefined ? payload.boss_nome : (base.boss_nome || DEFAULT_ARENA_CONFIG.boss_nome),
+        DEFAULT_ARENA_CONFIG.boss_nome
+    );
+    const parsedBossNivel = parseInt(payload.boss_nivel ?? base.boss_nivel ?? DEFAULT_ARENA_CONFIG.boss_nivel, 10);
+    const bossNivel = Number.isInteger(parsedBossNivel)
+        ? Math.max(10, Math.min(20, parsedBossNivel))
+        : DEFAULT_ARENA_CONFIG.boss_nivel;
 
     return {
         arena_ativo: arenaAtivo,
-        limite_diario_lutas: limiteDiarioLutas
+        limite_diario_lutas: limiteDiarioLutas,
+        boss_ativo: bossAtivo,
+        boss_nome: bossNome,
+        boss_nivel: bossNivel
     };
+}
+
+function resolveArchetypeSpecial(arquetipo) {
+    const archId = String(arquetipo?.id || '').trim().toLowerCase();
+    return ARCHETYPE_SPECIALS[archId] || ARCHETYPE_SPECIALS.default;
 }
 
 /**
  * Converte a última avaliação RPG normalizada do aluno em atributos de combate balanceados (~30% máx. vantagem).
  */
-function mapRpgToFighterStats(rpgNormalized = null) {
+function mapRpgToFighterStats(rpgNormalized = null, options = {}) {
     const isEvaluated = Boolean(rpgNormalized && rpgNormalized.is_rpg && rpgNormalized.pilares);
     const rawPilares = isEvaluated ? rpgNormalized.pilares : NOVICE_PILLARS;
+    const emRitmoTreino = Boolean(options?.emRitmoTreino);
 
     const pilares = {
         inteligencia: clampPillar(rawPilares.inteligencia, NOVICE_PILLARS.inteligencia),
@@ -96,6 +170,9 @@ function mapRpgToFighterStats(rpgNormalized = null) {
     const arquetipo = isEvaluated && rpgNormalized.arquetipo
         ? rpgNormalized.arquetipo
         : rpgEvaluationService.computeFighterArchetype(pilares, scoreTotal);
+    const especialAssinatura = resolveArchetypeSpecial(arquetipo);
+    const baseStaminaRegen = 18 + vit * 0.45;
+    const staminaRegen = Number((emRitmoTreino ? baseStaminaRegen * 1.05 : baseStaminaRegen).toFixed(2));
 
     return {
         avaliado_pelo_professor: isEvaluated,
@@ -106,10 +183,13 @@ function mapRpgToFighterStats(rpgNormalized = null) {
             : rankInfo.codigo,
         rank_titulo: isEvaluated && rpgNormalized.rank_titulo ? rpgNormalized.rank_titulo : rankInfo.titulo,
         arquetipo,
+        especial_assinatura: especialAssinatura,
+        em_ritmo_treino: emRitmoTreino,
+        bonus_ritmo_label: emRitmoTreino ? '🔥 Em Ritmo de Treino (+5% Fôlego)' : null,
         combat_stats: {
             maxHp: Math.round(100 + vit * 1.75),
             maxStamina: Math.round(100 + vit * 1.5),
-            staminaRegen: Number((18 + vit * 0.45).toFixed(2)),
+            staminaRegen,
             damageMult: Number((1.0 + forca * 0.015).toFixed(3)),
             guardBreakMult: Number((1.0 + forca * 0.02).toFixed(3)),
             moveSpeedMult: Number((1.0 + agi * 0.015).toFixed(3)),
@@ -229,6 +309,42 @@ function generateTrainingTip(playerProfile = {}, opponentProfile = {}, won = fal
     return PILLAR_TIPS[lowestKey];
 }
 
+function resolveWikiRecommendation(playerProfile = {}, opponentProfile = {}, won = false) {
+    const pPilares = playerProfile.pilares || NOVICE_PILLARS;
+    const oPilares = opponentProfile.pilares || NOVICE_PILLARS;
+    const focusMap = {
+        inteligencia: { titulo: 'Revisar Controle de Distância (Teep) & Contra-Ataque', foco: 'Inteligência (INT)' },
+        destreza: { titulo: 'Revisar Bloqueio de Canela (Check) & Precisão', foco: 'Destreza (DES)' },
+        agilidade: { titulo: 'Revisar Esquiva, Passo Rápido & Combos', foco: 'Agilidade (AGI)' },
+        forca: { titulo: 'Revisar Chute Alto, Cotovelada & Clinch', foco: 'Força (FOR)' },
+        vitalidade: { titulo: 'Revisar Cadência & Controle de Fôlego no Tatame', foco: 'Vitalidade (VIT)' }
+    };
+
+    let targetKey = 'destreza';
+    let worstGap = -Infinity;
+    let lowestVal = Infinity;
+
+    for (const key of Object.keys(focusMap)) {
+        const pv = clampPillar(pPilares[key]);
+        const ov = clampPillar(oPilares[key]);
+        if (!won && (ov - pv) > worstGap) {
+            worstGap = ov - pv;
+            targetKey = key;
+        } else if (won && pv < lowestVal) {
+            lowestVal = pv;
+            targetKey = key;
+        }
+    }
+
+    const picked = focusMap[targetKey] || focusMap.destreza;
+    return {
+        pilar: targetKey,
+        titulo: picked.titulo,
+        foco: picked.foco,
+        url: '/guia-interativo-muay-thai/'
+    };
+}
+
 /**
  * Valida telemetria e placar enviados ao finalizar uma partida na Arena.
  */
@@ -308,6 +424,9 @@ class ArenaCombatService {
                 id INT UNSIGNED PRIMARY KEY DEFAULT 1,
                 arena_ativo TINYINT(1) NOT NULL DEFAULT 1,
                 limite_diario_lutas INT UNSIGNED NOT NULL DEFAULT 10,
+                boss_ativo TINYINT(1) NOT NULL DEFAULT 1,
+                boss_nome VARCHAR(80) NOT NULL DEFAULT 'Mestre Sombra — Desafio da Semana',
+                boss_nivel TINYINT UNSIGNED NOT NULL DEFAULT 15,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
         `);
@@ -323,7 +442,7 @@ class ArenaCombatService {
                 id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
                 desafiante_id BIGINT UNSIGNED NOT NULL,
                 oponente_id BIGINT UNSIGNED NULL,
-                oponente_tipo ENUM('aluno', 'sparring_ia') NOT NULL DEFAULT 'aluno',
+                oponente_tipo ENUM('aluno', 'sparring_ia', 'boss_semanal') NOT NULL DEFAULT 'aluno',
                 vencedor_lado ENUM('desafiante', 'oponente') NOT NULL,
                 rounds_desafiante TINYINT UNSIGNED NOT NULL,
                 rounds_oponente TINYINT UNSIGNED NOT NULL,
@@ -338,6 +457,38 @@ class ArenaCombatService {
                 INDEX idx_arena_oponente_revanche (oponente_id, desafio_revanche_visto, created_at)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
         `);
+        try {
+            const [cols] = await pool.query(`
+                SELECT COLUMN_NAME
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'configuracoes_arena'
+            `);
+            const existingCols = new Set(cols.map(c => c.COLUMN_NAME));
+            if (!existingCols.has('boss_ativo')) {
+                await pool.query('ALTER TABLE configuracoes_arena ADD COLUMN boss_ativo TINYINT(1) NOT NULL DEFAULT 1 AFTER limite_diario_lutas');
+            }
+            if (!existingCols.has('boss_nome')) {
+                await pool.query("ALTER TABLE configuracoes_arena ADD COLUMN boss_nome VARCHAR(80) NOT NULL DEFAULT 'Mestre Sombra — Desafio da Semana' AFTER boss_ativo");
+            }
+            if (!existingCols.has('boss_nivel')) {
+                await pool.query('ALTER TABLE configuracoes_arena ADD COLUMN boss_nivel TINYINT UNSIGNED NOT NULL DEFAULT 15 AFTER boss_nome');
+            }
+            const [enumRows] = await pool.query(`
+                SELECT COLUMN_TYPE
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'arena_partidas'
+                  AND COLUMN_NAME = 'oponente_tipo'
+                LIMIT 1
+            `);
+            const enumType = String(enumRows[0]?.COLUMN_TYPE || '').toLowerCase();
+            if (enumType && !enumType.includes('boss_semanal')) {
+                await pool.query("ALTER TABLE arena_partidas MODIFY COLUMN oponente_tipo ENUM('aluno', 'sparring_ia', 'boss_semanal') NOT NULL DEFAULT 'aluno'");
+            }
+        } catch (migErr) {
+            console.warn('[ArenaCombat] Aviso ao verificar colunas evolutivas:', migErr.message);
+        }
         this.tablesEnsured = true;
     }
 
@@ -348,7 +499,7 @@ class ArenaCombatService {
         try {
             await this.ensureTables();
             const [rows] = await pool.query(
-                'SELECT arena_ativo, limite_diario_lutas FROM configuracoes_arena WHERE id = 1 LIMIT 1'
+                'SELECT arena_ativo, limite_diario_lutas, boss_ativo, boss_nome, boss_nivel FROM configuracoes_arena WHERE id = 1 LIMIT 1'
             );
             const normalized = rows.length > 0
                 ? normalizeArenaConfig(rows[0], DEFAULT_ARENA_CONFIG)
@@ -367,12 +518,21 @@ class ArenaCombatService {
         const normalized = normalizeArenaConfig(payload, current);
         await this.ensureTables();
         await pool.query(
-            `INSERT INTO configuracoes_arena (id, arena_ativo, limite_diario_lutas)
-             VALUES (1, ?, ?)
+            `INSERT INTO configuracoes_arena (id, arena_ativo, limite_diario_lutas, boss_ativo, boss_nome, boss_nivel)
+             VALUES (1, ?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE
                 arena_ativo = VALUES(arena_ativo),
-                limite_diario_lutas = VALUES(limite_diario_lutas)`,
-            [normalized.arena_ativo ? 1 : 0, normalized.limite_diario_lutas]
+                limite_diario_lutas = VALUES(limite_diario_lutas),
+                boss_ativo = VALUES(boss_ativo),
+                boss_nome = VALUES(boss_nome),
+                boss_nivel = VALUES(boss_nivel)`,
+            [
+                normalized.arena_ativo ? 1 : 0,
+                normalized.limite_diario_lutas,
+                normalized.boss_ativo ? 1 : 0,
+                normalized.boss_nome,
+                normalized.boss_nivel
+            ]
         );
         this.cache = normalized;
         this.cacheAt = Date.now();
@@ -430,11 +590,14 @@ class ArenaCombatService {
     createMatchSession({ desafianteId, oponenteId = null, oponenteTipo = 'aluno', playerProfile, opponentProfile }) {
         this._pruneExpiredMatches();
         const matchToken = crypto.randomBytes(24).toString('hex');
+        const allowedType = oponenteTipo === 'sparring_ia'
+            ? 'sparring_ia'
+            : (oponenteTipo === 'boss_semanal' ? 'boss_semanal' : 'aluno');
         const session = {
             match_token: matchToken,
             desafiante_id: Number(desafianteId),
             oponente_id: oponenteId ? Number(oponenteId) : null,
-            oponente_tipo: oponenteTipo === 'sparring_ia' ? 'sparring_ia' : 'aluno',
+            oponente_tipo: allowedType,
             player_profile: playerProfile || null,
             opponent_profile: opponentProfile || null,
             createdAtMs: Date.now()
@@ -469,9 +632,11 @@ module.exports = {
     DEFAULT_ARENA_CONFIG,
     NOVICE_PILLARS,
     normalizeArenaConfig,
+    resolveArchetypeSpecial,
     mapRpgToFighterStats,
     deriveAiProfile,
     generateTrainingTip,
+    resolveWikiRecommendation,
     validateMatchResultPayload,
     getBahiaDateIso,
     ArenaCombatService,

@@ -4612,7 +4612,7 @@ test('Guia Interativo Muay Thai: Controle Admin, Regra de Balão Único, CSP Sam
     assert.ok(indexHtml.includes('id="admin-guia-interativo-card"'));
     assert.ok(indexHtml.includes('id="cfg-guia-interativo-ativo"'));
     assert.ok(indexHtml.includes('id="cfg-guia-balao-ativo"'));
-    assert.ok(indexHtml.includes('wiki.js?v=4.8'));
+    assert.ok(indexHtml.includes('wiki.js?v=4.9'));
     assert.ok(wikiJs.includes('loadGuiaConfig'));
     assert.ok(painelHtml.includes('id="wiki-spa-guia-card"'));
     assert.ok(painelHtml.includes('id="guia-interativo-balloon"'));
@@ -4628,9 +4628,11 @@ test('Arena 8-Bit PRO COMBATE: Conversão RPG -> Combate, Anti-Trapaça, CSP Sam
     const {
         NOVICE_PILLARS,
         normalizeArenaConfig,
+        resolveArchetypeSpecial,
         mapRpgToFighterStats,
         deriveAiProfile,
         generateTrainingTip,
+        resolveWikiRecommendation,
         validateMatchResultPayload,
         ArenaCombatService,
         arenaCombatService
@@ -4704,9 +4706,31 @@ test('Arena 8-Bit PRO COMBATE: Conversão RPG -> Combate, Anti-Trapaça, CSP Sam
     assert.ok(maxStats.combat_stats.damageMult > noviceStats.combat_stats.damageMult);
 
     assert.deepEqual(
-        normalizeArenaConfig({ arena_ativo: false, limite_diario_lutas: 999 }),
-        { arena_ativo: false, limite_diario_lutas: 50 }
+        normalizeArenaConfig({ arena_ativo: false, limite_diario_lutas: 999, boss_nivel: 99 }),
+        {
+            arena_ativo: false,
+            limite_diario_lutas: 50,
+            boss_ativo: true,
+            boss_nome: 'Mestre Sombra — Desafio da Semana',
+            boss_nivel: 20
+        }
     );
+
+    // Especiais únicos por arquétipo RPG e bônus de check-in recente (+5% fôlego)
+    assert.equal(resolveArchetypeSpecial({ id: 'tanque_de_pressao' }).id, 'flying_knee');
+    assert.equal(resolveArchetypeSpecial({ id: 'velocista_francoatirador' }).id, 'blitz_combo');
+    assert.equal(resolveArchetypeSpecial({ id: 'estrategista_cirurgico' }).id, 'spinning_elbow');
+    assert.equal(resolveArchetypeSpecial({ id: 'controlador_de_clinch' }).id, 'clinch_sweep');
+
+    const baseStatsNoRitmo = mapRpgToFighterStats(normA, { emRitmoTreino: false });
+    const bonusStatsRitmo = mapRpgToFighterStats(normA, { emRitmoTreino: true });
+    assert.equal(baseStatsNoRitmo.em_ritmo_treino, false);
+    assert.equal(bonusStatsRitmo.em_ritmo_treino, true);
+    assert.ok(bonusStatsRitmo.combat_stats.staminaRegen > baseStatsNoRitmo.combat_stats.staminaRegen);
+
+    const wikiSug = resolveWikiRecommendation(fighterA, fighterB, false);
+    assert.equal(wikiSug.url, '/guia-interativo-muay-thai/');
+    assert.equal(wikiSug.pilar, 'forca');
 
     // 2. Perfil de IA por arquétipo e dica de treino real
     const aiEstrategista = deriveAiProfile({
@@ -4758,6 +4782,16 @@ test('Arena 8-Bit PRO COMBATE: Conversão RPG -> Combate, Anti-Trapaça, CSP Sam
     }, consumed);
     assert.equal(validRes.valid, true);
     assert.equal(validRes.data.vencedor_lado, 'desafiante');
+    const bossSession = arenaSvcTest.createMatchSession({
+        desafianteId: 10,
+        oponenteId: null,
+        oponenteTipo: 'boss_semanal',
+        playerProfile: noviceStats,
+        opponentProfile: maxStats
+    });
+    assert.equal(bossSession.oponente_tipo, 'boss_semanal');
+    assert.ok(arenaSvcTest.consumeMatchSession(bossSession.match_token, 10));
+
     // Reuso do mesmo token deve retornar null
     assert.equal(arenaSvcTest.consumeMatchSession(session.match_token, 10), null);
 
@@ -4817,7 +4851,9 @@ test('Arena 8-Bit PRO COMBATE: Conversão RPG -> Combate, Anti-Trapaça, CSP Sam
 
     assert.ok(indexHtml.includes('id="admin-arena-control-card"'));
     assert.ok(indexHtml.includes('id="cfg-arena-ativa"'));
-    assert.ok(indexHtml.includes('wiki.js?v=4.8'));
+    assert.ok(indexHtml.includes('id="cfg-arena-boss-ativo"'));
+    assert.ok(indexHtml.includes('id="cfg-arena-boss-nivel"'));
+    assert.ok(indexHtml.includes('wiki.js?v=4.9'));
     assert.ok(wikiJs.includes('loadArenaConfig'));
     assert.ok(painelHtml.includes('id="portal-arena-entry-card"'));
     assert.ok(painelHtml.includes('id="modal-arena-combate"'));
@@ -4886,6 +4922,16 @@ test('Arena 8-Bit PRO COMBATE: Controles Ergonômicos (Analógico Esquerdo + Gol
     assert.ok(html.includes('ESQUIVA!'));
     assert.ok(html.includes('isExhausted'));
     assert.ok(html.includes('OFEGANTE'));
+    assert.ok(html.includes('startSarama'));
+    assert.ok(html.includes('navigator.vibrate'));
+    assert.ok(html.includes('high_kick'));
+    assert.ok(html.includes('CLINCH!'));
+    assert.ok(html.includes('SWEEP!'));
+    assert.ok(html.includes('PRO COMBATE MUAY THAI'));
+    assert.ok(html.includes('showMongkon'));
+    assert.ok(html.includes('em_ritmo_treino'));
+    assert.ok(html.includes('id="btnStartWeeklyBoss"'));
+    assert.ok(html.includes('id="btnResultOpenGuia"'));
     assert.equal(html.includes('6/20'), false, 'Texto antigo de ficha 6/20 não deve permanecer na Arena');
     assert.equal(html.includes('data-hold='), false, 'Botões antigos de D-Pad em linha devem ter sido substituídos pelo analógico');
 

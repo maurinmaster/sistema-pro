@@ -1015,6 +1015,23 @@
                                 </div>
                                 <input type="number" id="cfg-arena-limite-diario" class="form-input" min="1" max="50" value="10" style="width: 78px; text-align: center;">
                             </div>
+                            <label class="admin-guia-toggle-item" for="cfg-arena-boss-ativo">
+                                <input type="checkbox" id="cfg-arena-boss-ativo" checked>
+                                <div>
+                                    <strong>Desafio do Professor — Boss Semanal</strong>
+                                    <small>Habilita um adversário especial da semana para desafiar toda a academia</small>
+                                </div>
+                            </label>
+                            <div class="admin-guia-toggle-item" style="cursor: default; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+                                <div style="flex: 1; min-width: 180px;">
+                                    <strong>Nome &amp; Nível do Boss (10 a 20)</strong>
+                                    <small>Personalize o desafio semanal que aparece em destaque no Lobby</small>
+                                </div>
+                                <div style="display: flex; gap: 6px; align-items: center;">
+                                    <input type="text" id="cfg-arena-boss-nome" class="form-input" maxlength="60" value="Mestre Sombra — Desafio da Semana" style="width: 195px;" placeholder="Nome do Boss">
+                                    <input type="number" id="cfg-arena-boss-nivel" class="form-input" min="10" max="20" value="15" style="width: 68px; text-align: center;">
+                                </div>
+                            </div>
                         </div>
                     </div>
 
@@ -5168,7 +5185,7 @@
     <script src="/js/checkins.js?v=2.3"></script>
     <script src="/js/graduacoes.js?v=1.1"></script>
     <script src="/js/planos.js?v=5.0"></script>
-    <script src="/js/wiki.js?v=4.8"></script>
+    <script src="/js/wiki.js?v=4.9"></script>
     <script src="/js/missoes.js?v=1.1"></script>
     <script src="/js/exames.js?v=4.3"></script>
     <script src="/js/mensagens-config.js?v=1.5"></script>
