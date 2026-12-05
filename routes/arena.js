@@ -2,9 +2,12 @@ const express = require('express');
 const pool = require('../db/connection');
 const { authenticateToken, authorizeRoles } = require('../middlewares/auth');
 const rpgEvaluationService = require('../services/rpgEvaluationService');
+const { resolveOrRestoreUpload } = require('../services/uploadStorage');
 const {
     ARENA_URL,
     mapRpgToFighterStats,
+    computeFighterPower,
+    calculateMatchRankingPoints,
     deriveAiProfile,
     generateTrainingTip,
     validateMatchResultPayload,
@@ -23,6 +26,37 @@ const GLOVE_COLOR_MAP = {
 
 function resolveGloveColor(avatarLuva) {
     return GLOVE_COLOR_MAP[String(avatarLuva || '').trim()] || '#ef4444';
+}
+
+function sanitizePhotoUrl(rawUrl) {
+    if (typeof rawUrl !== 'string') return null;
+    const trimmed = rawUrl.trim();
+    if (!trimmed || trimmed.length > 500) return null;
+    if (/[\s"'<>]/.test(trimmed)) return null;
+    if (trimmed.startsWith('/uploads/')) {
+        if (trimmed.includes('..') || trimmed.includes('//')) return null;
+        return trimmed;
+    }
+    if (/^https:\/\/[^\s"'<>]+$/i.test(trimmed)) {
+        return trimmed;
+    }
+    return null;
+}
+
+async function resolvePhotoUrlMap(rawUrls = []) {
+    const cleanUrls = Array.from(new Set(rawUrls.map(sanitizePhotoUrl).filter(Boolean)));
+    const map = new Map();
+    if (cleanUrls.length === 0) return map;
+
+    await Promise.all(cleanUrls.map(async (url) => {
+        if (url.startsWith('/uploads/alunos/')) {
+            const resolved = await resolveOrRestoreUpload(url).catch(() => null);
+            map.set(url, resolved ? url : null);
+        } else {
+            map.set(url, url);
+        }
+    }));
+    return map;
 }
 
 function resolveArenaActor(req) {
@@ -69,6 +103,8 @@ function formatFighterResponse(alunoRow, rpgNormalized, options = {}) {
         tom_pele: alunoRow.avatar_tom || 'branca',
         genero: alunoRow.genero || 'M',
         titulo_ativo: alunoRow.titulo_ativo || 'Atleta PRO COMBATE',
+        foto_url: sanitizePhotoUrl(options.fotoUrl !== undefined ? options.fotoUrl : alunoRow.foto_perfil_url),
+        poder_combate: computeFighterPower({ ...stats, prajied_ordem: graduacaoOrdem }),
         ...stats
     };
 }
@@ -106,7 +142,7 @@ async function fetchLatestRpgByAlunoIds(alunoIds = []) {
 
 async function fetchAlunoWithBelt(alunoId) {
     const [rows] = await pool.query(`
-        SELECT a.id, a.nome_completo, a.genero, a.avatar_tom, a.avatar_luva, a.titulo_ativo,
+        SELECT a.id, a.nome_completo, a.genero, a.avatar_tom, a.avatar_luva, a.titulo_ativo, a.foto_perfil_url,
                COALESCE(ap.aceitar_desafios, 1) AS aceitar_desafios,
                gn.nome AS prajied_nome,
                gn.ordem_hierarquica AS prajied_ordem,
@@ -330,16 +366,19 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
                 return res.status(404).json({ success: false, error: 'Aluno não encontrado ou inativo.' });
             }
             aceitarDesafios = Boolean(alunoRow.aceitar_desafios);
-            const [rpgMap, attendanceMap, missionsMap] = await Promise.all([
+            const [rpgMap, attendanceMap, missionsMap, playerPhotoMap] = await Promise.all([
                 fetchLatestRpgByAlunoIds([alunoId]),
                 fetchAttendanceStatsByAlunoIds([alunoId]),
-                fetchCompletedMissionsByAlunoIds([alunoId])
+                fetchCompletedMissionsByAlunoIds([alunoId]),
+                resolvePhotoUrlMap([alunoRow.foto_perfil_url])
             ]);
             const att = attendanceMap.get(alunoId) || { emRitmoTreino: false, checkins30d: 0 };
+            const playerPhotoKey = sanitizePhotoUrl(alunoRow.foto_perfil_url);
             playerProfile = formatFighterResponse(alunoRow, rpgMap.get(alunoId) || null, {
                 emRitmoTreino: att.emRitmoTreino,
                 checkins30d: att.checkins30d,
-                missoesConcluidas: missionsMap.get(alunoId) || 0
+                missoesConcluidas: missionsMap.get(alunoId) || 0,
+                fotoUrl: playerPhotoKey ? (playerPhotoMap.get(playerPhotoKey) || null) : null
             });
         } else {
             // Pré-visualização de professor/admin sem ?aluno_id=
@@ -360,13 +399,15 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
                 tom_pele: 'branca',
                 genero: 'M',
                 titulo_ativo: 'Visualização Admin',
+                foto_url: null,
+                poder_combate: computeFighterPower(staffStats),
                 ...staffStats
             };
         }
 
         // Colegas ativos que aceitam desafios
         const [colleagueRows] = await pool.query(`
-            SELECT a.id, a.nome_completo, a.genero, a.avatar_tom, a.avatar_luva, a.titulo_ativo,
+            SELECT a.id, a.nome_completo, a.genero, a.avatar_tom, a.avatar_luva, a.titulo_ativo, a.foto_perfil_url,
                    COALESCE(ap.aceitar_desafios, 1) AS aceitar_desafios,
                    gn.nome AS prajied_nome,
                    gn.ordem_hierarquica AS prajied_ordem,
@@ -391,22 +432,27 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
         `, alunoId ? [alunoId] : []);
 
         const colleagueIds = colleagueRows.map(c => Number(c.id));
-        const [colleaguesRpgMap, colleaguesAttMap, colleaguesMisMap] = await Promise.all([
+        const [colleaguesRpgMap, colleaguesAttMap, colleaguesMisMap, colleaguePhotoMap] = await Promise.all([
             fetchLatestRpgByAlunoIds(colleagueIds),
             fetchAttendanceStatsByAlunoIds(colleagueIds),
-            fetchCompletedMissionsByAlunoIds(colleagueIds)
+            fetchCompletedMissionsByAlunoIds(colleagueIds),
+            resolvePhotoUrlMap(colleagueRows.map(c => c.foto_perfil_url))
         ]);
         const adversarios = colleagueRows.map(row => {
             const aid = Number(row.id);
             const att = colleaguesAttMap.get(aid) || { emRitmoTreino: false, checkins30d: 0 };
+            const photoKey = sanitizePhotoUrl(row.foto_perfil_url);
             const prof = formatFighterResponse(row, colleaguesRpgMap.get(aid) || null, {
                 emRitmoTreino: att.emRitmoTreino,
                 checkins30d: att.checkins30d,
-                missoesConcluidas: colleaguesMisMap.get(aid) || 0
+                missoesConcluidas: colleaguesMisMap.get(aid) || 0,
+                fotoUrl: photoKey ? (colleaguePhotoMap.get(photoKey) || null) : null
             });
+            const winPreview = calculateMatchRankingPoints(playerProfile, prof, true, { oponenteTipo: 'aluno' });
             return {
                 ...prof,
-                estilo_ia: deriveAiProfile(prof).estilo_label
+                estilo_ia: deriveAiProfile(prof).estilo_label,
+                pontos_se_vencer: winPreview.pontos_desafiante
             };
         });
 
@@ -442,6 +488,7 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
                 SELECT ap.id, ap.desafiante_id, ap.vencedor_lado, ap.rounds_desafiante, ap.rounds_oponente,
                        ap.desafio_revanche_visto, ap.created_at,
                        a.nome_completo AS desafiante_nome,
+                       a.foto_perfil_url AS desafiante_foto_url,
                        gn.nome AS prajied_nome,
                        gn.cor_hex_primaria AS prajied_cor
                 FROM arena_partidas ap
@@ -458,40 +505,49 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
                 LIMIT 10
             `, [alunoId]);
 
-            revanches = revRows.map(r => ({
-                id: Number(r.id),
-                desafiante_id: Number(r.desafiante_id),
-                desafiante_nome: r.desafiante_nome,
-                prajied_nome: r.prajied_nome || 'Iniciante',
-                prajied_cor: r.prajied_cor || '#e2e8f0',
-                voce_venceu_fantasma: r.vencedor_lado === 'oponente',
-                placar: `${r.rounds_desafiante} x ${r.rounds_oponente}`,
-                visto: Boolean(r.desafio_revanche_visto),
-                created_at: r.created_at
-            }));
+            const revPhotoMap = await resolvePhotoUrlMap(revRows.map(r => r.desafiante_foto_url));
+            revanches = revRows.map(r => {
+                const photoKey = sanitizePhotoUrl(r.desafiante_foto_url);
+                return {
+                    id: Number(r.id),
+                    desafiante_id: Number(r.desafiante_id),
+                    desafiante_nome: r.desafiante_nome,
+                    desafiante_foto_url: photoKey ? (revPhotoMap.get(photoKey) || null) : null,
+                    prajied_nome: r.prajied_nome || 'Iniciante',
+                    prajied_cor: r.prajied_cor || '#e2e8f0',
+                    voce_venceu_fantasma: r.vencedor_lado === 'oponente',
+                    placar: `${r.rounds_desafiante} x ${r.rounds_oponente}`,
+                    visto: Boolean(r.desafio_revanche_visto),
+                    created_at: r.created_at
+                };
+            });
         }
 
-        // Ranking da Temporada (últimos 30 dias - apenas lutas entre alunos)
+        // Ranking da Temporada (últimos 30 dias - apenas lutas entre alunos, pontuação justa por força do oponente)
         const [rankingRows] = await pool.query(`
             SELECT
                 a.id AS aluno_id,
                 a.nome_completo,
+                a.foto_perfil_url,
                 gn.nome AS prajied_nome,
                 gn.cor_hex_primaria AS prajied_cor,
+                SUM(ap.pontos_ganhos) AS pontos_ranking,
                 SUM(CASE WHEN ap.vencedor_id = a.id THEN 1 ELSE 0 END) AS vitorias,
                 SUM(CASE WHEN ap.vencedor_id != a.id THEN 1 ELSE 0 END) AS derrotas,
                 COUNT(*) AS total_lutas
             FROM (
                 SELECT
                     desafiante_id AS atleta_id,
-                    CASE WHEN vencedor_lado = 'desafiante' THEN desafiante_id ELSE oponente_id END AS vencedor_id
+                    CASE WHEN vencedor_lado = 'desafiante' THEN desafiante_id ELSE oponente_id END AS vencedor_id,
+                    COALESCE(pontos_desafiante, CASE WHEN vencedor_lado = 'desafiante' THEN 10 ELSE 0 END) AS pontos_ganhos
                 FROM arena_partidas
                 WHERE oponente_tipo = 'aluno' AND oponente_id IS NOT NULL
                   AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
                 UNION ALL
                 SELECT
                     oponente_id AS atleta_id,
-                    CASE WHEN vencedor_lado = 'desafiante' THEN desafiante_id ELSE oponente_id END AS vencedor_id
+                    CASE WHEN vencedor_lado = 'desafiante' THEN desafiante_id ELSE oponente_id END AS vencedor_id,
+                    COALESCE(pontos_oponente, CASE WHEN vencedor_lado = 'oponente' THEN 6 ELSE 0 END) AS pontos_ganhos
                 FROM arena_partidas
                 WHERE oponente_tipo = 'aluno' AND oponente_id IS NOT NULL
                   AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
@@ -503,10 +559,12 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
                 ORDER BY ag2.id DESC LIMIT 1
             )
             LEFT JOIN graduacoes_niveis gn ON gn.id = ag.graduacao_nivel_id
-            GROUP BY a.id, a.nome_completo, gn.nome, gn.cor_hex_primaria
-            ORDER BY vitorias DESC, derrotas ASC, total_lutas DESC, a.nome_completo ASC
+            GROUP BY a.id, a.nome_completo, a.foto_perfil_url, gn.nome, gn.cor_hex_primaria
+            ORDER BY pontos_ranking DESC, vitorias DESC, derrotas ASC, total_lutas DESC, a.nome_completo ASC
             LIMIT 10
         `);
+
+        const rankingPhotoMap = await resolvePhotoUrlMap(rankingRows.map(r => r.foto_perfil_url));
 
         // Vencedores do Desafio do Professor (Boss Semanal) nos últimos 7 dias
         let bossWinnersSet = new Set();
@@ -533,17 +591,22 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
             // fail-safe se tabela/enum ainda estiver em migração
         }
 
-        const ranking = rankingRows.map((r, idx) => ({
-            posicao: idx + 1,
-            aluno_id: Number(r.aluno_id),
-            nome_curto: String(r.nome_completo || 'Atleta').trim().split(/\s+/).slice(0, 2).join(' '),
-            prajied_nome: r.prajied_nome || 'Iniciante',
-            prajied_cor: r.prajied_cor || '#e2e8f0',
-            vitorias: Number(r.vitorias || 0),
-            derrotas: Number(r.derrotas || 0),
-            total_lutas: Number(r.total_lutas || 0),
-            venceu_boss_semana: bossWinnersSet.has(Number(r.aluno_id))
-        }));
+        const ranking = rankingRows.map((r, idx) => {
+            const photoKey = sanitizePhotoUrl(r.foto_perfil_url);
+            return {
+                posicao: idx + 1,
+                aluno_id: Number(r.aluno_id),
+                nome_curto: String(r.nome_completo || 'Atleta').trim().split(/\s+/).slice(0, 2).join(' '),
+                foto_url: photoKey ? (rankingPhotoMap.get(photoKey) || null) : null,
+                prajied_nome: r.prajied_nome || 'Iniciante',
+                prajied_cor: r.prajied_cor || '#e2e8f0',
+                pontos_ranking: Number(r.pontos_ranking || 0),
+                vitorias: Number(r.vitorias || 0),
+                derrotas: Number(r.derrotas || 0),
+                total_lutas: Number(r.total_lutas || 0),
+                venceu_boss_semana: bossWinnersSet.has(Number(r.aluno_id))
+            };
+        });
 
         const bossProfile = cfg.boss_ativo ? buildWeeklyBossProfile(cfg) : null;
 
@@ -758,6 +821,12 @@ alunoRouter.post('/finalizar', authenticateToken, async (req, res) => {
         const dicaTreino = generateTrainingTip(pendingSession.player_profile, pendingSession.opponent_profile, d.venceu);
         const wikiSugestao = resolveWikiRecommendation(pendingSession.player_profile, pendingSession.opponent_profile, d.venceu);
         const bossVencidoAgora = Boolean(pendingSession.oponente_tipo === 'boss_semanal' && d.venceu);
+        const rankingCalc = calculateMatchRankingPoints(
+            pendingSession.player_profile,
+            pendingSession.opponent_profile,
+            d.venceu,
+            { oponenteTipo: pendingSession.oponente_tipo }
+        );
 
         let partidaId = null;
         let lutasHoje = 0;
@@ -767,8 +836,8 @@ alunoRouter.post('/finalizar', authenticateToken, async (req, res) => {
             const [ins] = await pool.query(`
                 INSERT INTO arena_partidas
                     (desafiante_id, oponente_id, oponente_tipo, vencedor_lado, rounds_desafiante, rounds_oponente,
-                     duracao_segundos, parries, criticos, especiais_usados, dano_causado)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     duracao_segundos, parries, criticos, especiais_usados, dano_causado, pontos_desafiante, pontos_oponente)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `, [
                 alunoId,
                 pendingSession.oponente_id,
@@ -780,7 +849,9 @@ alunoRouter.post('/finalizar', authenticateToken, async (req, res) => {
                 d.parries,
                 d.criticos,
                 d.especiais_usados,
-                d.dano_causado
+                d.dano_causado,
+                rankingCalc.pontos_desafiante,
+                rankingCalc.pontos_oponente
             ]);
             partidaId = ins.insertId;
 
@@ -802,6 +873,9 @@ alunoRouter.post('/finalizar', authenticateToken, async (req, res) => {
                 partida_id: partidaId,
                 venceu: d.venceu,
                 boss_vencido_agora: bossVencidoAgora,
+                pontos_ranking_ganhos: rankingCalc.pontos_desafiante,
+                categoria_pontuacao: rankingCalc.categoria,
+                motivo_pontuacao: rankingCalc.motivo,
                 dica_treino: dicaTreino,
                 wiki_sugestao: wikiSugestao,
                 lutas_hoje: lutasHoje,

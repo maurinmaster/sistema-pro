@@ -4630,6 +4630,8 @@ test('Arena 8-Bit PRO COMBATE: Conversão RPG -> Combate, Anti-Trapaça, CSP Sam
         normalizeArenaConfig,
         resolveArchetypeSpecial,
         mapRpgToFighterStats,
+        computeFighterPower,
+        calculateMatchRankingPoints,
         deriveAiProfile,
         generateTrainingTip,
         resolveWikiRecommendation,
@@ -4861,11 +4863,11 @@ test('Arena 8-Bit PRO COMBATE: Conversão RPG -> Combate, Anti-Trapaça, CSP Sam
         assert.ok(arenaGuiaHtml.includes('GUIA OFICIAL DA ARENA 8-BIT'));
 
         for (const assetPath of [
-            '/arena-muay-thai/css/arena.css?v=1.0',
+            '/arena-muay-thai/css/arena.css?v=1.1',
             '/arena-muay-thai/js/sound.js?v=1.0',
             '/arena-muay-thai/js/sprites.js?v=1.0',
             '/arena-muay-thai/js/engine.js?v=1.0',
-            '/arena-muay-thai/js/lobby.js?v=1.0',
+            '/arena-muay-thai/js/lobby.js?v=1.1',
             '/arena-muay-thai/js/guia.js?v=1.0'
         ]) {
             const assetRes = await fetch(`${baseUrl}${assetPath}`);
@@ -4941,11 +4943,11 @@ test('Arena 8-Bit PRO COMBATE: Módulos Externos, Controles Ergonômicos e Reali
     // 1. HTML limpo sem scripts/estilos inline (permite CSP script-src 'self')
     assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), false, 'index.html não deve conter <script> inline');
     assert.equal(html.includes('<style>'), false, 'index.html não deve conter <style> inline');
-    assert.ok(html.includes('/arena-muay-thai/css/arena.css?v=1.0'));
+    assert.ok(html.includes('/arena-muay-thai/css/arena.css?v=1.1'));
     assert.ok(html.includes('/arena-muay-thai/js/sound.js?v=1.0'));
     assert.ok(html.includes('/arena-muay-thai/js/sprites.js?v=1.0'));
     assert.ok(html.includes('/arena-muay-thai/js/engine.js?v=1.0'));
-    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=1.0'));
+    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=1.1'));
 
     assert.ok(html.includes('id="arenaTouchControls"'));
     assert.ok(html.includes('id="arenaAnalogBase"'));
@@ -5017,8 +5019,91 @@ test('Arena 8-Bit PRO COMBATE: Guia Oficial (Como Jogar, Combos e Evolução com
     assert.ok(html.includes('Avaliação Técnica RPG do Professor'));
     assert.ok(html.includes('Presença em Aula (Check-in Real)'));
     assert.ok(html.includes('Bônus das Tarefas Desafio (Missões)'));
+    assert.ok(html.includes('Ranking Justo'));
 
     assert.doesNotThrow(() => new Function(guiaJs), 'Módulo guia.js deve compilar sem erros de sintaxe');
+});
+
+test('Arena 8-Bit PRO COMBATE: Fotos na Lista de Jogadores e Ranking Justo por Força', () => {
+    const {
+        mapRpgToFighterStats,
+        computeFighterPower,
+        calculateMatchRankingPoints
+    } = require('../services/arenaCombatService');
+
+    const novice = { ...mapRpgToFighterStats(null, { graduacaoOrdem: 1 }), prajied_ordem: 1 };
+    const weakEval = {
+        ...mapRpgToFighterStats({
+            is_rpg: true,
+            score_total: 25,
+            pilares: { forca: 5, agilidade: 5, destreza: 5, vitalidade: 5, inteligencia: 5 }
+        }, { graduacaoOrdem: 1 }),
+        prajied_ordem: 1
+    };
+    const midEval = {
+        ...mapRpgToFighterStats({
+            is_rpg: true,
+            score_total: 60,
+            pilares: { forca: 12, agilidade: 12, destreza: 12, vitalidade: 12, inteligencia: 12 }
+        }, { graduacaoOrdem: 3 }),
+        prajied_ordem: 3
+    };
+    const strongEval = {
+        ...mapRpgToFighterStats({
+            is_rpg: true,
+            score_total: 92,
+            pilares: { forca: 19, agilidade: 18, destreza: 18, vitalidade: 19, inteligencia: 18 }
+        }, { graduacaoOrdem: 8 }),
+        prajied_ordem: 8
+    };
+
+    // Poder efetivo cresce conforme avaliação RPG e graduação
+    const pNovice = computeFighterPower(novice);
+    const pWeak = computeFighterPower(weakEval);
+    const pMid = computeFighterPower(midEval);
+    const pStrong = computeFighterPower(strongEval);
+    assert.ok(pNovice < pWeak && pWeak < pMid && pMid < pStrong);
+
+    // Ranking justo: vencer sem avaliação < vencer mais fraco < igual < mais forte
+    const winVsNovice = calculateMatchRankingPoints(midEval, novice, true);
+    const winVsWeak = calculateMatchRankingPoints(midEval, weakEval, true);
+    const winVsEqual = calculateMatchRankingPoints(midEval, midEval, true);
+    const winVsStrong = calculateMatchRankingPoints(midEval, strongEval, true);
+
+    assert.equal(winVsNovice.pontos_desafiante, 4);
+    assert.equal(winVsNovice.categoria, 'oponente_sem_avaliacao');
+    assert.equal(winVsEqual.pontos_desafiante, 16);
+    assert.ok(winVsWeak.pontos_desafiante >= 6 && winVsWeak.pontos_desafiante < winVsEqual.pontos_desafiante);
+    assert.ok(winVsStrong.pontos_desafiante > winVsEqual.pontos_desafiante && winVsStrong.pontos_desafiante <= 30);
+    assert.ok(winVsNovice.pontos_desafiante < winVsWeak.pontos_desafiante);
+
+    // Novato vs Novato e Derrota / IA
+    const noviceVsNovice = calculateMatchRankingPoints(novice, novice, true);
+    assert.equal(noviceVsNovice.pontos_desafiante, 8);
+
+    const lossVsStrong = calculateMatchRankingPoints(midEval, strongEval, false);
+    assert.equal(lossVsStrong.pontos_desafiante, 0);
+    assert.ok(lossVsStrong.pontos_oponente >= 2 && lossVsStrong.pontos_oponente <= 15);
+
+    const iaMatch = calculateMatchRankingPoints(midEval, strongEval, true, { oponenteTipo: 'sparring_ia' });
+    assert.equal(iaMatch.pontos_desafiante, 0);
+    assert.equal(iaMatch.pontos_oponente, 0);
+
+    // Contratos de fotos, ranking e CSP sem inline handlers
+    const arenaDir = path.join(__dirname, '../public/arena-muay-thai');
+    const arenaHtml = fs.readFileSync(path.join(arenaDir, 'index.html'), 'utf8');
+    const lobbyJs = fs.readFileSync(path.join(arenaDir, 'js/lobby.js'), 'utf8');
+    const arenaRoute = fs.readFileSync(path.join(__dirname, '../routes/arena.js'), 'utf8');
+
+    assert.ok(arenaHtml.includes('ranking-rule-banner'));
+    assert.ok(arenaHtml.includes('id="resultRankingBanner"'));
+    assert.ok(lobbyJs.includes('fighter-avatar'));
+    assert.ok(lobbyJs.includes('sanitizePhotoUrl'));
+    assert.ok(lobbyJs.includes('pontos_ranking'));
+    assert.equal(/\son(error|click)\s*=/i.test(arenaHtml) || /\son(error|click)\s*=/i.test(lobbyJs), false, 'Arena não deve usar inline event handlers bloqueados pela CSP');
+    assert.ok(arenaRoute.includes('foto_perfil_url'));
+    assert.ok(arenaRoute.includes('pontos_desafiante'));
+    assert.ok(arenaRoute.includes('ORDER BY pontos_ranking DESC'));
 });
 
 test.after(async () => {

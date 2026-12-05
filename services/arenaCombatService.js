@@ -240,6 +240,103 @@ function mapRpgToFighterStats(rpgNormalized = null, options = {}) {
 }
 
 /**
+ * Calcula o poder efetivo de um lutador considerando avaliação RPG e graduação.
+ */
+function computeFighterPower(profile = null) {
+    const gradBonus = Math.max(0, Math.min(10, Number(profile?.prajied_ordem || 1) - 1));
+    if (!profile || !profile.avaliado_pelo_professor) {
+        return Math.round(5 + gradBonus * 1.5);
+    }
+    const p = profile.pilares || {};
+    const pillarsSum = Number(p.forca || 1) + Number(p.agilidade || 1) + Number(p.destreza || 1) + Number(p.vitalidade || 1) + Number(p.inteligencia || 1);
+    const scoreTotal = Number(profile.score_total) > 0 ? Number(profile.score_total) : pillarsSum;
+    return Math.round(Math.max(5, Math.min(120, scoreTotal + gradBonus * 2)));
+}
+
+/**
+ * Calcula pontuação justa no Ranking ponderada pela avaliação RPG e nível relativo do oponente.
+ */
+function calculateMatchRankingPoints(playerProfile, opponentProfile, venceu, options = {}) {
+    const oponenteTipo = options?.oponenteTipo || 'aluno';
+    const poder_jogador = computeFighterPower(playerProfile);
+    const poder_oponente = computeFighterPower(opponentProfile);
+
+    if (oponenteTipo !== 'aluno') {
+        return {
+            pontos_desafiante: 0,
+            pontos_oponente: 0,
+            categoria: 'treino',
+            motivo: 'Partida contra IA/Boss não pontua no ranking PvP.',
+            poder_jogador,
+            poder_oponente
+        };
+    }
+
+    const playerEval = Boolean(playerProfile?.avaliado_pelo_professor);
+    const oppEval = Boolean(opponentProfile?.avaliado_pelo_professor);
+
+    if (venceu === true) {
+        let pts;
+        let categoria;
+        let motivo;
+
+        if (!oppEval) {
+            if (playerEval) {
+                pts = 4;
+                categoria = 'oponente_sem_avaliacao';
+                motivo = 'Oponente sem avaliação RPG — pontuação reduzida (+4 pts). Desafie atletas avaliados para subir mais rápido!';
+            } else {
+                pts = 8;
+                categoria = 'novato_vs_novato';
+                motivo = 'Vitória entre atletas sem avaliação RPG (+8 pts). Faça sua avaliação RPG para disputar mais pontos!';
+            }
+        } else {
+            const diff = poder_oponente - poder_jogador;
+            pts = Math.round(Math.max(6, Math.min(30, 16 + diff * 0.25)));
+            if (!playerEval) {
+                pts = Math.min(30, Math.max(24, pts));
+            }
+            if (diff <= -8) {
+                categoria = 'oponente_mais_fraco';
+                motivo = `Vitória contra oponente de nível menor — pontuação ajustada (+${pts} pts).`;
+            } else if (diff < 8) {
+                categoria = 'equilibrado';
+                motivo = `Vitória em duelo equilibrado (+${pts} pts).`;
+            } else if (diff < 25) {
+                categoria = 'oponente_mais_forte';
+                motivo = `Grande vitória contra oponente mais forte! (+${pts} pts)`;
+            } else {
+                categoria = 'zebra_epica';
+                motivo = `Vitória épica contra adversário muito mais forte! (+${pts} pts)`;
+            }
+        }
+
+        return {
+            pontos_desafiante: pts,
+            pontos_oponente: 0,
+            categoria,
+            motivo,
+            poder_jogador,
+            poder_oponente
+        };
+    }
+
+    const reverseDiff = poder_jogador - poder_oponente;
+    const ghostPts = !playerEval
+        ? (oppEval ? 2 : 4)
+        : Math.round(Math.max(3, Math.min(15, (16 + reverseDiff * 0.25) * 0.5)));
+
+    return {
+        pontos_desafiante: 0,
+        pontos_oponente: ghostPts,
+        categoria: 'derrota',
+        motivo: 'Derrota não retira pontos! Evolua no tatame e peça revanche.',
+        poder_jogador,
+        poder_oponente
+    };
+}
+
+/**
  * Deriva comportamento da IA "Lutador Fantasma" com base nos pilares e arquétipo reais do colega.
  */
 function deriveAiProfile(fighterProfile = {}) {
@@ -500,6 +597,8 @@ class ArenaCombatService {
                 criticos SMALLINT UNSIGNED NOT NULL DEFAULT 0,
                 especiais_usados SMALLINT UNSIGNED NOT NULL DEFAULT 0,
                 dano_causado INT UNSIGNED NOT NULL DEFAULT 0,
+                pontos_desafiante SMALLINT NULL DEFAULT NULL,
+                pontos_oponente SMALLINT NULL DEFAULT NULL,
                 desafio_revanche_visto TINYINT(1) NOT NULL DEFAULT 0,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 INDEX idx_arena_desafiante_data (desafiante_id, created_at),
@@ -522,6 +621,19 @@ class ArenaCombatService {
             }
             if (!existingCols.has('boss_nivel')) {
                 await pool.query('ALTER TABLE configuracoes_arena ADD COLUMN boss_nivel TINYINT UNSIGNED NOT NULL DEFAULT 15 AFTER boss_nome');
+            }
+            const [partidaCols] = await pool.query(`
+                SELECT COLUMN_NAME
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'arena_partidas'
+            `);
+            const existingPartidaCols = new Set(partidaCols.map(c => c.COLUMN_NAME));
+            if (!existingPartidaCols.has('pontos_desafiante')) {
+                await pool.query('ALTER TABLE arena_partidas ADD COLUMN pontos_desafiante SMALLINT NULL DEFAULT NULL AFTER dano_causado');
+            }
+            if (!existingPartidaCols.has('pontos_oponente')) {
+                await pool.query('ALTER TABLE arena_partidas ADD COLUMN pontos_oponente SMALLINT NULL DEFAULT NULL AFTER pontos_desafiante');
             }
             const [enumRows] = await pool.query(`
                 SELECT COLUMN_TYPE
@@ -683,6 +795,8 @@ module.exports = {
     normalizeArenaConfig,
     resolveArchetypeSpecial,
     mapRpgToFighterStats,
+    computeFighterPower,
+    calculateMatchRankingPoints,
     deriveAiProfile,
     generateTrainingTip,
     resolveWikiRecommendation,

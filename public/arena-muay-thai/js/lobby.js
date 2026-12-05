@@ -12,6 +12,42 @@
       .replace(/'/g, '&#39;');
   };
 
+  const sanitizePhotoUrl = (url) => {
+    if (typeof url !== 'string') return '';
+    const trimmed = url.trim();
+    if (!trimmed || trimmed.length > 500 || /[\s"'<>]/.test(trimmed)) return '';
+    if (trimmed.startsWith('/uploads/') && !trimmed.includes('..') && !trimmed.includes('//')) {
+      return trimmed;
+    }
+    if (/^https:\/\/[^\s"'<>]+$/i.test(trimmed)) {
+      return trimmed;
+    }
+    return '';
+  };
+
+  const sanitizeColor = (color, fallback = '#38bdf8') => {
+    const val = String(color || '').trim();
+    return /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(val) ? val : fallback;
+  };
+
+  const getInitials = (name) => {
+    const parts = String(name || 'AT').trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return 'AT';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  };
+
+  const renderAvatarHtml = (fotoUrl, nome, prajiedCor, small = false) => {
+    const safeUrl = sanitizePhotoUrl(fotoUrl);
+    const borderCol = sanitizeColor(prajiedCor, '#38bdf8');
+    const initials = escapeHtml(getInitials(nome));
+    const sizeCls = small ? 'fighter-avatar sm' : 'fighter-avatar';
+    const imgTag = safeUrl
+      ? `<img class="fighter-avatar-img" src="${escapeHtml(safeUrl)}" alt="${escapeHtml(nome || 'Atleta')}" loading="lazy" />`
+      : '';
+    return `<div class="${sizeCls}" style="border-color:${borderCol};"><span class="fighter-avatar-fallback">${initials}</span>${imgTag}</div>`;
+  };
+
   const getAuthToken = () => {
     return localStorage.getItem('auth_token') || localStorage.getItem('kaizen_token') || localStorage.getItem('token') || '';
   };
@@ -209,22 +245,31 @@
       return;
     }
 
-    listEl.innerHTML = rows.map(a => `
+    listEl.innerHTML = rows.map(a => {
+      const pts = Number(a.pontos_se_vencer || 0);
+      const rewardCls = pts >= 18 ? 'high' : (pts <= 8 ? 'low' : 'mid');
+      const evalLabel = a.avaliado_pelo_professor ? `Rank ${escapeHtml(a.rank)}` : 'Sem avaliação';
+      return `
       <div class="opponent-row">
-        <div class="opponent-meta">
-          <strong>${escapeHtml(a.nome_curto)} ${a.em_ritmo_treino ? '🔥' : ''}</strong>
-          <div class="opponent-sub">${escapeHtml(a.prajied_nome)} • Rank ${escapeHtml(a.rank)} • IA: ${escapeHtml(a.estilo_ia)}</div>
-          <div class="mini-attrs">
-            <span class="mini-attr-pill">FOR ${Number(a.pilares.forca).toFixed(0)}</span>
-            <span class="mini-attr-pill">AGI ${Number(a.pilares.agilidade).toFixed(0)}</span>
-            <span class="mini-attr-pill">DES ${Number(a.pilares.destreza).toFixed(0)}</span>
-            <span class="mini-attr-pill">VIT ${Number(a.pilares.vitalidade).toFixed(0)}</span>
-            <span class="mini-attr-pill">INT ${Number(a.pilares.inteligencia).toFixed(0)}</span>
+        <div class="opponent-left">
+          ${renderAvatarHtml(a.foto_url, a.nome_curto || a.nome_completo, a.prajied_cor, false)}
+          <div class="opponent-meta">
+            <strong>${escapeHtml(a.nome_curto)} ${a.em_ritmo_treino ? '🔥' : ''}</strong>
+            <div class="opponent-sub">${escapeHtml(a.prajied_nome)} • ${evalLabel} • IA: ${escapeHtml(a.estilo_ia)}</div>
+            <div class="mini-attrs">
+              <span class="mini-attr-pill">FOR ${Number(a.pilares.forca).toFixed(0)}</span>
+              <span class="mini-attr-pill">AGI ${Number(a.pilares.agilidade).toFixed(0)}</span>
+              <span class="mini-attr-pill">DES ${Number(a.pilares.destreza).toFixed(0)}</span>
+              <span class="mini-attr-pill">VIT ${Number(a.pilares.vitalidade).toFixed(0)}</span>
+              <span class="mini-attr-pill">INT ${Number(a.pilares.inteligencia).toFixed(0)}</span>
+              ${pts > 0 ? `<span class="reward-pill ${rewardCls}">🏆 +${pts} pts</span>` : ''}
+            </div>
           </div>
         </div>
         <button type="button" class="btn-8bit primary" data-challenge-id="${Number(a.id)}">⚔️ Desafiar</button>
       </div>
-    `).join('');
+    `;
+    }).join('');
   }
 
   function renderRevanchesList() {
@@ -237,9 +282,12 @@
     }
     listEl.innerHTML = rows.map(r => `
       <div class="opponent-row">
-        <div class="opponent-meta">
-          <strong>${escapeHtml(r.desafiante_nome)} ${r.visto ? '' : '🆕'}</strong>
-          <div class="opponent-sub">${escapeHtml(r.prajied_nome)} • Seu fantasma ${r.voce_venceu_fantasma ? 'venceu' : 'perdeu'} (${escapeHtml(r.placar)})</div>
+        <div class="opponent-left">
+          ${renderAvatarHtml(r.desafiante_foto_url, r.desafiante_nome, r.prajied_cor, false)}
+          <div class="opponent-meta">
+            <strong>${escapeHtml(r.desafiante_nome)} ${r.visto ? '' : '🆕'}</strong>
+            <div class="opponent-sub">${escapeHtml(r.prajied_nome)} • Seu fantasma ${r.voce_venceu_fantasma ? 'venceu' : 'perdeu'} (${escapeHtml(r.placar)})</div>
+          </div>
         </div>
         <button type="button" class="btn-8bit primary" data-challenge-id="${Number(r.desafiante_id)}">🔥 Revanche</button>
       </div>
@@ -256,15 +304,17 @@
     }
     listEl.innerHTML = rows.map(r => `
       <div class="opponent-row">
-        <div style="display:flex;align-items:center;gap:10px;">
-          <span class="pixel-font" style="font-size:24px;color:${r.posicao === 1 ? '#ffe34d' : '#94a3b8'};min-width:28px;">#${r.posicao}</span>
-          <div>
+        <div class="opponent-left">
+          <span class="pixel-font" style="font-size:24px;color:${r.posicao === 1 ? '#ffe34d' : '#94a3b8'};min-width:28px;">#${Number(r.posicao)}</span>
+          ${renderAvatarHtml(r.foto_url, r.nome_curto, r.prajied_cor, true)}
+          <div class="opponent-meta">
             <strong>${escapeHtml(r.nome_curto)} ${r.venceu_boss_semana ? '👑' : ''}</strong>
             <div class="opponent-sub">${escapeHtml(r.prajied_nome)}${r.venceu_boss_semana ? ' • Venceu o Boss Semanal' : ''}</div>
           </div>
         </div>
-        <div style="font-size:13px;font-weight:800;color:#4ade80;">
-          ${r.vitorias}V - ${r.derrotas}D
+        <div class="ranking-score-col">
+          <strong>${Number(r.pontos_ranking || 0)} pts</strong>
+          <small>${Number(r.vitorias || 0)}V - ${Number(r.derrotas || 0)}D</small>
         </div>
       </div>
     `).join('');
@@ -328,6 +378,8 @@
     document.getElementById('resSpecials').textContent = String(telemetry.especiais_usados);
     document.getElementById('resDamage').textContent = String(telemetry.dano_causado);
     document.getElementById('resultBossBanner').style.display = 'none';
+    const rankBannerEl = document.getElementById('resultRankingBanner');
+    if (rankBannerEl) rankBannerEl.style.display = 'none';
     document.getElementById('resultTrainingTip').textContent = 'Salvando luta e analisando atributos...';
     showScreen('result');
 
@@ -346,6 +398,13 @@
         })
       });
       document.getElementById('resultTrainingTip').textContent = res.data?.dica_treino || 'Continue treinando no tatame para elevar seus atributos RPG!';
+      if (rankBannerEl && res.data?.motivo_pontuacao) {
+        const ptsGanhos = Number(res.data?.pontos_ranking_ganhos || 0);
+        rankBannerEl.textContent = ptsGanhos > 0
+          ? `🏆 +${ptsGanhos} pts no Ranking — ${res.data.motivo_pontuacao}`
+          : `⚖️ ${res.data.motivo_pontuacao}`;
+        rankBannerEl.style.display = 'block';
+      }
       if (res.data?.boss_vencido_agora) {
         document.getElementById('resultBossBanner').style.display = 'block';
       }
@@ -424,6 +483,16 @@
     const oid = Number(btn.getAttribute('data-challenge-id'));
     if (oid > 0) prepareVsMatch({ oponente_tipo: 'aluno', oponente_id: oid });
   };
+  const hideBrokenAvatar = (e) => {
+    const target = e.target;
+    if (target && target.classList && target.classList.contains('fighter-avatar-img')) {
+      target.style.display = 'none';
+    }
+  };
+  document.getElementById('opponentsList').addEventListener('error', hideBrokenAvatar, true);
+  document.getElementById('revanchesList').addEventListener('error', hideBrokenAvatar, true);
+  document.getElementById('rankingList').addEventListener('error', hideBrokenAvatar, true);
+
   document.getElementById('opponentsList').addEventListener('click', delegateChallenge);
   document.getElementById('revanchesList').addEventListener('click', delegateChallenge);
 

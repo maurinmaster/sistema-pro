@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <title>Arena 8-Bit PRO COMBATE — Muay Thai</title>
 <link rel="stylesheet" href="/guia-interativo-muay-thai/fonts/fonts.css" />
-<link rel="stylesheet" href="/arena-muay-thai/css/arena.css?v=1.0" />
+<link rel="stylesheet" href="/arena-muay-thai/css/arena.css?v=1.1" />
 </head>
 <body>
 <div class="arena-shell">
@@ -93,6 +93,9 @@
         </div>
 
         <div id="tab-ranking" style="display: none;">
+          <div class="ranking-rule-banner">
+            ⚖️ <strong>Ranking Justo (30 dias):</strong> Vencer lutadores <strong>sem avaliação</strong> (+4 pts) ou <strong>mais fracos</strong> (+6 a +14 pts) vale menos pontos. Desafie atletas avaliados e mais fortes (até <strong>+30 pts</strong>) para subir mais rápido!
+          </div>
           <div class="opponents-list" id="rankingList"></div>
         </div>
       </main>
@@ -175,6 +178,7 @@
     <div class="card result-card">
       <h2 class="result-banner win" id="resultTitle">VITÓRIA!</h2>
       <p id="resultScoreText" style="margin: 0; font-size: 15px; color: #cbd5e1;">2 x 0</p>
+      <div id="resultRankingBanner" class="result-ranking-banner" style="display:none;"></div>
       <div id="resultBossBanner" style="display:none;margin:10px auto 0 auto;padding:7px 12px;border-radius:10px;background:rgba(250,204,21,0.16);border:1px solid rgba(250,204,21,0.5);color:#ffe34d;font-size:12.5px;font-weight:800;max-width:420px;">
         👑 Você derrotou o Desafio Semanal do Professor!
       </div>
@@ -211,6 +215,6 @@
 <script src="/arena-muay-thai/js/sound.js?v=1.0"></script>
 <script src="/arena-muay-thai/js/sprites.js?v=1.0"></script>
 <script src="/arena-muay-thai/js/engine.js?v=1.0"></script>
-<script src="/arena-muay-thai/js/lobby.js?v=1.0"></script>
+<script src="/arena-muay-thai/js/lobby.js?v=1.1"></script>
 </body>
 </html>
