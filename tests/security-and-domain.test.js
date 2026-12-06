@@ -4869,11 +4869,11 @@ test('Arena 8-Bit PRO COMBATE: Conversão RPG -> Combate, Anti-Trapaça, CSP Sam
         assert.ok(arenaGuiaHtml.includes('GUIA OFICIAL DA ARENA 8-BIT'));
 
         for (const assetPath of [
-            '/arena-muay-thai/css/arena.css?v=1.2',
+            '/arena-muay-thai/css/arena.css?v=1.3',
             '/arena-muay-thai/js/sound.js?v=1.0',
-            '/arena-muay-thai/js/sprites.js?v=1.0',
-            '/arena-muay-thai/js/engine.js?v=1.0',
-            '/arena-muay-thai/js/lobby.js?v=1.2',
+            '/arena-muay-thai/js/sprites.js?v=1.1',
+            '/arena-muay-thai/js/engine.js?v=1.1',
+            '/arena-muay-thai/js/lobby.js?v=1.3',
             '/arena-muay-thai/js/guia.js?v=1.0'
         ]) {
             const assetRes = await fetch(`${baseUrl}${assetPath}`);
@@ -4908,7 +4908,7 @@ test('Arena 8-Bit PRO COMBATE: Conversão RPG -> Combate, Anti-Trapaça, CSP Sam
     assert.ok(indexHtml.includes('id="cfg-arena-boss-ativo"'));
     assert.ok(indexHtml.includes('id="cfg-arena-boss-nivel"'));
     assert.ok(indexHtml.includes('wiki.js?v=5.0'));
-    assert.ok(indexHtml.includes('arena-admin.js?v=1.0'));
+    assert.ok(indexHtml.includes('arena-admin.js?v=1.1'));
     assert.ok(arenaAdminJs.includes('loadArenaConfig'));
     assert.ok(painelHtml.includes('id="portal-arena-entry-card"'));
     assert.ok(painelHtml.includes('id="modal-arena-combate"'));
@@ -4953,11 +4953,11 @@ test('Arena 8-Bit PRO COMBATE: Módulos Externos, Controles Ergonômicos e Reali
     // 1. HTML limpo sem scripts/estilos inline (permite CSP script-src 'self')
     assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), false, 'index.html não deve conter <script> inline');
     assert.equal(html.includes('<style>'), false, 'index.html não deve conter <style> inline');
-    assert.ok(html.includes('/arena-muay-thai/css/arena.css?v=1.2'));
+    assert.ok(html.includes('/arena-muay-thai/css/arena.css?v=1.3'));
     assert.ok(html.includes('/arena-muay-thai/js/sound.js?v=1.0'));
-    assert.ok(html.includes('/arena-muay-thai/js/sprites.js?v=1.0'));
-    assert.ok(html.includes('/arena-muay-thai/js/engine.js?v=1.0'));
-    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=1.2'));
+    assert.ok(html.includes('/arena-muay-thai/js/sprites.js?v=1.1'));
+    assert.ok(html.includes('/arena-muay-thai/js/engine.js?v=1.1'));
+    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=1.3'));
 
     assert.ok(html.includes('id="arenaTouchControls"'));
     assert.ok(html.includes('id="arenaAnalogBase"'));
@@ -5257,6 +5257,138 @@ test('Arena 8-Bit PRO COMBATE: Aba Dedicada e Regras Configuráveis (Limite por 
     assert.equal(/\son(error|click)\s*=/i.test(arenaHtml) || /\son(error|click)\s*=/i.test(lobbyJs), false);
 
     for (const [name, src] of [['arena-admin.js', arenaAdminJs], ['wiki.js', wikiJs], ['lobby.js', lobbyJs]]) {
+        assert.doesNotThrow(() => new Function(src), `Módulo ${name} deve compilar sem erros`);
+    }
+});
+
+test('Arena 8-Bit PRO COMBATE: Persistência & Legado (Rivalidades, Bounty, Cinturão, Hall da Fama, Ghost DNA, Maestria, Torre e Cosméticos)', async () => {
+    const {
+        calculateBountyBonus,
+        resolveBeltTransition,
+        applyGhostDnaToAi,
+        evaluateMasteryTitles,
+        evaluateUnlockedCosmetics,
+        sanitizeVictoryQuote,
+        buildTowerLadder
+    } = require('../services/arenaPersistenceService');
+
+    // 1. Bounty por quebra de sequência invicta
+    assert.equal(calculateBountyBonus(0), 0);
+    assert.equal(calculateBountyBonus(2), 0);
+    assert.equal(calculateBountyBonus(3), 4);
+    assert.equal(calculateBountyBonus(6), 9);
+    assert.equal(calculateBountyBonus(20), 12);
+
+    // 2. Cinturão da Academia (Rei do Ringue)
+    const vacantWin = resolveBeltTransition({ currentChampionId: null, currentDefenses: 0, desafianteId: 10, oponenteId: 20, venceu: true });
+    assert.equal(vacantWin.changed, true);
+    assert.equal(vacantWin.novoCampeaoId, 10);
+    assert.equal(vacantWin.evento, 'conquistou_vago');
+
+    const takeBelt = resolveBeltTransition({ currentChampionId: 20, currentDefenses: 3, desafianteId: 10, oponenteId: 20, venceu: true });
+    assert.equal(takeBelt.changed, true);
+    assert.equal(takeBelt.novoCampeaoId, 10);
+    assert.equal(takeBelt.novasDefesas, 0);
+    assert.equal(takeBelt.evento, 'tomou_cinturao');
+
+    const defendBelt = resolveBeltTransition({ currentChampionId: 20, currentDefenses: 3, desafianteId: 10, oponenteId: 20, venceu: false });
+    assert.equal(defendBelt.changed, true);
+    assert.equal(defendBelt.novoCampeaoId, 20);
+    assert.equal(defendBelt.novasDefesas, 4);
+    assert.equal(defendBelt.evento, 'defendeu_cinturao');
+
+    // 3. Ghost DNA adaptativo baseado no estilo real
+    const baseAi = { aggression: 0.5, guardRate: 0.25, parryRate: 0.08, kickBias: 0.30, kneeBias: 0.20 };
+    const noDna = applyGhostDnaToAi(baseAi, { dna_lutas: 1 });
+    assert.equal(noDna.dna_ativo, false);
+
+    const kickerDna = applyGhostDnaToAi(baseAi, {
+        dna_lutas: 5, dna_socos: 10, dna_chutes: 50, dna_joelhos: 5, dna_clinch: 0, total_parries: 2
+    });
+    assert.equal(kickerDna.dna_ativo, true);
+    assert.equal(kickerDna.dna_label, 'Chutador Pesado');
+    assert.ok(kickerDna.kickBias > baseAi.kickBias);
+
+    const parryDna = applyGhostDnaToAi(baseAi, {
+        dna_lutas: 4, dna_socos: 20, dna_chutes: 10, dna_joelhos: 5, dna_clinch: 0, total_parries: 10
+    });
+    assert.equal(parryDna.dna_label, 'Muralha de Parry');
+    assert.ok(parryDna.parryRate > baseAi.parryRate);
+
+    // 4. Maestria Técnica & Cosméticos Desbloqueáveis + Sanitização de Frase
+    const careerMax = {
+        total_parries: 20, total_checks: 15, total_counters: 18, total_perfect_rounds: 4,
+        total_boss_vitorias: 2, total_combos: 30, melhor_streak: 6, torre_melhor_andar: 5,
+        total_vitorias_pvp: 8, cinturao_conquistas: 1
+    };
+    const titlesMax = evaluateMasteryTitles(careerMax);
+    assert.equal(titlesMax.length, 8);
+    assert.ok(titlesMax.every(t => t.desbloqueado), 'Todos os 8 títulos devem estar desbloqueados na carreira completa');
+
+    const cosMax = evaluateUnlockedCosmetics(careerMax, { vitorias: 8, checkins30d: 10, isBeltHolder: true });
+    assert.ok(cosMax.shorts.every(s => s.desbloqueado));
+    assert.ok(cosMax.ringues.every(r => r.desbloqueado));
+
+    const cosEmpty = evaluateUnlockedCosmetics({}, { vitorias: 0, checkins30d: 0, isBeltHolder: false });
+    assert.equal(cosEmpty.shorts.find(s => s.id === 'padrao').desbloqueado, true);
+    assert.equal(cosEmpty.shorts.find(s => s.id === 'campeao_dourado').desbloqueado, false);
+    assert.equal(cosEmpty.ringues.find(r => r.id === 'tatame').desbloqueado, true);
+    assert.equal(cosEmpty.ringues.find(r => r.id === 'templo').desbloqueado, false);
+
+    assert.equal(sanitizeVictoryQuote('  Respeita o tatame!\n<script>  '), 'Respeita o tatame! script');
+    assert.equal(sanitizeVictoryQuote('   '), null);
+
+    // 5. Torre do Tatame (5 andares em ordem crescente de dificuldade)
+    const ladder = buildTowerLadder([], { pilares: { forca: 10, agilidade: 10, destreza: 10, vitalidade: 10, inteligencia: 10 } }, null);
+    assert.equal(ladder.length, 5);
+    assert.deepEqual(ladder.map(f => f.andar), [1, 2, 3, 4, 5]);
+
+    // 6. RBAC HTTP dos novos endpoints (401/403)
+    const server = app.listen(0);
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    const baseUrl = `http://127.0.0.1:${port}`;
+    try {
+        assert.equal((await fetch(`${baseUrl}/api/arena/temporadas/encerrar`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 401);
+        assert.equal((await fetch(`${baseUrl}/api/aluno/arena/personalizar`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 401);
+        assert.equal((await fetch(`${baseUrl}/api/aluno/arena/torre/iniciar`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 401);
+        assert.equal((await fetch(`${baseUrl}/api/aluno/arena/torre/finalizar`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 401);
+
+        const profToken = jwt.sign({ id: 91, nome: 'Professor', cargo: 'professor' }, JWT_SECRET, { algorithm: 'HS256', expiresIn: '5m' });
+        assert.equal(
+            (await fetch(`${baseUrl}/api/arena/temporadas/encerrar`, {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${profToken}`, 'Content-Type': 'application/json' },
+                body: '{}'
+            })).status,
+            403
+        );
+    } finally {
+        server.close();
+    }
+
+    // 7. Contratos de frontend + zero inline handlers na Arena
+    const arenaDir = path.join(__dirname, '../public/arena-muay-thai');
+    const arenaHtml = fs.readFileSync(path.join(arenaDir, 'index.html'), 'utf8');
+    const lobbyJs = fs.readFileSync(path.join(arenaDir, 'js/lobby.js'), 'utf8');
+    const engineJs = fs.readFileSync(path.join(arenaDir, 'js/engine.js'), 'utf8');
+    const spritesJs = fs.readFileSync(path.join(arenaDir, 'js/sprites.js'), 'utf8');
+    const arenaAdminJs = fs.readFileSync(path.join(__dirname, '../public/js/arena-admin.js'), 'utf8');
+    const indexHtml = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+
+    assert.ok(arenaHtml.includes('data-lobby-tab="maestria"'));
+    assert.ok(arenaHtml.includes('id="beltChampionBanner"'));
+    assert.ok(arenaHtml.includes('id="towerArcadeBanner"'));
+    assert.ok(arenaHtml.includes('id="hallOfFameList"'));
+    assert.ok(indexHtml.includes('id="btn-admin-encerrar-temporada"'));
+    assert.ok(spritesJs.includes('SHORT_STYLES'));
+    assert.ok(spritesJs.includes('isBeltHolder'));
+    assert.ok(engineJs.includes('LUMPINEE STADIUM 8-BIT'));
+    assert.ok(engineJs.includes('MUAY THAI TEMPLE'));
+    assert.ok(engineJs.includes('TORRE ANDAR'));
+    assert.equal(/\son(error|click)\s*=/i.test(arenaHtml) || /\son(error|click)\s*=/i.test(lobbyJs), false);
+
+    for (const [name, src] of [['sprites.js', spritesJs], ['engine.js', engineJs], ['lobby.js', lobbyJs], ['arena-admin.js', arenaAdminJs]]) {
         assert.doesNotThrow(() => new Function(src), `Módulo ${name} deve compilar sem erros`);
     }
 });

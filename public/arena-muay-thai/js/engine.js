@@ -179,8 +179,15 @@
       };
 
       const P = makeFighterActor(activeMatch.player, 'player', 250);
+      if (typeof activeMatch.startHpRatio === 'number' && activeMatch.startHpRatio > 0 && activeMatch.startHpRatio <= 1) {
+        P.hp = Math.max(10, Math.round(P.maxHp * activeMatch.startHpRatio));
+      }
       const E = makeFighterActor(activeMatch.opponent, 'enemy', 710);
       const ai = activeMatch.ai_profile;
+      const isTowerMode = Boolean(activeMatch.is_tower);
+      const towerFloor = Number(activeMatch.tower_floor || 1);
+      const roundsToWin = isTowerMode ? 1 : Number(activeMatch.roundsToWin || 2);
+      const stageId = activeMatch.ringue_equipado || activeMatch.player?.ringue_equipado || 'tatame';
 
       const MIN_BODY_DIST = 54;
       const particles = [];
@@ -188,6 +195,7 @@
       const strikeTrails = [];
       const telemetry = {
         parries: 0, checks: 0, combos: 0, counters: 0, dodges: 0,
+        perfect_rounds: 0, socos: 0, chutes: 0, joelhos: 0, clinch: 0,
         criticos: 0, especiais_usados: 0, dano_causado: 0, startAtMs: Date.now()
       };
 
@@ -195,7 +203,8 @@
       let roundTimer = 60;
       let statePhase = 'intro'; // intro | fight | round_over | match_over
       let phaseTimer = 1.2;
-      let bannerText = 'ROUND 1 — LUTE!';
+      let bannerText = isTowerMode ? `TORRE ANDAR ${towerFloor}/5 — LUTE!` : 'ROUND 1 — LUTE!';
+      let subBannerText = '';
       let aiDecisionCooldown = 0.25;
       let hitstopTimer = 0;
       let shakeTime = 0;
@@ -268,6 +277,7 @@
       };
 
       const startClinch = (initiator, target) => {
+        if (initiator === P) telemetry.clinch++;
         clinchState.active = true;
         clinchState.timer = 0.80;
         clinchState.playerTaps = 0;
@@ -335,6 +345,11 @@
         } else {
           if (actor.stamina < def.cost) return false;
           actor.stamina -= def.cost;
+          if (actor === P) {
+            if (type === 'jab' || type === 'cross' || type === 'elbow') telemetry.socos++;
+            else if (type === 'kick' || type === 'high_kick' || type === 'teep') telemetry.chutes++;
+            else if (type === 'knee') telemetry.joelhos++;
+          }
           Sound8Bit.sfx('swing');
         }
 
@@ -610,6 +625,7 @@
         statePhase = 'intro';
         phaseTimer = 1.25;
         bannerText = `ROUND ${roundNum} — LUTE!`;
+        subBannerText = '';
         Sound8Bit.sfx('bell');
       };
 
@@ -621,7 +637,7 @@
         if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
         fightInstance = null;
         const durSec = Math.max(4, Math.min(590, Math.round((Date.now() - telemetry.startAtMs) / 1000)));
-        const venceu = P.roundsWon >= 2;
+        const venceu = P.roundsWon >= roundsToWin;
         if (typeof onMatchComplete === 'function') {
           onMatchComplete({
             match_token: activeMatch.match_token,
@@ -629,6 +645,7 @@
             rounds_perdidos: E.roundsWon,
             duracao_segundos: durSec,
             venceu,
+            remaining_hp_ratio: Math.max(0, P.hp / P.maxHp),
             telemetry
           });
         }
@@ -665,7 +682,7 @@
         } else if (statePhase === 'round_over') {
           phaseTimer -= dt;
           if (phaseTimer <= 0) {
-            if (P.roundsWon >= 2 || E.roundsWon >= 2) {
+            if (P.roundsWon >= roundsToWin || E.roundsWon >= roundsToWin) {
               endMatch();
               return;
             }
@@ -919,12 +936,15 @@
             crowdFlashTimer = 0.85;
             if (E.hp <= 0 || (P.hp > 0 && roundTimer <= 0 && (P.hp / P.maxHp) >= (E.hp / E.maxHp))) {
               P.roundsWon++;
+              if (P.hp >= P.maxHp) telemetry.perfect_rounds++;
               E.pose = E.hp <= 0 ? 'ko' : 'idle';
-              bannerText = E.hp <= 0 ? 'NOCAUTE!' : 'FIM DO ROUND — VOCÊ VENCEU!';
+              bannerText = P.hp >= P.maxHp ? 'PERFECT!!' : (E.hp <= 0 ? 'NOCAUTE!' : 'FIM DO ROUND — VOCÊ VENCEU!');
+              subBannerText = P.profile?.frase_vitoria ? `"${P.profile.frase_vitoria}"` : '';
             } else {
               E.roundsWon++;
               P.pose = P.hp <= 0 ? 'ko' : 'idle';
               bannerText = P.hp <= 0 ? 'VOCÊ CAIU!' : 'FIM DO ROUND — ADVERSÁRIO VENCEU!';
+              subBannerText = '';
             }
             Sound8Bit.sfx('ko');
             Sound8Bit.sfx('crowd');
@@ -932,12 +952,22 @@
           }
         }
 
-        // ---------- Render Canvas ----------
+        // ---------- Render Canvas (3 Cenários Desbloqueáveis) ----------
         ctx.clearRect(0, 0, viewW, viewH);
         const grad = ctx.createLinearGradient(0, 0, 0, viewH);
-        grad.addColorStop(0, '#070b1a');
-        grad.addColorStop(0.55, '#132049');
-        grad.addColorStop(1, '#05070e');
+        if (stageId === 'lumpinee') {
+          grad.addColorStop(0, '#14081e');
+          grad.addColorStop(0.55, '#3b0764');
+          grad.addColorStop(1, '#090512');
+        } else if (stageId === 'templo') {
+          grad.addColorStop(0, '#1e1b4b');
+          grad.addColorStop(0.45, '#9a3412');
+          grad.addColorStop(1, '#1c1917');
+        } else {
+          grad.addColorStop(0, '#070b1a');
+          grad.addColorStop(0.55, '#132049');
+          grad.addColorStop(1, '#05070e');
+        }
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, viewW, viewH);
 
@@ -961,9 +991,23 @@
         smoothCamX += (targetCamX - smoothCamX) * Math.min(1, dt * 8);
         smoothCamZoom += (targetZoom - smoothCamZoom) * Math.min(1, dt * 8);
 
-        ctx.fillStyle = crowdFlashTimer > 0 ? 'rgba(255, 227, 77, 0.14)' : 'rgba(56, 189, 248, 0.08)';
-        ctx.beginPath(); ctx.moveTo(viewW * 0.23, 0); ctx.lineTo(viewW * 0.08, floorScreenY); ctx.lineTo(viewW * 0.40, floorScreenY); ctx.fill();
-        ctx.beginPath(); ctx.moveTo(viewW * 0.77, 0); ctx.lineTo(viewW * 0.60, floorScreenY); ctx.lineTo(viewW * 0.92, floorScreenY); ctx.fill();
+        if (stageId === 'templo') {
+          ctx.fillStyle = 'rgba(251, 191, 36, 0.30)';
+          ctx.beginPath();
+          ctx.arc(viewW * 0.5, floorScreenY * 0.52, Math.min(viewW, viewH) * 0.16, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(28, 25, 23, 0.72)';
+          ctx.fillRect(viewW * 0.44, floorScreenY - 125, viewW * 0.12, 125);
+          ctx.fillRect(viewW * 0.40, floorScreenY - 88, viewW * 0.20, 14);
+          ctx.fillRect(viewW * 0.47, floorScreenY - 155, viewW * 0.06, 30);
+        } else {
+          const spotColor = stageId === 'lumpinee'
+            ? (crowdFlashTimer > 0 ? 'rgba(250, 204, 21, 0.22)' : 'rgba(244, 114, 182, 0.12)')
+            : (crowdFlashTimer > 0 ? 'rgba(255, 227, 77, 0.14)' : 'rgba(56, 189, 248, 0.08)');
+          ctx.fillStyle = spotColor;
+          ctx.beginPath(); ctx.moveTo(viewW * 0.23, 0); ctx.lineTo(viewW * 0.08, floorScreenY); ctx.lineTo(viewW * 0.40, floorScreenY); ctx.fill();
+          ctx.beginPath(); ctx.moveTo(viewW * 0.77, 0); ctx.lineTo(viewW * 0.60, floorScreenY); ctx.lineTo(viewW * 0.92, floorScreenY); ctx.fill();
+        }
 
         const shakeX = shakeTime > 0 ? (Math.random() - 0.5) * shakeIntensity * 2 : 0;
         const shakeY = shakeTime > 0 ? (Math.random() - 0.5) * shakeIntensity * 1.5 : 0;
@@ -980,24 +1024,27 @@
           const bounce = Math.abs(Math.sin(crowdTime * crowdJumpFreq + cx * 0.05)) * crowdAmp;
           ctx.fillStyle = crowdFlashTimer > 0 ? '#475569' : '#1e293b';
           ctx.fillRect(cx, WORLD_FLOOR_Y - 115 - bounce, 24, 34);
-          ctx.fillStyle = (Math.abs(cx) % 92 === 0) ? '#38bdf8' : '#f97316';
+          ctx.fillStyle = stageId === 'lumpinee'
+            ? ((Math.abs(cx) % 92 === 0) ? '#facc15' : '#ec4899')
+            : ((Math.abs(cx) % 92 === 0) ? '#38bdf8' : '#f97316');
           ctx.fillRect(cx + 5, WORLD_FLOOR_Y - 126 - bounce, 14, 11);
         }
 
-        ctx.fillStyle = '#0f172a';
+        ctx.fillStyle = stageId === 'templo' ? '#451a03' : (stageId === 'lumpinee' ? '#1e1b4b' : '#0f172a');
         ctx.fillRect(-200, WORLD_FLOOR_Y, 1360, 560);
-        ctx.fillStyle = '#1e293b';
+        ctx.fillStyle = stageId === 'templo' ? '#78350f' : (stageId === 'lumpinee' ? '#701a75' : '#1e293b');
         ctx.fillRect(-200, WORLD_FLOOR_Y, 1360, 12);
         ctx.font = 'bold 26px VT323, monospace';
-        ctx.fillStyle = 'rgba(248, 250, 252, 0.14)';
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.16)';
         ctx.textAlign = 'center';
-        ctx.fillText('PRO COMBATE MUAY THAI', 480, WORLD_FLOOR_Y + 46);
+        const matLabel = stageId === 'lumpinee' ? 'LUMPINEE STADIUM 8-BIT' : (stageId === 'templo' ? 'MUAY THAI TEMPLE' : 'PRO COMBATE MUAY THAI');
+        ctx.fillText(matLabel, 480, WORLD_FLOOR_Y + 46);
         ctx.fillStyle = '#334155';
         ctx.fillRect(36, 295, 12, 155);
         ctx.fillRect(912, 295, 12, 155);
-        ctx.fillStyle = '#dc2626'; ctx.fillRect(45, 315, 870, 5);
+        ctx.fillStyle = stageId === 'lumpinee' ? '#facc15' : '#dc2626'; ctx.fillRect(45, 315, 870, 5);
         ctx.fillStyle = '#f8fafc'; ctx.fillRect(45, 355, 870, 5);
-        ctx.fillStyle = '#2563eb'; ctx.fillRect(45, 395, 870, 5);
+        ctx.fillStyle = stageId === 'templo' ? '#f59e0b' : '#2563eb'; ctx.fillRect(45, 395, 870, 5);
 
         for (let i = strikeTrails.length - 1; i >= 0; i--) {
           const tr = strikeTrails[i];
@@ -1027,6 +1074,7 @@
           x: P.x, y: P.y, dir: P.dir, scale: 3.4, pose: P.pose, attackPhase: P.attackPhase,
           prajiedCor: P.profile.prajied_cor, luvaCor: P.profile.luva_cor, tomPele: P.profile.tom_pele,
           genero: P.profile.genero, showMongkon: showIntroMongkon, emRitmoTreino: P.profile.em_ritmo_treino,
+          shortEstilo: P.profile.short_equipado || 'padrao', isBeltHolder: Boolean(P.profile.is_belt_holder),
           isHurt: P.hurtTimer > 0, isStunned: P.stunTimer > 0,
           isParryGlow: (now - P.guardStartMs) <= P.profile.combat_stats.parryWindowMs && P.pose === 'guard',
           isExhausted: P.isExhausted, hpPct: P.hp / P.maxHp, isDashing: P.dashTimer > 0,
@@ -1036,6 +1084,7 @@
           x: E.x, y: E.y, dir: E.dir, scale: 3.4, pose: E.pose, attackPhase: E.attackPhase,
           prajiedCor: E.profile.prajied_cor, luvaCor: E.profile.luva_cor, tomPele: E.profile.tom_pele,
           genero: E.profile.genero, showMongkon: showIntroMongkon, emRitmoTreino: E.profile.em_ritmo_treino,
+          shortEstilo: E.profile.short_equipado || 'padrao', isBeltHolder: Boolean(E.profile.is_belt_holder),
           isHurt: E.hurtTimer > 0, isStunned: E.stunTimer > 0,
           telegraphWarning: E.telegraphTimer > 0,
           isExhausted: E.isExhausted, hpPct: E.hp / E.maxHp, isDashing: E.dashTimer > 0,
@@ -1099,11 +1148,18 @@
         ctx.textAlign = 'right';
         ctx.fillText(`${E.isExhausted ? 'OFEGANTE • ' : ''}(${Math.ceil(E.hp)}/${E.maxHp}) ${E.profile.nome_curto}`, viewW - padX, hudTop + hpH + 42);
 
-        for (let r = 0; r < 2; r++) {
+        for (let r = 0; r < roundsToWin; r++) {
           ctx.fillStyle = r < P.roundsWon ? '#ffe34d' : '#334155';
           ctx.fillRect(timerX - 18 - r * 16, hudTop + timerH + 6, 11, 11);
           ctx.fillStyle = r < E.roundsWon ? '#ffe34d' : '#334155';
           ctx.fillRect(timerX + timerW + 7 + r * 16, hudTop + timerH + 6, 11, 11);
+        }
+
+        if (isTowerMode) {
+          ctx.font = 'bold 18px VT323, monospace';
+          ctx.fillStyle = '#ffe34d';
+          ctx.textAlign = 'center';
+          ctx.fillText(`TORRE ANDAR ${towerFloor}/5`, viewW / 2, hudTop + timerH + 22);
         }
 
         ctx.fillStyle = '#0f172a';
@@ -1117,16 +1173,22 @@
         ctx.fillText(String(Math.ceil(roundTimer)).padStart(2, '0'), viewW / 2, hudTop + (isPortrait ? 27 : 32));
 
         if (statePhase === 'intro' || statePhase === 'round_over') {
-          const bw = Math.min(viewW - 40, 560);
+          const bw = Math.min(viewW - 40, 580);
+          const bh = subBannerText ? 92 : 76;
           const bx = (viewW - bw) / 2;
-          const by = Math.max(hudTop + 70, floorScreenY - 190);
-          ctx.fillStyle = 'rgba(7, 9, 19, 0.78)';
-          ctx.fillRect(bx, by, bw, 76);
+          const by = Math.max(hudTop + 70, floorScreenY - 195);
+          ctx.fillStyle = 'rgba(7, 9, 19, 0.82)';
+          ctx.fillRect(bx, by, bw, bh);
           ctx.strokeStyle = '#ffe34d';
-          ctx.strokeRect(bx, by, bw, 76);
+          ctx.strokeRect(bx, by, bw, bh);
           ctx.font = `bold ${isPortrait ? 32 : 44}px VT323, monospace`;
           ctx.fillStyle = '#ffe34d';
-          ctx.fillText(bannerText, viewW / 2, by + 48);
+          ctx.fillText(bannerText, viewW / 2, by + 46);
+          if (subBannerText) {
+            ctx.font = `bold ${isPortrait ? 18 : 22}px VT323, monospace`;
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillText(subBannerText, viewW / 2, by + 76);
+          }
         }
 
         rafId = requestAnimationFrame(tick);

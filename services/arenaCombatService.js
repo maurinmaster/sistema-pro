@@ -668,6 +668,15 @@ function validateMatchResultPayload(payload = {}, pendingSession = null) {
     };
 
     const parries = sanitizeInt(payload.parries, 80);
+    const checks = sanitizeInt(payload.checks, 500);
+    const combos = sanitizeInt(payload.combos, 500);
+    const counters = sanitizeInt(payload.counters, 500);
+    const dodges = sanitizeInt(payload.dodges, 500);
+    const perfectRounds = sanitizeInt(payload.perfect_rounds, 2);
+    const socos = sanitizeInt(payload.socos, 500);
+    const chutes = sanitizeInt(payload.chutes, 500);
+    const joelhos = sanitizeInt(payload.joelhos, 500);
+    const clinch = sanitizeInt(payload.clinch, 200);
     const criticos = sanitizeInt(payload.criticos, 120);
     const especiaisUsados = sanitizeInt(payload.especiais_usados, 20);
     const danoCausado = sanitizeInt(payload.dano_causado, 900);
@@ -683,6 +692,15 @@ function validateMatchResultPayload(payload = {}, pendingSession = null) {
             rounds_oponente: roundsPerdidos,
             duracao_segundos: duracao,
             parries,
+            checks,
+            combos,
+            counters,
+            dodges,
+            perfect_rounds: perfectRounds,
+            socos,
+            chutes,
+            joelhos,
+            clinch,
             criticos,
             especiais_usados: especiaisUsados,
             dano_causado: danoCausado
@@ -734,7 +752,7 @@ class ArenaCombatService {
                 id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
                 desafiante_id BIGINT UNSIGNED NOT NULL,
                 oponente_id BIGINT UNSIGNED NULL,
-                oponente_tipo ENUM('aluno', 'sparring_ia', 'boss_semanal') NOT NULL DEFAULT 'aluno',
+                oponente_tipo ENUM('aluno', 'sparring_ia', 'boss_semanal', 'torre') NOT NULL DEFAULT 'aluno',
                 vencedor_lado ENUM('desafiante', 'oponente') NOT NULL,
                 rounds_desafiante TINYINT UNSIGNED NOT NULL,
                 rounds_oponente TINYINT UNSIGNED NOT NULL,
@@ -808,8 +826,8 @@ class ArenaCombatService {
                 LIMIT 1
             `);
             const enumType = String(enumRows[0]?.COLUMN_TYPE || '').toLowerCase();
-            if (enumType && !enumType.includes('boss_semanal')) {
-                await pool.query("ALTER TABLE arena_partidas MODIFY COLUMN oponente_tipo ENUM('aluno', 'sparring_ia', 'boss_semanal') NOT NULL DEFAULT 'aluno'");
+            if (enumType && (!enumType.includes('boss_semanal') || !enumType.includes('torre'))) {
+                await pool.query("ALTER TABLE arena_partidas MODIFY COLUMN oponente_tipo ENUM('aluno', 'sparring_ia', 'boss_semanal', 'torre') NOT NULL DEFAULT 'aluno'");
             }
         } catch (migErr) {
             console.warn('[ArenaCombat] Aviso ao verificar colunas evolutivas:', migErr.message);

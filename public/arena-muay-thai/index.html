@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <title>Arena 8-Bit PRO COMBATE — Muay Thai</title>
 <link rel="stylesheet" href="/guia-interativo-muay-thai/fonts/fonts.css" />
-<link rel="stylesheet" href="/arena-muay-thai/css/arena.css?v=1.2" />
+<link rel="stylesheet" href="/arena-muay-thai/css/arena.css?v=1.3" />
 </head>
 <body>
 <div class="arena-shell">
@@ -66,9 +66,29 @@
           <button type="button" class="tab-btn active" data-lobby-tab="desafiar">⚔️ Desafiar Colegas</button>
           <button type="button" class="tab-btn" data-lobby-tab="revanches">🔥 Revanches <span id="revanchesCountBadge"></span></button>
           <button type="button" class="tab-btn" data-lobby-tab="ranking" id="tabRankingBtn">🏆 Ranking (30d)</button>
+          <button type="button" class="tab-btn" data-lobby-tab="maestria">🏅 Maestria &amp; Visual</button>
         </div>
 
         <div id="tab-desafiar">
+          <div class="belt-banner" id="beltChampionBanner" style="display: none;">
+            <div style="display: flex; align-items: center; gap: 10px; flex: 1; min-width: 210px;">
+              <div id="beltChampionAvatar"></div>
+              <div>
+                <strong id="beltChampionTitle" style="font-size: 14px; color: #fde047; display: block;">👑 Rei do Ringue — Cinturão da Academia</strong>
+                <span id="beltChampionInfo" style="font-size: 12px; color: #f8fafc;">Cinturão vago! Vença uma luta PvP para conquistar!</span>
+              </div>
+            </div>
+            <button type="button" class="btn-8bit primary" id="btnChallengeBeltHolder" style="display: none;">👑 Desafiar Campeão</button>
+          </div>
+
+          <div class="tower-banner" id="towerArcadeBanner">
+            <div style="flex: 1; min-width: 200px;">
+              <strong style="font-size: 14px; color: #c4b5fd; display: block;">🏯 Torre do Tatame (Arcade 5 Andares)</strong>
+              <span id="towerPersonalBest" style="font-size: 12px; color: #cbd5e1;">Enfrente 5 adversários em sequência sem descanso total!</span>
+            </div>
+            <button type="button" class="btn-8bit cyan" id="btnStartTower">🏯 Subir Torre</button>
+          </div>
+
           <div class="boss-banner" id="weeklyBossBanner" style="display: none;">
             <div style="flex: 1; min-width: 200px;">
               <strong id="weeklyBossTitle" style="font-size: 14px; color: #fecaca; display: block;">👑 Desafio do Professor — Boss Semanal</strong>
@@ -98,6 +118,34 @@
             ⚖️ <strong>Ranking Justo (30 dias):</strong> Vencer lutadores <strong>sem avaliação</strong> (+4 pts) ou <strong>mais fracos</strong> (+6 a +14 pts) vale menos pontos. Desafie atletas avaliados e mais fortes (até <strong>+30 pts</strong>) para subir mais rápido!
           </div>
           <div class="opponents-list" id="rankingList"></div>
+
+          <h4 class="ranking-subhead">🏯 Recordes — Torre do Tatame</h4>
+          <div class="opponents-list" id="towerRankingList" style="max-height: 210px;"></div>
+
+          <h4 class="ranking-subhead">🏛️ Hall da Fama — Temporadas Arquivadas</h4>
+          <div class="opponents-list" id="hallOfFameList" style="max-height: 220px;"></div>
+        </div>
+
+        <div id="tab-maestria" style="display: none;">
+          <div class="maestria-section">
+            <h4 class="ranking-subhead" style="margin-top:0;">🏅 Títulos de Maestria Técnica</h4>
+            <div class="mastery-grid" id="masteryTitlesGrid"></div>
+          </div>
+          <div class="maestria-section">
+            <h4 class="ranking-subhead">🩳 Shorts de Muay Thai Desbloqueáveis</h4>
+            <div class="cosmetic-grid" id="cosmeticShortsGrid"></div>
+          </div>
+          <div class="maestria-section">
+            <h4 class="ranking-subhead">🏟️ Cenários / Ringues</h4>
+            <div class="cosmetic-grid" id="cosmeticStagesGrid"></div>
+          </div>
+          <div class="maestria-section">
+            <h4 class="ranking-subhead">💬 Frase de Vitória no KO</h4>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <input type="text" id="inputVictoryQuote" class="search-input" maxlength="60" placeholder="Ex: Respeita o tatame PRO COMBATE!" style="margin:0;flex:1;min-width:200px;">
+              <button type="button" class="btn-8bit cyan" id="btnSaveVictoryQuote">Salvar Frase</button>
+            </div>
+          </div>
         </div>
       </main>
     </div>
@@ -110,12 +158,14 @@
         <div>
           <canvas id="vsPlayerCanvas" width="96" height="96" style="background:#090d18;border:2px solid #38bdf8;border-radius:12px;image-rendering:pixelated;"></canvas>
           <h3 id="vsPlayerName" style="margin: 8px 0 2px 0;">Você</h3>
+          <div id="vsPlayerTitle" style="font-size: 11px; font-weight: 800; color: #fde047; margin-bottom: 2px;"></div>
           <small id="vsPlayerMeta" style="color: var(--cyan);"></small>
         </div>
         <div class="vs-word">VS</div>
         <div>
           <canvas id="vsOpponentCanvas" width="96" height="96" style="background:#090d18;border:2px solid #ef4444;border-radius:12px;image-rendering:pixelated;"></canvas>
           <h3 id="vsOpponentName" style="margin: 8px 0 2px 0;">Oponente</h3>
+          <div id="vsOpponentTitle" style="font-size: 11px; font-weight: 800; color: #fca5a5; margin-bottom: 2px;"></div>
           <small id="vsOpponentMeta" style="color: #fca5a5;"></small>
         </div>
       </div>
@@ -180,6 +230,8 @@
       <h2 class="result-banner win" id="resultTitle">VITÓRIA!</h2>
       <p id="resultScoreText" style="margin: 0; font-size: 15px; color: #cbd5e1;">2 x 0</p>
       <div id="resultRankingBanner" class="result-ranking-banner" style="display:none;"></div>
+      <div id="resultBeltBanner" class="result-ranking-banner" style="display:none;background:rgba(250,204,21,0.16);border-color:rgba(250,204,21,0.5);color:#fde047;"></div>
+      <div id="resultTitlesBanner" class="result-ranking-banner" style="display:none;background:rgba(168,85,247,0.18);border-color:rgba(192,132,252,0.5);color:#e9d5ff;"></div>
       <div id="resultBossBanner" style="display:none;margin:10px auto 0 auto;padding:7px 12px;border-radius:10px;background:rgba(250,204,21,0.16);border:1px solid rgba(250,204,21,0.5);color:#ffe34d;font-size:12.5px;font-weight:800;max-width:420px;">
         👑 Você derrotou o Desafio Semanal do Professor!
       </div>
@@ -214,8 +266,8 @@
 </div>
 
 <script src="/arena-muay-thai/js/sound.js?v=1.0"></script>
-<script src="/arena-muay-thai/js/sprites.js?v=1.0"></script>
-<script src="/arena-muay-thai/js/engine.js?v=1.0"></script>
-<script src="/arena-muay-thai/js/lobby.js?v=1.2"></script>
+<script src="/arena-muay-thai/js/sprites.js?v=1.1"></script>
+<script src="/arena-muay-thai/js/engine.js?v=1.1"></script>
+<script src="/arena-muay-thai/js/lobby.js?v=1.3"></script>
 </body>
 </html>

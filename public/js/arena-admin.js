@@ -31,6 +31,7 @@ const ArenaAdminModule = {
         });
 
         document.getElementById('btn-admin-salvar-arena')?.addEventListener('click', () => this.saveArenaConfig());
+        document.getElementById('btn-admin-encerrar-temporada')?.addEventListener('click', () => this.encerrarTemporada());
 
         document.getElementById('btn-admin-abrir-arena')?.addEventListener('click', () => {
             if (this.arenaConfig && !this.arenaConfig.arena_ativo) {
@@ -115,6 +116,66 @@ const ArenaAdminModule = {
         if (infoEl) {
             const oppText = limiteOpp === 0 ? 'sem limite por colega' : `${limiteOpp} luta(s)/dia por colega`;
             infoEl.textContent = `${totalLutas} luta(s) no histórico (${lutasHoje} hoje) • Limite PvP: ${oppText} • Boss Semanal: ${bossAtivo ? `${bossNome} (Nv.${bossNivel})` : 'Desativado'}`;
+        }
+
+        const beltInfoEl = document.getElementById('admin-arena-belt-info');
+        if (beltInfoEl) {
+            const c = cfg.cinturao?.campeao;
+            beltInfoEl.textContent = c
+                ? `👑 Cinturão atual: ${c.nome_curto} (${Number(cfg.cinturao?.defesas || 0)} defesa(s))`
+                : '👑 Cinturão da Academia vago — aguardando o primeiro vencedor PvP.';
+        }
+
+        const btnEndSeason = document.getElementById('btn-admin-encerrar-temporada');
+        if (btnEndSeason) {
+            btnEndSeason.style.display = isAdmin ? 'inline-flex' : 'none';
+        }
+        const inputSeason = document.getElementById('cfg-arena-temporada-nome');
+        if (inputSeason) {
+            inputSeason.disabled = !isAdmin;
+        }
+        this.renderHallOfFame(cfg.hall_da_fama || []);
+    },
+
+    renderHallOfFame(rows = []) {
+        const listEl = document.getElementById('admin-arena-hall-list');
+        if (!listEl) return;
+        if (!Array.isArray(rows) || rows.length === 0) {
+            listEl.innerHTML = '<div style="font-size:12px;color:var(--text-muted);">Nenhuma temporada encerrada ainda. Use o botão acima para congelar o pódio atual no Hall da Fama permanente.</div>';
+            return;
+        }
+        listEl.innerHTML = rows.map(h => `
+            <div style="padding:8px 12px;border-radius:8px;background:rgba(15,23,42,0.65);border:1px solid rgba(250,204,21,0.28);font-size:12.5px;">
+                <strong style="color:#fde047;">🏛️ ${UI.escapeHtml(h.temporada_nome)}</strong>
+                <span style="color:var(--text-muted);margin-left:8px;">
+                    🥇 ${UI.escapeHtml(h.campeao_nome)} (${Number(h.campeao_pontos || 0)} pts)
+                    ${h.vice_nome ? ` • 🥈 ${UI.escapeHtml(h.vice_nome)} (${Number(h.vice_pontos || 0)})` : ''}
+                    ${h.terceiro_nome ? ` • 🥉 ${UI.escapeHtml(h.terceiro_nome)} (${Number(h.terceiro_pontos || 0)})` : ''}
+                </span>
+            </div>
+        `).join('');
+    },
+
+    async encerrarTemporada() {
+        const isAdmin = String(API.getUser()?.cargo || '').toLowerCase() === 'admin';
+        if (!isAdmin) {
+            UI.showToast('Somente administradores podem encerrar temporadas.', 'warning');
+            return;
+        }
+        const input = document.getElementById('cfg-arena-temporada-nome');
+        const temporada_nome = input ? input.value.trim() : '';
+        try {
+            const res = await API.post('/arena/temporadas/encerrar', { temporada_nome });
+            if (!res?.success) {
+                throw new Error(res?.error || 'Falha ao encerrar temporada.');
+            }
+            if (input) input.value = '';
+            if (res.data?.hall_da_fama) {
+                this.renderHallOfFame(res.data.hall_da_fama);
+            }
+            UI.showToast(res.message || 'Temporada arquivada no Hall da Fama!', 'success');
+        } catch (err) {
+            UI.showToast(err.message || 'Erro ao arquivar temporada.', 'error');
         }
     },
 

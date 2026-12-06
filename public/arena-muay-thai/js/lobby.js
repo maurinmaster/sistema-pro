@@ -84,6 +84,7 @@
   let activeLobbyTab = 'desafiar';
   let activeMatch = null;
   let lastOpponentUsed = null;
+  let towerState = null;
   let engineCtrl = null;
 
   const screens = {
@@ -201,11 +202,53 @@
     if (prevCanvas) {
       const pctx = prevCanvas.getContext('2d');
       pctx.clearRect(0, 0, 72, 72);
-      drawPixelFighter(pctx, { x: 36, y: 62, dir: 1, scale: 1.4, prajiedCor: p.prajied_cor, luvaCor: p.luva_cor, tomPele: p.tom_pele, genero: p.genero, showMongkon: true, emRitmoTreino: p.em_ritmo_treino });
+      drawPixelFighter(pctx, {
+        x: 36, y: 62, dir: 1, scale: 1.4,
+        prajiedCor: p.prajied_cor, luvaCor: p.luva_cor, tomPele: p.tom_pele, genero: p.genero,
+        showMongkon: true, emRitmoTreino: p.em_ritmo_treino,
+        shortEstilo: p.short_equipado || 'padrao', isBeltHolder: Boolean(p.is_belt_holder)
+      });
     }
 
     const revCount = (lobbyData.revanches || []).filter(r => !r.visto).length;
     document.getElementById('revanchesCountBadge').textContent = revCount > 0 ? `(${revCount})` : '';
+
+    const beltBanner = document.getElementById('beltChampionBanner');
+    if (beltBanner) {
+      beltBanner.style.display = 'flex';
+      const champ = lobbyData.cinturao;
+      const beltAvatarEl = document.getElementById('beltChampionAvatar');
+      const beltBtn = document.getElementById('btnChallengeBeltHolder');
+      if (champ && champ.id) {
+        if (beltAvatarEl) beltAvatarEl.innerHTML = renderAvatarHtml(champ.foto_url, champ.nome_curto, champ.prajied_cor || '#ffe34d', true);
+        document.getElementById('beltChampionTitle').textContent = `👑 Rei do Ringue: ${champ.nome_curto} (${Number(champ.defesas || 0)} defesa(s))`;
+        document.getElementById('beltChampionInfo').textContent = champ.id === p.id
+          ? 'Você é o atual Campeão do Cinturão da Academia!'
+          : `${champ.prajied_nome} • Derrote-o no PvP para tomar o Cinturão!`;
+        if (beltBtn) {
+          if (champ.id !== p.id && !lobbyData.is_staff_preview) {
+            beltBtn.style.display = 'inline-block';
+            beltBtn.setAttribute('data-challenge-id', String(champ.id));
+          } else {
+            beltBtn.style.display = 'none';
+          }
+        }
+      } else {
+        if (beltAvatarEl) beltAvatarEl.innerHTML = '';
+        document.getElementById('beltChampionTitle').textContent = '👑 Cinturão da Academia — VAGO';
+        document.getElementById('beltChampionInfo').textContent = 'Vença a primeira luta PvP para conquistar o Cinturão dourado!';
+        if (beltBtn) beltBtn.style.display = 'none';
+      }
+    }
+
+    const towerBestEl = document.getElementById('towerPersonalBest');
+    if (towerBestEl) {
+      const bestAndar = Number(p.torre_melhor_andar || 0);
+      const bestTempo = Number(p.torre_melhor_tempo_seg || 0);
+      towerBestEl.textContent = bestAndar > 0
+        ? `Seu recorde: Andar ${bestAndar}/5 (${bestTempo}s) • Recupere +35% HP por vitória!`
+        : 'Enfrente 5 adversários em sequência sem descanso total! Desbloqueia visuais exclusivos.';
+    }
 
     const regras = lobbyData.regras || {};
     const sparringBanner = document.getElementById('sparringBanner');
@@ -273,6 +316,9 @@
     renderOpponentsList();
     renderRevanchesList();
     renderRankingList();
+    renderTowerRankingList();
+    renderHallOfFameList();
+    renderMasteryAndCosmetics();
   }
 
   function renderOpponentsList() {
@@ -316,20 +362,26 @@
           btnLabel = '🔒 Limite';
         }
       }
+      const h2hTotal = Number(a.h2h?.total || 0);
+      const streak = Number(a.streak_atual || 0);
+      const bounty = Number(a.bounty_bonus || 0);
       return `
       <div class="opponent-row">
         <div class="opponent-left">
           ${renderAvatarHtml(a.foto_url, a.nome_curto || a.nome_completo, a.prajied_cor, false)}
           <div class="opponent-meta">
-            <strong>${escapeHtml(a.nome_curto)} ${a.em_ritmo_treino ? '🔥' : ''}</strong>
-            <div class="opponent-sub">${escapeHtml(a.prajied_nome)} • ${evalLabel} • IA: ${escapeHtml(a.estilo_ia)}</div>
+            <strong>${a.is_belt_holder ? '👑 ' : ''}${escapeHtml(a.nome_curto)} ${a.em_ritmo_treino ? '🔥' : ''}${a.is_maior_rival ? ' ⚔️Rival' : ''}</strong>
+            <div class="opponent-sub">${escapeHtml(a.prajied_nome)} • ${evalLabel} • IA: ${escapeHtml(a.estilo_ia)}${a.titulo_arena_equipado ? ` • 🏅 ${escapeHtml(a.titulo_arena_equipado)}` : ''}</div>
             <div class="mini-attrs">
               <span class="mini-attr-pill">FOR ${Number(a.pilares.forca).toFixed(0)}</span>
               <span class="mini-attr-pill">AGI ${Number(a.pilares.agilidade).toFixed(0)}</span>
               <span class="mini-attr-pill">DES ${Number(a.pilares.destreza).toFixed(0)}</span>
               <span class="mini-attr-pill">VIT ${Number(a.pilares.vitalidade).toFixed(0)}</span>
               <span class="mini-attr-pill">INT ${Number(a.pilares.inteligencia).toFixed(0)}</span>
-              ${pts > 0 ? `<span class="reward-pill ${rewardCls}">🏆 +${pts} pts</span>` : ''}
+              ${pts > 0 ? `<span class="reward-pill ${rewardCls}">🏆 +${pts}${bounty > 0 ? `+${bounty}` : ''} pts</span>` : ''}
+              ${h2hTotal > 0 ? `<span class="h2h-pill">Placar ${Number(a.h2h.vitorias)}x${Number(a.h2h.derrotas)}</span>` : ''}
+              ${streak >= 3 ? `<span class="streak-pill">🔥 ${streak} seguidas</span>` : ''}
+              ${a.dna_label ? `<span class="dna-pill">🧬 ${escapeHtml(a.dna_label)}</span>` : ''}
               ${blocked && blockLabel ? `<span class="blocked-pill">${escapeHtml(blockLabel)}</span>` : ''}
             </div>
           </div>
@@ -395,6 +447,144 @@
     `).join('');
   }
 
+  function renderTowerRankingList() {
+    const listEl = document.getElementById('towerRankingList');
+    if (!listEl || !lobbyData) return;
+    const rows = lobbyData.ranking_torre || [];
+    if (rows.length === 0) {
+      listEl.innerHTML = `<div style="padding:12px;text-align:center;color:#94a3b8;font-size:12.5px;">Nenhum atleta escalou a Torre do Tatame ainda. Seja o primeiro!</div>`;
+      return;
+    }
+    listEl.innerHTML = rows.map(t => `
+      <div class="opponent-row">
+        <div class="opponent-left">
+          <span class="pixel-font" style="font-size:22px;color:${t.posicao === 1 ? '#ffe34d' : '#94a3b8'};min-width:26px;">#${Number(t.posicao)}</span>
+          ${renderAvatarHtml(t.foto_url, t.nome_curto, t.prajied_cor, true)}
+          <div class="opponent-meta">
+            <strong>${escapeHtml(t.nome_curto)}</strong>
+            <div class="opponent-sub">${escapeHtml(t.prajied_nome)} • Melhor marca em ${Number(t.torre_melhor_tempo_seg || 0)}s</div>
+          </div>
+        </div>
+        <div class="ranking-score-col">
+          <strong>Andar ${Number(t.torre_melhor_andar || 0)}/5</strong>
+          <small style="color:#c4b5fd;">${Number(t.torre_melhor_andar) >= 5 ? '🏆 Zerou' : 'Em progresso'}</small>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function renderHallOfFameList() {
+    const listEl = document.getElementById('hallOfFameList');
+    if (!listEl || !lobbyData) return;
+    const rows = lobbyData.hall_da_fama || [];
+    if (rows.length === 0) {
+      listEl.innerHTML = `<div style="padding:12px;text-align:center;color:#94a3b8;font-size:12.5px;">O Hall da Fama será preenchido ao encerramento da temporada atual.</div>`;
+      return;
+    }
+    listEl.innerHTML = rows.map(h => `
+      <div class="hall-fama-card">
+        <strong style="color:#ffe34d;font-size:13.5px;">🏛️ ${escapeHtml(h.temporada_nome)}</strong>
+        <div class="opponent-sub" style="margin-top:4px;color:#e2e8f0;">
+          🥇 ${escapeHtml(h.campeao_nome)} (${Number(h.campeao_pontos || 0)} pts)
+          ${h.vice_nome ? ` • 🥈 ${escapeHtml(h.vice_nome)} (${Number(h.vice_pontos || 0)})` : ''}
+          ${h.terceiro_nome ? ` • 🥉 ${escapeHtml(h.terceiro_nome)} (${Number(h.terceiro_pontos || 0)})` : ''}
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function renderMasteryAndCosmetics() {
+    if (!lobbyData || !lobbyData.player) return;
+    const p = lobbyData.player;
+    const titles = Array.isArray(p.maestria_titulos) ? p.maestria_titulos : [];
+    const cos = p.cosmeticos || { shorts: [], ringues: [] };
+
+    const titlesGrid = document.getElementById('masteryTitlesGrid');
+    if (titlesGrid) {
+      titlesGrid.innerHTML = titles.map(t => {
+        const equipped = p.titulo_arena_equipado === t.id;
+        return `
+          <div class="mastery-card ${t.desbloqueado ? 'unlocked' : ''} ${equipped ? 'equipped' : ''}">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <strong style="color:${t.desbloqueado ? '#ffe34d' : '#cbd5e1'};font-size:13px;">${t.desbloqueado ? '🏅' : '🔒'} ${escapeHtml(t.nome)}</strong>
+              <small style="color:#94a3b8;font-weight:800;">${Number(t.atual)}/${Number(t.meta)}</small>
+            </div>
+            <span style="font-size:11.5px;color:#94a3b8;">${escapeHtml(t.descricao)}</span>
+            ${t.desbloqueado
+              ? `<button type="button" class="btn-8bit ${equipped ? 'cyan' : ''}" data-equip-title="${escapeHtml(t.id)}" style="margin-top:4px;">${equipped ? '✅ Equipado' : 'Equipar Título'}</button>`
+              : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    const shortsGrid = document.getElementById('cosmeticShortsGrid');
+    if (shortsGrid) {
+      shortsGrid.innerHTML = (cos.shorts || []).map(s => {
+        const equipped = (p.short_equipado || 'padrao') === s.id;
+        return `
+          <div class="cosmetic-card ${equipped ? 'equipped' : ''} ${s.desbloqueado ? '' : 'locked'}">
+            <strong style="color:#f8fafc;">${s.desbloqueado ? '🩳' : '🔒'} ${escapeHtml(s.nome)}</strong>
+            <span style="font-size:11px;color:#94a3b8;">${escapeHtml(s.desbloqueado ? s.descricao : s.requisito)}</span>
+            ${s.desbloqueado
+              ? `<button type="button" class="btn-8bit ${equipped ? 'cyan' : ''}" data-equip-short="${escapeHtml(s.id)}">${equipped ? '✅ Em uso' : 'Vestir Short'}</button>`
+              : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    const stagesGrid = document.getElementById('cosmeticStagesGrid');
+    if (stagesGrid) {
+      stagesGrid.innerHTML = (cos.ringues || []).map(r => {
+        const equipped = (p.ringue_equipado || 'tatame') === r.id;
+        return `
+          <div class="cosmetic-card ${equipped ? 'equipped' : ''} ${r.desbloqueado ? '' : 'locked'}">
+            <strong style="color:#f8fafc;">${r.desbloqueado ? '🏟️' : '🔒'} ${escapeHtml(r.nome)}</strong>
+            <span style="font-size:11px;color:#94a3b8;">${escapeHtml(r.desbloqueado ? r.descricao : r.requisito)}</span>
+            ${r.desbloqueado
+              ? `<button type="button" class="btn-8bit ${equipped ? 'cyan' : ''}" data-equip-stage="${escapeHtml(r.id)}">${equipped ? '✅ Ativo' : 'Selecionar Ringue'}</button>`
+              : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    const quoteInput = document.getElementById('inputVictoryQuote');
+    if (quoteInput) quoteInput.value = p.frase_vitoria || '';
+  }
+
+  async function savePersonalization(overrides = {}) {
+    if (!lobbyData || !lobbyData.player || lobbyData.is_staff_preview) return;
+    const p = lobbyData.player;
+    const quoteInput = document.getElementById('inputVictoryQuote');
+    const payload = {
+      short_equipado: overrides.short_equipado ?? p.short_equipado ?? 'padrao',
+      ringue_equipado: overrides.ringue_equipado ?? p.ringue_equipado ?? 'tatame',
+      titulo_arena_equipado: overrides.titulo_arena_equipado !== undefined
+        ? overrides.titulo_arena_equipado
+        : (p.titulo_arena_equipado || null),
+      frase_vitoria: overrides.frase_vitoria !== undefined
+        ? overrides.frase_vitoria
+        : (quoteInput ? quoteInput.value : p.frase_vitoria)
+    };
+    try {
+      const res = await apiRequest('/api/aluno/arena/personalizar', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      if (res.data) {
+        lobbyData.player.short_equipado = res.data.short_equipado;
+        lobbyData.player.ringue_equipado = res.data.ringue_equipado;
+        lobbyData.player.titulo_arena_equipado = res.data.titulo_arena_equipado;
+        lobbyData.player.frase_vitoria = res.data.frase_vitoria;
+        renderLobby();
+      }
+    } catch (err) {
+      alert(err.message || 'Não foi possível salvar personalização.');
+    }
+  }
+
   async function prepareVsMatch(target) {
     lastOpponentUsed = target;
     try {
@@ -412,18 +602,33 @@
 
   function renderVsScreen(match) {
     const { player, opponent, ai_profile } = match;
-    document.getElementById('vsPlayerName').textContent = `${player.nome_curto}${player.em_ritmo_treino ? ' 🔥' : ''}`;
+    document.getElementById('vsPlayerName').textContent = `${player.is_belt_holder ? '👑 ' : ''}${player.nome_curto}${player.em_ritmo_treino ? ' 🔥' : ''}`;
+    const pTitleEl = document.getElementById('vsPlayerTitle');
+    if (pTitleEl) pTitleEl.textContent = player.titulo_arena_label ? `🏅 ${player.titulo_arena_label}` : '';
     document.getElementById('vsPlayerMeta').textContent = `${player.prajied_nome} • Rank ${player.rank} • ${player.especial_assinatura?.nome || 'Especial'}`;
-    document.getElementById('vsOpponentName').textContent = `${opponent.nome_curto}${opponent.is_boss_semanal ? ' 👑' : (opponent.em_ritmo_treino ? ' 🔥' : '')}`;
-    document.getElementById('vsOpponentMeta').textContent = `${opponent.prajied_nome} • IA: ${ai_profile.estilo_label}`;
+
+    document.getElementById('vsOpponentName').textContent = `${opponent.is_belt_holder ? '👑 ' : ''}${opponent.nome_curto}${opponent.is_boss_semanal ? ' 👑' : (opponent.em_ritmo_treino ? ' 🔥' : '')}`;
+    const oTitleEl = document.getElementById('vsOpponentTitle');
+    if (oTitleEl) oTitleEl.textContent = opponent.titulo_arena_label ? `🏅 ${opponent.titulo_arena_label}` : '';
+    document.getElementById('vsOpponentMeta').textContent = `${opponent.prajied_nome} • IA: ${ai_profile.estilo_label}${ai_profile.dna_label ? ` (${ai_profile.dna_label})` : ''}`;
 
     const c1 = document.getElementById('vsPlayerCanvas').getContext('2d');
     c1.clearRect(0, 0, 96, 96);
-    drawPixelFighter(c1, { x: 48, y: 84, dir: 1, scale: 1.9, prajiedCor: player.prajied_cor, luvaCor: player.luva_cor, tomPele: player.tom_pele, genero: player.genero, showMongkon: true, emRitmoTreino: player.em_ritmo_treino });
+    drawPixelFighter(c1, {
+      x: 48, y: 84, dir: 1, scale: 1.9,
+      prajiedCor: player.prajied_cor, luvaCor: player.luva_cor, tomPele: player.tom_pele, genero: player.genero,
+      showMongkon: true, emRitmoTreino: player.em_ritmo_treino,
+      shortEstilo: player.short_equipado || 'padrao', isBeltHolder: Boolean(player.is_belt_holder)
+    });
 
     const c2 = document.getElementById('vsOpponentCanvas').getContext('2d');
     c2.clearRect(0, 0, 96, 96);
-    drawPixelFighter(c2, { x: 48, y: 84, dir: -1, scale: 1.9, prajiedCor: opponent.prajied_cor, luvaCor: opponent.luva_cor, tomPele: opponent.tom_pele, genero: opponent.genero, showMongkon: true, emRitmoTreino: opponent.em_ritmo_treino });
+    drawPixelFighter(c2, {
+      x: 48, y: 84, dir: -1, scale: 1.9,
+      prajiedCor: opponent.prajied_cor, luvaCor: opponent.luva_cor, tomPele: opponent.tom_pele, genero: opponent.genero,
+      showMongkon: true, emRitmoTreino: opponent.em_ritmo_treino,
+      shortEstilo: opponent.short_equipado || 'padrao', isBeltHolder: Boolean(opponent.is_belt_holder)
+    });
 
     document.getElementById('vsCompareList').innerHTML = PILLAR_UI.map(p => {
       const pv = Number(player.pilares[p.key] || 0);
@@ -440,7 +645,114 @@
     }).join('');
   }
 
-  async function handleMatchComplete({ match_token, rounds_vencidos, rounds_perdidos, duracao_segundos, venceu, telemetry }) {
+  async function startTowerRun() {
+    try {
+      const res = await apiRequest('/api/aluno/arena/torre/iniciar', { method: 'POST', body: '{}' });
+      const data = res.data;
+      towerState = {
+        torre_token: data.torre_token,
+        player: data.player,
+        andares: data.andares || [],
+        floorIndex: 0,
+        hpRatio: 1,
+        startAtMs: Date.now(),
+        agg: { parries: 0, checks: 0, combos: 0, counters: 0, dodges: 0, perfect_rounds: 0, criticos: 0, especiais_usados: 0, dano_causado: 0 }
+      };
+      launchCurrentTowerFloor();
+    } catch (err) {
+      alert(err.message || 'Não foi possível iniciar a Torre do Tatame.');
+    }
+  }
+
+  function launchCurrentTowerFloor() {
+    if (!towerState || !towerState.andares[towerState.floorIndex]) return;
+    const floor = towerState.andares[towerState.floorIndex];
+    activeMatch = {
+      is_tower: true,
+      tower_floor: floor.andar,
+      roundsToWin: 1,
+      startHpRatio: towerState.hpRatio,
+      match_token: towerState.torre_token,
+      player: towerState.player,
+      opponent: floor.opponent,
+      ai_profile: floor.ai_profile
+    };
+    engineCtrl.startCombat(activeMatch);
+  }
+
+  async function finalizeTowerRun(floorsCleared) {
+    const t = towerState;
+    towerState = null;
+    const dur = Math.max(4, Math.min(900, Math.round((Date.now() - t.startAtMs) / 1000)));
+    document.getElementById('resultTitle').textContent = floorsCleared >= 5 ? 'TORRE CONQUISTADA!' : `TORRE: ANDAR ${floorsCleared}/5`;
+    document.getElementById('resultTitle').className = `result-banner ${floorsCleared >= 5 ? 'win' : 'lose'}`;
+    document.getElementById('resultScoreText').textContent = `${floorsCleared} andar(es) vencido(s) em ${dur}s`;
+    document.getElementById('resParries').textContent = String(t.agg.parries);
+    document.getElementById('resChecks').textContent = String(t.agg.checks);
+    document.getElementById('resCombos').textContent = String(t.agg.combos);
+    document.getElementById('resCounters').textContent = String(t.agg.counters);
+    document.getElementById('resDodges').textContent = String(t.agg.dodges);
+    document.getElementById('resCrits').textContent = String(t.agg.criticos);
+    document.getElementById('resSpecials').textContent = String(t.agg.especiais_usados);
+    document.getElementById('resDamage').textContent = String(t.agg.dano_causado);
+    const rankBannerEl = document.getElementById('resultRankingBanner');
+    const beltBannerEl = document.getElementById('resultBeltBanner');
+    const titlesBannerEl = document.getElementById('resultTitlesBanner');
+    if (rankBannerEl) rankBannerEl.style.display = 'none';
+    if (beltBannerEl) beltBannerEl.style.display = 'none';
+    if (titlesBannerEl) titlesBannerEl.style.display = 'none';
+    document.getElementById('resultBossBanner').style.display = 'none';
+    document.getElementById('resultTrainingTip').textContent = 'Salvando escalada na Torre do Tatame...';
+    showScreen('result');
+
+    try {
+      const res = await apiRequest('/api/aluno/arena/torre/finalizar', {
+        method: 'POST',
+        body: JSON.stringify({
+          torre_token: t.torre_token,
+          andar_alcancado: floorsCleared,
+          duracao_segundos: dur,
+          ...t.agg
+        })
+      });
+      if (rankBannerEl) {
+        rankBannerEl.textContent = res.data?.novo_recorde
+          ? `🏯 NOVO RECORDE NA TORRE! Andar ${floorsCleared}/5 (${dur}s)`
+          : `🏯 Torre encerrada no andar ${floorsCleared}/5 (${dur}s)`;
+        rankBannerEl.style.display = 'block';
+      }
+      if (titlesBannerEl && Array.isArray(res.data?.novos_titulos) && res.data.novos_titulos.length > 0) {
+        titlesBannerEl.textContent = `🏅 Novo(s) Título(s) desbloqueado(s): ${res.data.novos_titulos.map(x => x.nome).join(', ')}`;
+        titlesBannerEl.style.display = 'block';
+      }
+      document.getElementById('resultTrainingTip').textContent = floorsCleared >= 5
+        ? 'Incrível! Você venceu todos os 5 andares da Torre do Tatame!'
+        : 'Use check de canela, parry e combos rápidos para chegar ao 5º andar sem perder vida!';
+    } catch (err) {
+      document.getElementById('resultTrainingTip').textContent = err.message || 'Torre encerrada.';
+    }
+  }
+
+  async function handleMatchComplete({ match_token, rounds_vencidos, rounds_perdidos, duracao_segundos, venceu, remaining_hp_ratio, telemetry }) {
+    if (activeMatch && activeMatch.is_tower && towerState) {
+      ['parries', 'checks', 'combos', 'counters', 'dodges', 'perfect_rounds', 'criticos', 'especiais_usados', 'dano_causado'].forEach(k => {
+        towerState.agg[k] += Number(telemetry[k] || 0);
+      });
+      if (venceu) {
+        const cleared = towerState.floorIndex + 1;
+        if (cleared >= towerState.andares.length) {
+          await finalizeTowerRun(5);
+          return;
+        }
+        towerState.floorIndex++;
+        towerState.hpRatio = Math.min(1, Math.max(0.2, Number(remaining_hp_ratio || 0.5) + 0.35));
+        launchCurrentTowerFloor();
+        return;
+      }
+      await finalizeTowerRun(towerState.floorIndex);
+      return;
+    }
+
     document.getElementById('resultTitle').textContent = venceu ? 'VITÓRIA!' : 'DERROTA!';
     document.getElementById('resultTitle').className = `result-banner ${venceu ? 'win' : 'lose'}`;
     document.getElementById('resultScoreText').textContent = `${rounds_vencidos} x ${rounds_perdidos} (${duracao_segundos}s)`;
@@ -454,7 +766,11 @@
     document.getElementById('resDamage').textContent = String(telemetry.dano_causado);
     document.getElementById('resultBossBanner').style.display = 'none';
     const rankBannerEl = document.getElementById('resultRankingBanner');
+    const beltBannerEl = document.getElementById('resultBeltBanner');
+    const titlesBannerEl = document.getElementById('resultTitlesBanner');
     if (rankBannerEl) rankBannerEl.style.display = 'none';
+    if (beltBannerEl) beltBannerEl.style.display = 'none';
+    if (titlesBannerEl) titlesBannerEl.style.display = 'none';
     document.getElementById('resultTrainingTip').textContent = 'Salvando luta e analisando atributos...';
     showScreen('result');
 
@@ -467,6 +783,15 @@
           rounds_perdidos,
           duracao_segundos,
           parries: telemetry.parries,
+          checks: telemetry.checks,
+          combos: telemetry.combos,
+          counters: telemetry.counters,
+          dodges: telemetry.dodges,
+          perfect_rounds: telemetry.perfect_rounds,
+          socos: telemetry.socos,
+          chutes: telemetry.chutes,
+          joelhos: telemetry.joelhos,
+          clinch: telemetry.clinch,
           criticos: telemetry.criticos,
           especiais_usados: telemetry.especiais_usados,
           dano_causado: telemetry.dano_causado
@@ -475,10 +800,27 @@
       document.getElementById('resultTrainingTip').textContent = res.data?.dica_treino || 'Continue treinando no tatame para elevar seus atributos RPG!';
       if (rankBannerEl && res.data?.motivo_pontuacao) {
         const ptsGanhos = Number(res.data?.pontos_ranking_ganhos || 0);
+        const bounty = Number(res.data?.bounty_bonus || 0);
         rankBannerEl.textContent = ptsGanhos > 0
-          ? `🏆 +${ptsGanhos} pts no Ranking — ${res.data.motivo_pontuacao}`
+          ? `🏆 +${ptsGanhos} pts no Ranking${bounty > 0 ? ` (+${bounty} bônus por quebrar sequência!)` : ''} — ${res.data.motivo_pontuacao}`
           : `⚖️ ${res.data.motivo_pontuacao}`;
         rankBannerEl.style.display = 'block';
+      }
+      if (beltBannerEl && res.data?.cinturao_evento) {
+        const beltMsgs = {
+          conquistou_vago: '👑 VOCÊ CONQUISTOU O CINTURÃO DA ACADEMIA!',
+          tomou_cinturao: '👑 NOVO REI DO RINGUE! Você tomou o Cinturão da Academia!',
+          defendeu_cinturao: '👑 Você defendeu com sucesso o Cinturão da Academia!',
+          perdeu_cinturao: '⚠️ Você perdeu o Cinturão da Academia! Peça revanche!'
+        };
+        if (beltMsgs[res.data.cinturao_evento]) {
+          beltBannerEl.textContent = beltMsgs[res.data.cinturao_evento];
+          beltBannerEl.style.display = 'block';
+        }
+      }
+      if (titlesBannerEl && Array.isArray(res.data?.novos_titulos) && res.data.novos_titulos.length > 0) {
+        titlesBannerEl.textContent = `🏅 Novo(s) Título(s) de Maestria desbloqueado(s): ${res.data.novos_titulos.map(x => x.nome).join(', ')}`;
+        titlesBannerEl.style.display = 'block';
       }
       if (res.data?.boss_vencido_agora) {
         document.getElementById('resultBossBanner').style.display = 'block';
@@ -532,6 +874,7 @@
       document.getElementById('tab-desafiar').style.display = activeLobbyTab === 'desafiar' ? 'block' : 'none';
       document.getElementById('tab-revanches').style.display = activeLobbyTab === 'revanches' ? 'block' : 'none';
       document.getElementById('tab-ranking').style.display = activeLobbyTab === 'ranking' ? 'block' : 'none';
+      document.getElementById('tab-maestria').style.display = activeLobbyTab === 'maestria' ? 'block' : 'none';
     });
   });
 
@@ -551,6 +894,33 @@
   document.getElementById('btnStartWeeklyBoss').addEventListener('click', () => {
     prepareVsMatch({ oponente_tipo: 'boss_semanal' });
   });
+  document.getElementById('btnStartTower')?.addEventListener('click', () => {
+    startTowerRun();
+  });
+  document.getElementById('btnChallengeBeltHolder')?.addEventListener('click', (e) => {
+    const oid = Number(e.currentTarget.getAttribute('data-challenge-id'));
+    if (oid > 0) prepareVsMatch({ oponente_tipo: 'aluno', oponente_id: oid });
+  });
+
+  document.getElementById('tab-maestria')?.addEventListener('click', (e) => {
+    const tBtn = e.target.closest('[data-equip-title]');
+    if (tBtn) {
+      savePersonalization({ titulo_arena_equipado: tBtn.getAttribute('data-equip-title') });
+      return;
+    }
+    const sBtn = e.target.closest('[data-equip-short]');
+    if (sBtn) {
+      savePersonalization({ short_equipado: sBtn.getAttribute('data-equip-short') });
+      return;
+    }
+    const rBtn = e.target.closest('[data-equip-stage]');
+    if (rBtn) {
+      savePersonalization({ ringue_equipado: rBtn.getAttribute('data-equip-stage') });
+    }
+  });
+  document.getElementById('btnSaveVictoryQuote')?.addEventListener('click', () => {
+    savePersonalization({});
+  });
 
   const delegateChallenge = (e) => {
     const btn = e.target.closest('[data-challenge-id]');
@@ -567,6 +937,8 @@
   document.getElementById('opponentsList').addEventListener('error', hideBrokenAvatar, true);
   document.getElementById('revanchesList').addEventListener('error', hideBrokenAvatar, true);
   document.getElementById('rankingList').addEventListener('error', hideBrokenAvatar, true);
+  document.getElementById('towerRankingList')?.addEventListener('error', hideBrokenAvatar, true);
+  document.getElementById('beltChampionBanner')?.addEventListener('error', hideBrokenAvatar, true);
 
   document.getElementById('opponentsList').addEventListener('click', delegateChallenge);
   document.getElementById('revanchesList').addEventListener('click', delegateChallenge);

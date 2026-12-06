@@ -4,12 +4,21 @@
     negra: { skin: '#8d5524', shadow: '#5e3512' }
   };
 
+  const SHORT_STYLES = {
+    padrao: { base: null, trim: '#f8fafc', stripe: null },
+    tailandes: { base: '#1d4ed8', trim: '#ef4444', stripe: '#f8fafc' },
+    tigre: { base: '#f97316', trim: '#0f172a', stripe: '#0f172a' },
+    preto_ouro: { base: '#111827', trim: '#facc15', stripe: '#eab308' },
+    campeao_dourado: { base: '#eab308', trim: '#b91c1c', stripe: '#fef08a' }
+  };
+
   function drawPixelFighter(ctx, cfg) {
     const {
       x, y, dir = 1, scale = 3.2,
       pose = 'idle', attackPhase = null,
       prajiedCor = '#e2e8f0', luvaCor = '#ef4444',
       tomPele = 'branca', genero = 'M', showMongkon = false, emRitmoTreino = false,
+      shortEstilo = 'padrao', isBeltHolder = false,
       isHurt = false, isStunned = false, isParryGlow = false,
       isExhausted = false, hpPct = 1, isDashing = false,
       telegraphWarning = false, animT = 0
@@ -21,7 +30,9 @@
 
     const skinSet = SKIN_COLORS[tomPele === 'negra' ? 'negra' : 'branca'];
     const skin = isHurt ? '#fca5a5' : skinSet.skin;
-    const shorts = luvaCor || '#ef4444';
+    const glove = luvaCor || '#ef4444';
+    const shortPalette = SHORT_STYLES[shortEstilo] || SHORT_STYLES.padrao;
+    const shorts = shortPalette.base || glove;
     const tired = isExhausted || hpPct < 0.30;
     const gingaRate = tired ? 4.2 : 6.5;
     const gingaSin = Math.sin(animT * gingaRate);
@@ -121,11 +132,22 @@
       ctx.fillRect(2 + stride, -13, 4, 13);
     }
 
-    // Short de Muay Thai
+    // Short de Muay Thai personalizado
     ctx.fillStyle = shorts;
     ctx.fillRect(-6 + torsoLean * 0.4, -18 + bob, 13, 6);
-    ctx.fillStyle = '#f8fafc';
+    ctx.fillStyle = shortPalette.trim;
     ctx.fillRect(-6 + torsoLean * 0.4, -18 + bob, 13, 2);
+    if (shortPalette.stripe) {
+      ctx.fillStyle = shortPalette.stripe;
+      ctx.fillRect(-5 + torsoLean * 0.4, -16 + bob, 2, 4);
+      ctx.fillRect(3 + torsoLean * 0.4, -16 + bob, 2, 4);
+    }
+    if (isBeltHolder) {
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(-6 + torsoLean * 0.4, -19 + bob, 13, 2);
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(-1 + torsoLean * 0.4, -20 + bob, 3, 3);
+    }
 
     // Tronco (+ top esportivo se feminino)
     ctx.fillStyle = skin;
@@ -171,7 +193,7 @@
     ctx.fillStyle = skin;
     if (pose === 'guard' || pose === 'check') {
       ctx.fillRect(3, -33 + bob + guardDrop, 4, 8);
-      ctx.fillStyle = isParryGlow ? '#38bdf8' : shorts;
+      ctx.fillStyle = isParryGlow ? '#38bdf8' : glove;
       ctx.fillRect(3, -35 + bob + guardDrop, 6, 6);
     } else if (pose === 'clinch') {
       ctx.fillRect(3 + torsoLean, -33 + bob, 10, 4);
@@ -180,39 +202,39 @@
     } else if (pose === 'guard_break') {
       ctx.fillRect(-10, -29 + bob, 5, 4);
       ctx.fillRect(6, -29 + bob, 5, 4);
-      ctx.fillStyle = shorts;
+      ctx.fillStyle = glove;
       ctx.fillRect(-12, -30 + bob, 5, 5);
       ctx.fillRect(9, -30 + bob, 5, 5);
     } else if (pose === 'jab' || pose === 'cross') {
       const isCross = pose === 'cross';
       if (attackPhase === 'windup') {
         ctx.fillRect(-4, -27 + bob, 7, 3);
-        ctx.fillStyle = shorts;
+        ctx.fillStyle = glove;
         ctx.fillRect(1, -29 + bob, 6, 5);
       } else if (attackPhase === 'recovery') {
         ctx.fillRect(3, -28 + bob, 7, 3);
-        ctx.fillStyle = shorts;
+        ctx.fillStyle = glove;
         ctx.fillRect(9, -29 + bob, 5, 5);
       } else {
         const reach = isCross ? 14 : 11;
         ctx.fillRect(3 + torsoLean, -28 + bob, reach, 3);
-        ctx.fillStyle = isCross ? '#fb923c' : shorts;
+        ctx.fillStyle = isCross ? '#fb923c' : glove;
         ctx.fillRect(2 + torsoLean + reach, -30 + bob, 6, 5);
       }
     } else if (pose === 'elbow' || pose === 'spinning_elbow') {
       if (attackPhase === 'windup') {
         ctx.fillRect(-3, -29 + bob, 7, 4);
-        ctx.fillStyle = shorts;
+        ctx.fillStyle = glove;
         ctx.fillRect(-4, -33 + bob, 5, 5);
       } else if (attackPhase === 'recovery') {
         ctx.fillRect(2, -30 + bob, 6, 4);
-        ctx.fillStyle = shorts;
+        ctx.fillStyle = glove;
         ctx.fillRect(4, -33 + bob, 5, 5);
       } else {
         ctx.fillRect(2 + torsoLean, -31 + bob, 10, 4);
         ctx.fillStyle = pose === 'spinning_elbow' ? '#c084fc' : '#f8fafc';
         ctx.fillRect(10 + torsoLean, -32 + bob, 4, 4);
-        ctx.fillStyle = shorts;
+        ctx.fillStyle = glove;
         ctx.fillRect(3 + torsoLean, -34 + bob, 5, 4);
       }
     } else if (pose === 'special' || pose === 'flying_knee') {
@@ -228,7 +250,7 @@
     } else {
       ctx.fillRect(-7 + torsoLean, -25 + bob + guardDrop * 0.5, 3, 5);
       ctx.fillRect(4 + torsoLean, -27 + bob + guardDrop, 4, 5);
-      ctx.fillStyle = shorts;
+      ctx.fillStyle = glove;
       ctx.fillRect(6 + torsoLean, -29 + bob + guardDrop, 5, 5);
       ctx.fillRect(-6 + torsoLean, -24 + bob + guardDrop * 0.5, 4, 4);
     }

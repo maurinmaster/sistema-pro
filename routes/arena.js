@@ -14,6 +14,16 @@ const {
     validateMatchResultPayload,
     arenaCombatService
 } = require('../services/arenaCombatService');
+const {
+    MASTERY_TITLES,
+    createEmptyCareer,
+    calculateBountyBonus,
+    applyGhostDnaToAi,
+    evaluateMasteryTitles,
+    evaluateUnlockedCosmetics,
+    buildTowerLadder,
+    arenaPersistenceService
+} = require('../services/arenaPersistenceService');
 
 const adminRouter = express.Router();
 const alunoRouter = express.Router();
@@ -237,6 +247,88 @@ async function hasApprovedCheckinInLastDays(alunoId, days) {
     }
 }
 
+async function fetchSeasonRankingRows(periodoRankingDias = 30, limit = 10) {
+    const days = Math.max(7, Math.min(90, Number(periodoRankingDias || 30)));
+    const safeLimit = Math.max(1, Math.min(20, parseInt(limit, 10) || 10));
+    const rankingCutoff = new Date(Date.now() - days * 86400000);
+    const [rows] = await pool.query(`
+        SELECT
+            a.id AS aluno_id,
+            a.nome_completo,
+            a.foto_perfil_url,
+            gn.nome AS prajied_nome,
+            gn.cor_hex_primaria AS prajied_cor,
+            SUM(ap.pontos_ganhos) AS pontos_ranking,
+            SUM(CASE WHEN ap.vencedor_id = a.id THEN 1 ELSE 0 END) AS vitorias,
+            SUM(CASE WHEN ap.vencedor_id != a.id THEN 1 ELSE 0 END) AS derrotas,
+            COUNT(*) AS total_lutas
+        FROM (
+            SELECT
+                desafiante_id AS atleta_id,
+                CASE WHEN vencedor_lado = 'desafiante' THEN desafiante_id ELSE oponente_id END AS vencedor_id,
+                COALESCE(pontos_desafiante, CASE WHEN vencedor_lado = 'desafiante' THEN 10 ELSE 0 END) AS pontos_ganhos
+            FROM arena_partidas
+            WHERE oponente_tipo = 'aluno' AND oponente_id IS NOT NULL
+              AND created_at >= ?
+            UNION ALL
+            SELECT
+                oponente_id AS atleta_id,
+                CASE WHEN vencedor_lado = 'desafiante' THEN desafiante_id ELSE oponente_id END AS vencedor_id,
+                COALESCE(pontos_oponente, CASE WHEN vencedor_lado = 'oponente' THEN 6 ELSE 0 END) AS pontos_ganhos
+            FROM arena_partidas
+            WHERE oponente_tipo = 'aluno' AND oponente_id IS NOT NULL
+              AND created_at >= ?
+        ) AS ap
+        JOIN alunos a ON a.id = ap.atleta_id AND a.deleted_at IS NULL AND a.status != 'inativo'
+        LEFT JOIN aluno_graduacoes ag ON ag.id = (
+            SELECT ag2.id FROM aluno_graduacoes ag2
+            WHERE ag2.aluno_id = a.id AND ag2.atual = 1
+            ORDER BY ag2.id DESC LIMIT 1
+        )
+        LEFT JOIN graduacoes_niveis gn ON gn.id = ag.graduacao_nivel_id
+        GROUP BY a.id, a.nome_completo, a.foto_perfil_url, gn.nome, gn.cor_hex_primaria
+        ORDER BY pontos_ranking DESC, vitorias DESC, derrotas ASC, total_lutas DESC, a.nome_completo ASC
+        LIMIT ?
+    `, [rankingCutoff, rankingCutoff, safeLimit]);
+    return rows;
+}
+
+async function fetchActiveColleagueRows(excludeAlunoId = null) {
+    const aid = parseInt(excludeAlunoId, 10);
+    const hasExclude = Number.isInteger(aid) && aid > 0;
+    const [rows] = await pool.query(`
+        SELECT a.id, a.nome_completo, a.genero, a.avatar_tom, a.avatar_luva, a.titulo_ativo, a.foto_perfil_url,
+               COALESCE(ap.aceitar_desafios, 1) AS aceitar_desafios,
+               gn.nome AS prajied_nome,
+               gn.ordem_hierarquica AS prajied_ordem,
+               gn.cor_hex_primaria AS prajied_cor,
+               gn.cor_hex_secundaria AS prajied_cor_sec
+        FROM alunos a
+        LEFT JOIN arena_preferencias_aluno ap ON ap.aluno_id = a.id
+        LEFT JOIN aluno_graduacoes ag ON ag.id = (
+            SELECT ag2.id
+            FROM aluno_graduacoes ag2
+            WHERE ag2.aluno_id = a.id AND ag2.atual = 1
+            ORDER BY ag2.id DESC
+            LIMIT 1
+        )
+        LEFT JOIN graduacoes_niveis gn ON gn.id = ag.graduacao_nivel_id
+        WHERE a.status != 'inativo'
+          AND a.deleted_at IS NULL
+          AND COALESCE(ap.aceitar_desafios, 1) = 1
+          ${hasExclude ? 'AND a.id != ?' : ''}
+        ORDER BY a.nome_completo ASC
+        LIMIT 80
+    `, hasExclude ? [aid] : []);
+    return rows;
+}
+
+function getTitleLabelById(titleId) {
+    if (!titleId) return null;
+    const found = MASTERY_TITLES.find(t => t.id === titleId);
+    return found ? found.nome : null;
+}
+
 function buildSparringBotProfile(playerProfile) {
     const p = playerProfile?.pilares || { inteligencia: 1, destreza: 1, agilidade: 1, forca: 1, vitalidade: 1 };
     const avg = (Number(p.inteligencia || 1) + Number(p.destreza || 1) + Number(p.agilidade || 1) + Number(p.forca || 1) + Number(p.vitalidade || 1)) / 5;
@@ -312,18 +404,26 @@ function buildWeeklyBossProfile(cfg = {}) {
 // ROTAS ADMINISTRATIVAS (/api/arena)
 // =========================================================================
 
-// GET /api/arena/config - Lê configuração atual da Arena e estatísticas de lutas
+// GET /api/arena/config - Lê configuração atual da Arena, estatísticas, cinturão e Hall da Fama
 adminRouter.get('/config', authenticateToken, authorizeRoles('admin', 'professor'), async (req, res) => {
     try {
-        const [cfg, stats] = await Promise.all([
+        await Promise.all([
+            arenaCombatService.ensureTables(),
+            arenaPersistenceService.ensureTables()
+        ]);
+        const [cfg, stats, beltState, hallDaFama] = await Promise.all([
             arenaCombatService.getConfig(),
-            arenaCombatService.getAdminStats()
+            arenaCombatService.getAdminStats(),
+            arenaPersistenceService.getBeltState(),
+            arenaPersistenceService.getHallOfFame(10)
         ]);
         res.json({
             success: true,
             data: {
                 ...cfg,
                 ...stats,
+                cinturao: beltState,
+                hall_da_fama: hallDaFama,
                 url: ARENA_URL
             }
         });
@@ -333,26 +433,66 @@ adminRouter.get('/config', authenticateToken, authorizeRoles('admin', 'professor
     }
 });
 
-// PUT /api/arena/config - Habilita/desabilita a Arena e ajusta o limite diário (apenas admin)
+// PUT /api/arena/config - Habilita/desabilita a Arena e ajusta regras (apenas admin)
 adminRouter.put('/config', authenticateToken, authorizeRoles('admin'), async (req, res) => {
     try {
         if (!req.body || typeof req.body !== 'object') {
             return res.status(400).json({ success: false, error: 'Payload inválido.' });
         }
         const saved = await arenaCombatService.saveConfig(req.body);
-        const stats = await arenaCombatService.getAdminStats();
+        const [stats, beltState, hallDaFama] = await Promise.all([
+            arenaCombatService.getAdminStats(),
+            arenaPersistenceService.getBeltState(),
+            arenaPersistenceService.getHallOfFame(10)
+        ]);
         res.json({
             success: true,
             message: 'Configurações da Arena 8-Bit atualizadas!',
             data: {
                 ...saved,
                 ...stats,
+                cinturao: beltState,
+                hall_da_fama: hallDaFama,
                 url: ARENA_URL
             }
         });
     } catch (err) {
         console.error('[ArenaAdmin] Erro ao salvar configuração:', err);
         res.status(500).json({ success: false, error: 'Erro interno ao salvar configuração da Arena.' });
+    }
+});
+
+// POST /api/arena/temporadas/encerrar - Arquiva o pódio atual no Hall da Fama permanente (apenas admin)
+adminRouter.post('/temporadas/encerrar', authenticateToken, authorizeRoles('admin'), async (req, res) => {
+    try {
+        await Promise.all([
+            arenaCombatService.ensureTables(),
+            arenaPersistenceService.ensureTables()
+        ]);
+        const cfg = await arenaCombatService.getConfig();
+        const rankingRows = await fetchSeasonRankingRows(cfg.periodo_ranking_dias, 10);
+        const result = await arenaPersistenceService.archiveSeason({
+            temporadaNome: req.body?.temporada_nome,
+            periodoDias: cfg.periodo_ranking_dias,
+            rankingRows,
+            encerradaPor: req.user?.nome || 'Administrador'
+        });
+        if (!result.ok) {
+            return res.status(400).json({ success: false, error: result.error });
+        }
+        const hallDaFama = await arenaPersistenceService.getHallOfFame(10);
+        res.status(201).json({
+            success: true,
+            message: `Temporada "${result.temporada_nome}" arquivada no Hall da Fama!`,
+            data: {
+                id: result.id,
+                temporada_nome: result.temporada_nome,
+                hall_da_fama: hallDaFama
+            }
+        });
+    } catch (err) {
+        console.error('[ArenaAdmin] Erro ao encerrar temporada:', err);
+        res.status(500).json({ success: false, error: 'Erro interno ao encerrar temporada da Arena.' });
     }
 });
 
@@ -363,7 +503,10 @@ adminRouter.put('/config', authenticateToken, authorizeRoles('admin'), async (re
 // GET /api/aluno/arena/lobby - Carrega ficha do jogador, colegas desafiáveis, revanches e ranking
 alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
     try {
-        await arenaCombatService.ensureTables();
+        await Promise.all([
+            arenaCombatService.ensureTables(),
+            arenaPersistenceService.ensureTables()
+        ]);
         const cfg = await arenaCombatService.getConfig();
         if (!cfg.arena_ativo) {
             return res.json({
@@ -380,8 +523,15 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
             return res.status(401).json({ success: false, error: 'Atleta não autenticado.' });
         }
 
+        const [beltState, hallDaFama, towerLeaderboard] = await Promise.all([
+            arenaPersistenceService.getBeltState(),
+            arenaPersistenceService.getHallOfFame(10),
+            arenaPersistenceService.getTowerLeaderboard(10)
+        ]);
+
         let playerProfile;
         let aceitarDesafios = true;
+        let playerAttendance = { emRitmoTreino: false, checkins30d: 0 };
 
         if (alunoId) {
             const alunoRow = await fetchAlunoWithBelt(alunoId);
@@ -395,11 +545,11 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
                 fetchCompletedMissionsByAlunoIds([alunoId]),
                 resolvePhotoUrlMap([alunoRow.foto_perfil_url])
             ]);
-            const att = attendanceMap.get(alunoId) || { emRitmoTreino: false, checkins30d: 0 };
+            playerAttendance = attendanceMap.get(alunoId) || { emRitmoTreino: false, checkins30d: 0 };
             const playerPhotoKey = sanitizePhotoUrl(alunoRow.foto_perfil_url);
             playerProfile = formatFighterResponse(alunoRow, rpgMap.get(alunoId) || null, {
-                emRitmoTreino: att.emRitmoTreino,
-                checkins30d: att.checkins30d,
+                emRitmoTreino: playerAttendance.emRitmoTreino,
+                checkins30d: playerAttendance.checkins30d,
                 missoesConcluidas: missionsMap.get(alunoId) || 0,
                 fotoUrl: playerPhotoKey ? (playerPhotoMap.get(playerPhotoKey) || null) : null
             });
@@ -428,38 +578,17 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
             };
         }
 
-        // Colegas ativos que aceitam desafios
-        const [colleagueRows] = await pool.query(`
-            SELECT a.id, a.nome_completo, a.genero, a.avatar_tom, a.avatar_luva, a.titulo_ativo, a.foto_perfil_url,
-                   COALESCE(ap.aceitar_desafios, 1) AS aceitar_desafios,
-                   gn.nome AS prajied_nome,
-                   gn.ordem_hierarquica AS prajied_ordem,
-                   gn.cor_hex_primaria AS prajied_cor,
-                   gn.cor_hex_secundaria AS prajied_cor_sec
-            FROM alunos a
-            LEFT JOIN arena_preferencias_aluno ap ON ap.aluno_id = a.id
-            LEFT JOIN aluno_graduacoes ag ON ag.id = (
-                SELECT ag2.id
-                FROM aluno_graduacoes ag2
-                WHERE ag2.aluno_id = a.id AND ag2.atual = 1
-                ORDER BY ag2.id DESC
-                LIMIT 1
-            )
-            LEFT JOIN graduacoes_niveis gn ON gn.id = ag.graduacao_nivel_id
-            WHERE a.status != 'inativo'
-              AND a.deleted_at IS NULL
-              AND COALESCE(ap.aceitar_desafios, 1) = 1
-              ${alunoId ? 'AND a.id != ?' : ''}
-            ORDER BY a.nome_completo ASC
-            LIMIT 80
-        `, alunoId ? [alunoId] : []);
-
+        const colleagueRows = await fetchActiveColleagueRows(alunoId);
         const colleagueIds = colleagueRows.map(c => Number(c.id));
+        const allCareerIds = alunoId ? [alunoId, ...colleagueIds] : colleagueIds;
+
         const [
             colleaguesRpgMap,
             colleaguesAttMap,
             colleaguesMisMap,
             colleaguePhotoMap,
+            careerMap,
+            h2hResult,
             lutasHoje,
             todayByOpponentMap,
             hasRecentCheckin
@@ -468,12 +597,18 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
             fetchAttendanceStatsByAlunoIds(colleagueIds),
             fetchCompletedMissionsByAlunoIds(colleagueIds),
             resolvePhotoUrlMap(colleagueRows.map(c => c.foto_perfil_url)),
+            arenaPersistenceService.getCareerMapByAlunoIds(allCareerIds),
+            alunoId ? arenaPersistenceService.getHeadToHeadMap(alunoId) : Promise.resolve({ h2h: new Map(), maiorRivalId: null }),
             alunoId ? arenaCombatService.countTodayMatches(alunoId) : Promise.resolve(0),
             alunoId ? arenaCombatService.getTodayMatchesByOpponentMap(alunoId) : Promise.resolve(new Map()),
             (alunoId && Number(cfg.exigir_checkin_dias || 0) > 0)
                 ? hasApprovedCheckinInLastDays(alunoId, cfg.exigir_checkin_dias)
                 : Promise.resolve(true)
         ]);
+
+        const playerCareer = alunoId ? (careerMap.get(alunoId) || createEmptyCareer(alunoId)) : createEmptyCareer(0);
+        const playerIsBelt = Boolean(alunoId && beltState.campeao_aluno_id === alunoId);
+
         const isStaffPreview = Boolean(isStaff && !alunoId);
         const adversarios = colleagueRows.map(row => {
             const aid = Number(row.id);
@@ -485,8 +620,13 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
                 missoesConcluidas: colleaguesMisMap.get(aid) || 0,
                 fotoUrl: photoKey ? (colleaguePhotoMap.get(photoKey) || null) : null
             });
+            const oppCareer = careerMap.get(aid) || createEmptyCareer(aid);
+            const baseAi = deriveAiProfile(prof);
+            const aiWithDna = applyGhostDnaToAi(baseAi, oppCareer);
             const winPreview = calculateMatchRankingPoints(playerProfile, prof, true, { oponenteTipo: 'aluno' });
+            const bountyBonus = calculateBountyBonus(oppCareer.streak_atual || 0);
             const lutasHojeContra = todayByOpponentMap.get(aid) || 0;
+            const h2hRecord = h2hResult.h2h.get(aid) || { vitorias: 0, derrotas: 0, total: 0 };
             const elig = evaluateChallengeEligibility({
                 cfg,
                 playerProfile,
@@ -499,8 +639,16 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
             });
             return {
                 ...prof,
-                estilo_ia: deriveAiProfile(prof).estilo_label,
+                estilo_ia: aiWithDna.estilo_label,
+                dna_label: aiWithDna.dna_label,
                 pontos_se_vencer: winPreview.pontos_desafiante,
+                bounty_bonus: bountyBonus,
+                streak_atual: Number(oppCareer.streak_atual || 0),
+                is_belt_holder: beltState.campeao_aluno_id === aid,
+                short_equipado: oppCareer.short_equipado || 'padrao',
+                titulo_arena_equipado: getTitleLabelById(oppCareer.titulo_arena_equipado),
+                h2h: h2hRecord,
+                is_maior_rival: h2hResult.maiorRivalId === aid,
                 lutas_hoje_contra: lutasHojeContra,
                 pode_desafiar_hoje: elig.allowed,
                 codigo_bloqueio: elig.allowed ? null : elig.code,
@@ -598,48 +746,13 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
 
         // Ranking da Temporada (período configurável em dias - apenas lutas entre alunos)
         const periodoRankingDias = Math.max(7, Math.min(90, Number(cfg.periodo_ranking_dias || 30)));
-        const rankingCutoff = new Date(Date.now() - periodoRankingDias * 86400000);
-        const [rankingRows] = await pool.query(`
-            SELECT
-                a.id AS aluno_id,
-                a.nome_completo,
-                a.foto_perfil_url,
-                gn.nome AS prajied_nome,
-                gn.cor_hex_primaria AS prajied_cor,
-                SUM(ap.pontos_ganhos) AS pontos_ranking,
-                SUM(CASE WHEN ap.vencedor_id = a.id THEN 1 ELSE 0 END) AS vitorias,
-                SUM(CASE WHEN ap.vencedor_id != a.id THEN 1 ELSE 0 END) AS derrotas,
-                COUNT(*) AS total_lutas
-            FROM (
-                SELECT
-                    desafiante_id AS atleta_id,
-                    CASE WHEN vencedor_lado = 'desafiante' THEN desafiante_id ELSE oponente_id END AS vencedor_id,
-                    COALESCE(pontos_desafiante, CASE WHEN vencedor_lado = 'desafiante' THEN 10 ELSE 0 END) AS pontos_ganhos
-                FROM arena_partidas
-                WHERE oponente_tipo = 'aluno' AND oponente_id IS NOT NULL
-                  AND created_at >= ?
-                UNION ALL
-                SELECT
-                    oponente_id AS atleta_id,
-                    CASE WHEN vencedor_lado = 'desafiante' THEN desafiante_id ELSE oponente_id END AS vencedor_id,
-                    COALESCE(pontos_oponente, CASE WHEN vencedor_lado = 'oponente' THEN 6 ELSE 0 END) AS pontos_ganhos
-                FROM arena_partidas
-                WHERE oponente_tipo = 'aluno' AND oponente_id IS NOT NULL
-                  AND created_at >= ?
-            ) AS ap
-            JOIN alunos a ON a.id = ap.atleta_id AND a.deleted_at IS NULL AND a.status != 'inativo'
-            LEFT JOIN aluno_graduacoes ag ON ag.id = (
-                SELECT ag2.id FROM aluno_graduacoes ag2
-                WHERE ag2.aluno_id = a.id AND ag2.atual = 1
-                ORDER BY ag2.id DESC LIMIT 1
-            )
-            LEFT JOIN graduacoes_niveis gn ON gn.id = ag.graduacao_nivel_id
-            GROUP BY a.id, a.nome_completo, a.foto_perfil_url, gn.nome, gn.cor_hex_primaria
-            ORDER BY pontos_ranking DESC, vitorias DESC, derrotas ASC, total_lutas DESC, a.nome_completo ASC
-            LIMIT 10
-        `, [rankingCutoff, rankingCutoff]);
+        const rankingRows = await fetchSeasonRankingRows(periodoRankingDias, 10);
 
-        const rankingPhotoMap = await resolvePhotoUrlMap(rankingRows.map(r => r.foto_perfil_url));
+        const [rankingPhotoMap, beltPhotoMap, towerPhotoMap] = await Promise.all([
+            resolvePhotoUrlMap(rankingRows.map(r => r.foto_perfil_url)),
+            beltState.campeao?.foto_perfil_url ? resolvePhotoUrlMap([beltState.campeao.foto_perfil_url]) : Promise.resolve(new Map()),
+            resolvePhotoUrlMap(towerLeaderboard.map(t => t.foto_perfil_url))
+        ]);
 
         // Vencedores do Desafio do Professor (Boss Semanal) nos últimos 7 dias
         let bossWinnersSet = new Set();
@@ -685,6 +798,46 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
 
         const bossProfile = cfg.boss_ativo ? buildWeeklyBossProfile(cfg) : null;
 
+        const maestriaTitulos = evaluateMasteryTitles(playerCareer);
+        const cosmeticos = evaluateUnlockedCosmetics(playerCareer, {
+            vitorias: minhasEstatisticas.vitorias,
+            checkins30d: playerAttendance.checkins30d,
+            isBeltHolder: playerIsBelt
+        });
+
+        playerProfile = {
+            ...playerProfile,
+            short_equipado: playerCareer.short_equipado || 'padrao',
+            ringue_equipado: playerCareer.ringue_equipado || 'tatame',
+            titulo_arena_equipado: playerCareer.titulo_arena_equipado || null,
+            titulo_arena_label: getTitleLabelById(playerCareer.titulo_arena_equipado),
+            frase_vitoria: playerCareer.frase_vitoria || null,
+            streak_atual: Number(playerCareer.streak_atual || 0),
+            melhor_streak: Number(playerCareer.melhor_streak || 0),
+            is_belt_holder: playerIsBelt,
+            torre_melhor_andar: Number(playerCareer.torre_melhor_andar || 0),
+            torre_melhor_tempo_seg: Number(playerCareer.torre_melhor_tempo_seg || 0),
+            medalhas_temporada: playerCareer.medalhas_temporada || [],
+            maestria_titulos: maestriaTitulos,
+            cosmeticos
+        };
+
+        const beltChampionOut = beltState.campeao
+            ? {
+                ...beltState.campeao,
+                foto_url: beltState.campeao.foto_perfil_url
+                    ? (beltPhotoMap.get(sanitizePhotoUrl(beltState.campeao.foto_perfil_url)) || null)
+                    : null,
+                defesas: beltState.defesas,
+                conquistado_em: beltState.conquistado_em
+            }
+            : null;
+
+        const rankingTorre = towerLeaderboard.map(t => ({
+            ...t,
+            foto_url: t.foto_perfil_url ? (towerPhotoMap.get(sanitizePhotoUrl(t.foto_perfil_url)) || null) : null
+        }));
+
         res.json({
             success: true,
             data: {
@@ -707,6 +860,8 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
                     periodo_ranking_dias: periodoRankingDias,
                     has_recent_checkin: hasRecentCheckin
                 },
+                cinturao: beltChampionOut,
+                maior_rival_id: h2hResult.maiorRivalId,
                 boss_semanal: {
                     ativo: Boolean(cfg.boss_ativo),
                     nome: cfg.boss_nome,
@@ -719,7 +874,9 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
                 minhas_estatisticas: minhasEstatisticas,
                 adversarios,
                 revanches,
-                ranking
+                ranking,
+                ranking_torre: rankingTorre,
+                hall_da_fama: hallDaFama
             }
         });
     } catch (err) {
@@ -883,7 +1040,39 @@ alunoRouter.post('/iniciar', authenticateToken, async (req, res) => {
             });
         }
 
-        const aiProfile = deriveAiProfile(opponentProfile);
+        await arenaPersistenceService.ensureTables();
+        const idsToLoad = [alunoId, oponenteTipo === 'aluno' ? opponentProfile.id : null].filter(id => Number.isInteger(id) && id > 0);
+        const [careerMap, beltState] = await Promise.all([
+            arenaPersistenceService.getCareerMapByAlunoIds(idsToLoad),
+            arenaPersistenceService.getBeltState()
+        ]);
+        const pCareer = alunoId ? (careerMap.get(alunoId) || createEmptyCareer(alunoId)) : createEmptyCareer(0);
+        const oCareer = (oponenteTipo === 'aluno' && opponentProfile?.id)
+            ? (careerMap.get(opponentProfile.id) || createEmptyCareer(opponentProfile.id))
+            : null;
+
+        playerProfile = {
+            ...playerProfile,
+            short_equipado: pCareer.short_equipado || 'padrao',
+            ringue_equipado: pCareer.ringue_equipado || 'tatame',
+            titulo_arena_label: getTitleLabelById(pCareer.titulo_arena_equipado),
+            frase_vitoria: pCareer.frase_vitoria || null,
+            streak_atual: Number(pCareer.streak_atual || 0),
+            is_belt_holder: Boolean(alunoId && beltState.campeao_aluno_id === alunoId)
+        };
+
+        if (opponentProfile) {
+            opponentProfile = {
+                ...opponentProfile,
+                short_equipado: oCareer?.short_equipado || (opponentProfile.short_equipado || 'padrao'),
+                titulo_arena_label: getTitleLabelById(oCareer?.titulo_arena_equipado) || opponentProfile.titulo_ativo,
+                streak_atual: Number(oCareer?.streak_atual || 0),
+                is_belt_holder: Boolean(oponenteTipo === 'aluno' && opponentProfile.id && beltState.campeao_aluno_id === opponentProfile.id)
+            };
+        }
+
+        const baseAi = deriveAiProfile(opponentProfile);
+        const aiProfile = oponenteTipo === 'aluno' ? applyGhostDnaToAi(baseAi, oCareer) : baseAi;
         const session = arenaCombatService.createMatchSession({
             desafianteId: effectiveDesafianteId,
             oponenteId: oponenteTipo === 'aluno' ? opponentProfile.id : null,
@@ -933,17 +1122,25 @@ alunoRouter.post('/finalizar', authenticateToken, async (req, res) => {
             d.venceu,
             { oponenteTipo: pendingSession.oponente_tipo }
         );
+        const bountyBonus = (pendingSession.oponente_tipo === 'aluno' && d.venceu)
+            ? calculateBountyBonus(pendingSession.opponent_profile?.streak_atual || 0)
+            : 0;
+        const pontosTotaisGanhos = rankingCalc.pontos_desafiante + bountyBonus;
 
         let partidaId = null;
         let lutasHoje = 0;
+        let beltTransition = { changed: false, evento: null };
+        let careerResult = { career: null, novos_titulos: [] };
         const cfg = await arenaCombatService.getConfig();
 
         if (alunoId) {
+            await arenaPersistenceService.ensureTables();
             const [ins] = await pool.query(`
                 INSERT INTO arena_partidas
                     (desafiante_id, oponente_id, oponente_tipo, vencedor_lado, rounds_desafiante, rounds_oponente,
-                     duracao_segundos, parries, criticos, especiais_usados, dano_causado, pontos_desafiante, pontos_oponente)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     duracao_segundos, parries, checks, combos, counters, dodges, perfect_rounds,
+                     criticos, especiais_usados, dano_causado, pontos_desafiante, pontos_oponente, bounty_bonus)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `, [
                 alunoId,
                 pendingSession.oponente_id,
@@ -953,11 +1150,17 @@ alunoRouter.post('/finalizar', authenticateToken, async (req, res) => {
                 d.rounds_oponente,
                 d.duracao_segundos,
                 d.parries,
+                d.checks,
+                d.combos,
+                d.counters,
+                d.dodges,
+                d.perfect_rounds,
                 d.criticos,
                 d.especiais_usados,
                 d.dano_causado,
-                rankingCalc.pontos_desafiante,
-                rankingCalc.pontos_oponente
+                pontosTotaisGanhos,
+                rankingCalc.pontos_oponente,
+                bountyBonus
             ]);
             partidaId = ins.insertId;
 
@@ -970,7 +1173,22 @@ alunoRouter.post('/finalizar', authenticateToken, async (req, res) => {
                 ).catch(() => {});
             }
 
-            lutasHoje = await arenaCombatService.countTodayMatches(alunoId);
+            [careerResult, beltTransition, lutasHoje] = await Promise.all([
+                arenaPersistenceService.recordMatchCareerUpdate({
+                    alunoId,
+                    oponenteId: pendingSession.oponente_id,
+                    oponenteTipo: pendingSession.oponente_tipo,
+                    venceu: d.venceu,
+                    telemetry: d
+                }),
+                arenaPersistenceService.applyBeltMatchResult({
+                    desafianteId: alunoId,
+                    oponenteId: pendingSession.oponente_id,
+                    venceu: d.venceu,
+                    oponenteTipo: pendingSession.oponente_tipo
+                }),
+                arenaCombatService.countTodayMatches(alunoId)
+            ]);
         }
 
         res.json({
@@ -979,9 +1197,13 @@ alunoRouter.post('/finalizar', authenticateToken, async (req, res) => {
                 partida_id: partidaId,
                 venceu: d.venceu,
                 boss_vencido_agora: bossVencidoAgora,
-                pontos_ranking_ganhos: rankingCalc.pontos_desafiante,
+                pontos_ranking_ganhos: pontosTotaisGanhos,
+                bounty_bonus: bountyBonus,
                 categoria_pontuacao: rankingCalc.categoria,
                 motivo_pontuacao: rankingCalc.motivo,
+                cinturao_evento: beltTransition?.evento || null,
+                streak_atual: Number(careerResult.career?.streak_atual || 0),
+                novos_titulos: careerResult.novos_titulos || [],
                 dica_treino: dicaTreino,
                 wiki_sugestao: wikiSugestao,
                 lutas_hoje: lutasHoje,
@@ -992,6 +1214,227 @@ alunoRouter.post('/finalizar', authenticateToken, async (req, res) => {
     } catch (err) {
         console.error('[ArenaAluno] Erro ao finalizar combate:', err);
         res.status(500).json({ success: false, error: 'Erro interno ao registrar resultado do combate.' });
+    }
+});
+
+// POST /api/aluno/arena/personalizar - Salva Short, Ringue, Título de Maestria e Frase de Vitória desbloqueados
+alunoRouter.post('/personalizar', authenticateToken, async (req, res) => {
+    try {
+        const { alunoId } = resolveArenaActor(req);
+        if (!alunoId) {
+            return res.status(401).json({ success: false, error: 'Atleta não autenticado.' });
+        }
+
+        await arenaPersistenceService.ensureTables();
+        const [careerMap, attendanceMap, beltState, statsRows] = await Promise.all([
+            arenaPersistenceService.getCareerMapByAlunoIds([alunoId]),
+            fetchAttendanceStatsByAlunoIds([alunoId]),
+            arenaPersistenceService.getBeltState(),
+            pool.query(`
+                SELECT SUM(CASE WHEN (desafiante_id = ? AND vencedor_lado = 'desafiante') OR (oponente_id = ? AND vencedor_lado = 'oponente') THEN 1 ELSE 0 END) AS vitorias
+                FROM arena_partidas
+                WHERE (desafiante_id = ? OR oponente_id = ?) AND oponente_tipo = 'aluno'
+            `, [alunoId, alunoId, alunoId, alunoId])
+        ]);
+
+        const career = careerMap.get(alunoId) || createEmptyCareer(alunoId);
+        const att = attendanceMap.get(alunoId) || { checkins30d: 0 };
+        const vitorias = Number(statsRows[0]?.[0]?.vitorias || 0);
+
+        const titles = evaluateMasteryTitles(career);
+        const cosmeticos = evaluateUnlockedCosmetics(career, {
+            vitorias,
+            checkins30d: att.checkins30d,
+            isBeltHolder: beltState.campeao_aluno_id === alunoId
+        });
+
+        const saved = await arenaPersistenceService.saveCosmeticsLoadout(alunoId, req.body || {}, {
+            shorts: cosmeticos.shorts,
+            ringues: cosmeticos.ringues,
+            titles
+        });
+
+        if (!saved.ok) {
+            return res.status(saved.status || 403).json({ success: false, error: saved.error });
+        }
+
+        res.json({
+            success: true,
+            message: 'Personalização do lutador salva!',
+            data: saved.data
+        });
+    } catch (err) {
+        console.error('[ArenaAluno] Erro ao personalizar lutador:', err);
+        res.status(500).json({ success: false, error: 'Erro interno ao salvar personalização da Arena.' });
+    }
+});
+
+// POST /api/aluno/arena/torre/iniciar - Inicia desafio arcade Torre do Tatame (5 andares)
+alunoRouter.post('/torre/iniciar', authenticateToken, async (req, res) => {
+    try {
+        await Promise.all([
+            arenaCombatService.ensureTables(),
+            arenaPersistenceService.ensureTables()
+        ]);
+        const cfg = await arenaCombatService.getConfig();
+        if (!cfg.arena_ativo) {
+            return res.status(403).json({ success: false, error: 'A Arena 8-Bit está desativada pela administração.' });
+        }
+
+        const { alunoId, isStaff } = resolveArenaActor(req);
+        if (!alunoId && !isStaff) {
+            return res.status(401).json({ success: false, error: 'Atleta não autenticado.' });
+        }
+
+        const effectiveId = alunoId || 0;
+        const isStaffPreview = Boolean(isStaff && !alunoId);
+        let playerProfile;
+
+        if (alunoId) {
+            const [alunoRow, lutasHoje, hasRecentCheckin, rpgMap, attMap, misMap, careerMap] = await Promise.all([
+                fetchAlunoWithBelt(alunoId),
+                arenaCombatService.countTodayMatches(alunoId),
+                Number(cfg.exigir_checkin_dias || 0) > 0
+                    ? hasApprovedCheckinInLastDays(alunoId, cfg.exigir_checkin_dias)
+                    : Promise.resolve(true),
+                fetchLatestRpgByAlunoIds([alunoId]),
+                fetchAttendanceStatsByAlunoIds([alunoId]),
+                fetchCompletedMissionsByAlunoIds([alunoId]),
+                arenaPersistenceService.getCareerMapByAlunoIds([alunoId])
+            ]);
+            if (!alunoRow) {
+                return res.status(404).json({ success: false, error: 'Aluno não encontrado ou inativo.' });
+            }
+            const elig = evaluateChallengeEligibility({
+                cfg,
+                playerProfile: { avaliado_pelo_professor: rpgMap.has(alunoId) },
+                oponenteTipo: 'torre',
+                lutasHojeTotal: lutasHoje,
+                hasRecentCheckin,
+                isStaffPreview: false
+            });
+            if (!elig.allowed) {
+                return res.status(elig.status || 403).json({ success: false, code: elig.code, error: elig.error });
+            }
+            const att = attMap.get(alunoId) || { emRitmoTreino: false, checkins30d: 0 };
+            const pCareer = careerMap.get(alunoId) || createEmptyCareer(alunoId);
+            playerProfile = {
+                ...formatFighterResponse(alunoRow, rpgMap.get(alunoId) || null, {
+                    emRitmoTreino: att.emRitmoTreino,
+                    checkins30d: att.checkins30d,
+                    missoesConcluidas: misMap.get(alunoId) || 0
+                }),
+                short_equipado: pCareer.short_equipado || 'padrao',
+                ringue_equipado: pCareer.ringue_equipado || 'tatame',
+                titulo_arena_label: getTitleLabelById(pCareer.titulo_arena_equipado),
+                frase_vitoria: pCareer.frase_vitoria || null
+            };
+        } else {
+            const staffStats = mapRpgToFighterStats({
+                is_rpg: true,
+                pilares: { inteligencia: 14, destreza: 14, agilidade: 13, forca: 14, vitalidade: 14 }
+            });
+            playerProfile = {
+                id: 0,
+                nome_completo: req.user.nome || 'Mestre',
+                primeiro_nome: 'Mestre',
+                nome_curto: 'Mestre',
+                prajied_nome: 'Instrutor',
+                prajied_cor: '#f59e0b',
+                luva_cor: '#f59e0b',
+                tom_pele: 'branca',
+                genero: 'M',
+                short_equipado: 'campeao_dourado',
+                ringue_equipado: 'lumpinee',
+                ...staffStats
+            };
+        }
+
+        const colleagueRows = await fetchActiveColleagueRows(alunoId);
+        const colIds = colleagueRows.map(c => Number(c.id));
+        const [colRpg, colAtt, colMis, colCareers] = await Promise.all([
+            fetchLatestRpgByAlunoIds(colIds),
+            fetchAttendanceStatsByAlunoIds(colIds),
+            fetchCompletedMissionsByAlunoIds(colIds),
+            arenaPersistenceService.getCareerMapByAlunoIds(colIds)
+        ]);
+
+        const candidates = colleagueRows.map(row => {
+            const cid = Number(row.id);
+            const att = colAtt.get(cid) || { emRitmoTreino: false, checkins30d: 0 };
+            const prof = formatFighterResponse(row, colRpg.get(cid) || null, {
+                emRitmoTreino: att.emRitmoTreino,
+                checkins30d: att.checkins30d,
+                missoesConcluidas: colMis.get(cid) || 0
+            });
+            const cCareer = colCareers.get(cid) || createEmptyCareer(cid);
+            return {
+                ...prof,
+                short_equipado: cCareer.short_equipado || 'padrao',
+                titulo_arena_label: getTitleLabelById(cCareer.titulo_arena_equipado),
+                _ai_profile: applyGhostDnaToAi(deriveAiProfile(prof), cCareer)
+            };
+        });
+
+        const bossFinal = cfg.boss_ativo ? buildWeeklyBossProfile(cfg) : null;
+        const andares = buildTowerLadder(candidates, playerProfile, bossFinal);
+        const session = arenaPersistenceService.createTowerSession(effectiveId);
+
+        res.json({
+            success: true,
+            data: {
+                torre_token: session.torre_token,
+                player: playerProfile,
+                andares
+            }
+        });
+    } catch (err) {
+        console.error('[ArenaAluno] Erro ao iniciar Torre do Tatame:', err);
+        res.status(500).json({ success: false, error: 'Erro interno ao iniciar Torre do Tatame.' });
+    }
+});
+
+// POST /api/aluno/arena/torre/finalizar - Valida token da Torre e grava recorde/maestria
+alunoRouter.post('/torre/finalizar', authenticateToken, async (req, res) => {
+    try {
+        const { alunoId, isStaff } = resolveArenaActor(req);
+        if (!alunoId && !isStaff) {
+            return res.status(401).json({ success: false, error: 'Atleta não autenticado.' });
+        }
+
+        const session = arenaPersistenceService.consumeTowerSession(req.body?.torre_token, alunoId || 0);
+        if (!session) {
+            return res.status(400).json({ success: false, error: 'Sessão da Torre inválida ou já encerrada.' });
+        }
+
+        const result = await arenaPersistenceService.recordTowerResult({
+            alunoId: alunoId || 0,
+            andarAlcancado: req.body?.andar_alcancado,
+            duracaoSegundos: req.body?.duracao_segundos,
+            telemetry: {
+                parries: parseInt(req.body?.parries || 0, 10) || 0,
+                checks: parseInt(req.body?.checks || 0, 10) || 0,
+                combos: parseInt(req.body?.combos || 0, 10) || 0,
+                counters: parseInt(req.body?.counters || 0, 10) || 0,
+                dodges: parseInt(req.body?.dodges || 0, 10) || 0,
+                perfect_rounds: parseInt(req.body?.perfect_rounds || 0, 10) || 0,
+                criticos: parseInt(req.body?.criticos || 0, 10) || 0,
+                especiais_usados: parseInt(req.body?.especiais_usados || 0, 10) || 0,
+                dano_causado: parseInt(req.body?.dano_causado || 0, 10) || 0
+            }
+        });
+
+        const rankingTorre = await arenaPersistenceService.getTowerLeaderboard(10);
+        res.json({
+            success: true,
+            data: {
+                ...result,
+                ranking_torre: rankingTorre
+            }
+        });
+    } catch (err) {
+        console.error('[ArenaAluno] Erro ao finalizar Torre do Tatame:', err);
+        res.status(500).json({ success: false, error: 'Erro interno ao registrar resultado da Torre.' });
     }
 });
 
