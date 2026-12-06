@@ -102,6 +102,16 @@
                     </svg>
                     <span>Wiki de Golpes</span>
                 </a>
+                <a class="nav-item" data-view="arena" id="nav-arena">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="2" y="6" width="20" height="12" rx="4" />
+                        <line x1="6" y1="12" x2="10" y2="12" />
+                        <line x1="8" y1="10" x2="8" y2="14" />
+                        <circle cx="15" cy="11" r="1" />
+                        <circle cx="17.5" cy="13" r="1" />
+                    </svg>
+                    <span>Arena 8-Bit</span>
+                </a>
                 <a class="nav-item" data-view="missoes" id="nav-missoes">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <circle cx="12" cy="12" r="10" />
@@ -979,62 +989,6 @@
                         </div>
                     </div>
 
-                    <!-- Controle Administrativo: Arena 8-Bit PRO COMBATE -->
-                    <div class="card admin-guia-control-card" id="admin-arena-control-card" style="margin-bottom: 18px; border-color: rgba(249, 115, 22, 0.35);">
-                        <div class="admin-guia-header">
-                            <div>
-                                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-                                    <h3 style="font-size: 15px; font-weight: 800; color: #ffffff; margin: 0;">
-                                        🥊 Arena 8-Bit PRO COMBATE (Atributos RPG)
-                                    </h3>
-                                    <span id="admin-arena-status-badge" class="admin-guia-status-pill is-active">Ativa</span>
-                                </div>
-                                <p id="admin-arena-stats-info" style="font-size: 12px; color: var(--text-muted); margin: 4px 0 0 0;">
-                                    0 lutas disputadas na academia • Atributos vêm somente da avaliação RPG
-                                </p>
-                            </div>
-                            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                                <button type="button" class="btn btn-secondary btn-sm" id="btn-admin-abrir-arena">
-                                    Visualizar Arena
-                                </button>
-                            </div>
-                        </div>
-
-                        <div class="admin-guia-toggles">
-                            <label class="admin-guia-toggle-item" for="cfg-arena-ativa">
-                                <input type="checkbox" id="cfg-arena-ativa" checked>
-                                <div>
-                                    <strong>Arena 8-Bit habilitada</strong>
-                                    <small>Permite que alunos desafiem colegas usando FOR, AGI, DES, VIT e INT da avaliação</small>
-                                </div>
-                            </label>
-                            <div class="admin-guia-toggle-item" style="cursor: default; justify-content: space-between; align-items: center;">
-                                <div>
-                                    <strong>Limite de lutas/dia por aluno</strong>
-                                    <small>Mantém foco principal nos treinos presenciais (1 a 50)</small>
-                                </div>
-                                <input type="number" id="cfg-arena-limite-diario" class="form-input" min="1" max="50" value="10" style="width: 78px; text-align: center;">
-                            </div>
-                            <label class="admin-guia-toggle-item" for="cfg-arena-boss-ativo">
-                                <input type="checkbox" id="cfg-arena-boss-ativo" checked>
-                                <div>
-                                    <strong>Desafio do Professor — Boss Semanal</strong>
-                                    <small>Habilita um adversário especial da semana para desafiar toda a academia</small>
-                                </div>
-                            </label>
-                            <div class="admin-guia-toggle-item" style="cursor: default; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
-                                <div style="flex: 1; min-width: 180px;">
-                                    <strong>Nome &amp; Nível do Boss (10 a 20)</strong>
-                                    <small>Personalize o desafio semanal que aparece em destaque no Lobby</small>
-                                </div>
-                                <div style="display: flex; gap: 6px; align-items: center;">
-                                    <input type="text" id="cfg-arena-boss-nome" class="form-input" maxlength="60" value="Mestre Sombra — Desafio da Semana" style="width: 195px;" placeholder="Nome do Boss">
-                                    <input type="number" id="cfg-arena-boss-nivel" class="form-input" min="10" max="20" value="15" style="width: 68px; text-align: center;">
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
                     <!-- Barra de Filtros e Busca Rápida -->
                     <div class="card" style="padding: 16px 20px; margin-bottom: 24px;">
                         <div style="display: flex; gap: 14px; flex-wrap: wrap; align-items: center;">
@@ -1075,6 +1029,166 @@
                     <!-- Grid de Cards de Golpes da Wiki -->
                     <div id="wiki-golpes-grid" class="wiki-grid">
                         <!-- Carregado via WikiModule -->
+                    </div>
+                </section>
+
+                <!-- ======================================================== -->
+                <!-- SEÇÃO 6B: ARENA 8-BIT PRO COMBATE (REGRAS & CONFIGURAÇÃO)-->
+                <!-- ======================================================== -->
+                <section class="view-section" id="view-arena">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 16px;">
+                        <div>
+                            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                                <h2 style="font-size: 20px; font-weight: 800; color: var(--text-primary); margin: 0;">
+                                    🥊 Arena 8-Bit PRO COMBATE
+                                </h2>
+                                <span id="admin-arena-status-badge" class="admin-guia-status-pill is-active">Ativa</span>
+                            </div>
+                            <p id="admin-arena-stats-info" style="font-size: 13px; color: var(--text-muted); margin: 4px 0 0 0;">
+                                Carregando estatísticas e regras da Arena...
+                            </p>
+                        </div>
+                        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                            <a href="/arena-muay-thai/guia.html" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">
+                                📖 Guia Oficial do Jogo
+                            </a>
+                            <button type="button" class="btn btn-secondary" id="btn-admin-abrir-arena">
+                                🎮 Visualizar Arena
+                            </button>
+                            <button type="button" class="btn btn-primary" id="btn-admin-salvar-arena">
+                                💾 Salvar Regras
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="admin-arena-readonly-note" class="card" style="display: none; margin-bottom: 16px; border-color: rgba(56, 189, 248, 0.35); background: rgba(14, 165, 233, 0.08);">
+                        <p style="margin: 0; font-size: 13px; color: #bae6fd;">
+                            ℹ️ Visualização de Professor: você pode acompanhar as regras ativas e testar a Arena. Apenas administradores podem editar as regras.
+                        </p>
+                    </div>
+
+                    <!-- Bloco 1: Controle Geral & Limites Diários -->
+                    <div class="card admin-guia-control-card" id="admin-arena-control-card" style="margin-bottom: 18px; border-color: rgba(249, 115, 22, 0.35);">
+                        <div class="admin-guia-header">
+                            <div>
+                                <h3 style="font-size: 15px; font-weight: 800; color: #ffffff; margin: 0;">
+                                    ⚔️ Regras de Combate &amp; Limites Diários
+                                </h3>
+                                <p style="font-size: 12px; color: var(--text-muted); margin: 4px 0 0 0;">
+                                    Controle a disponibilidade do jogo e evite repetições excessivas contra o mesmo adversário no mesmo dia
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="admin-guia-toggles">
+                            <label class="admin-guia-toggle-item" for="cfg-arena-ativa">
+                                <input type="checkbox" id="cfg-arena-ativa" checked>
+                                <div>
+                                    <strong>Arena 8-Bit habilitada</strong>
+                                    <small>Permite que alunos acessem o lobby e lutem na Arena pelo portal</small>
+                                </div>
+                            </label>
+                            <div class="admin-guia-toggle-item" style="cursor: default; justify-content: space-between; align-items: center;">
+                                <div>
+                                    <strong>Limite diário total de lutas/aluno</strong>
+                                    <small>Total de lutas por dia somando PvP, Sparring e Boss (1 a 50)</small>
+                                </div>
+                                <input type="number" id="cfg-arena-limite-diario" class="form-input" min="1" max="50" value="10" style="width: 78px; text-align: center;">
+                            </div>
+                            <div class="admin-guia-toggle-item" style="cursor: default; justify-content: space-between; align-items: center;">
+                                <div>
+                                    <strong>Lutas/dia por jogador desafiado</strong>
+                                    <small>1 = máximo 1 luta por dia contra o mesmo colega • 0 = sem limite por adversário (0 a 10)</small>
+                                </div>
+                                <input type="number" id="cfg-arena-limite-oponente" class="form-input" min="0" max="10" value="1" style="width: 78px; text-align: center;">
+                            </div>
+                            <label class="admin-guia-toggle-item" for="cfg-arena-sparring-ia">
+                                <input type="checkbox" id="cfg-arena-sparring-ia" checked>
+                                <div>
+                                    <strong>Habilitar Sparring de Treino (IA Oficial)</strong>
+                                    <small>Permite treinar contra o Mestre Sombra sem valer pontos no Ranking PvP</small>
+                                </div>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- Bloco 2: Fair Play, Ranking & Vínculo com Presença -->
+                    <div class="card admin-guia-control-card" style="margin-bottom: 18px; border-color: rgba(56, 189, 248, 0.35);">
+                        <div class="admin-guia-header">
+                            <div>
+                                <h3 style="font-size: 15px; font-weight: 800; color: #ffffff; margin: 0;">
+                                    ⚖️ Fair Play, Ranking &amp; Presença no Tatame
+                                </h3>
+                                <p style="font-size: 12px; color: var(--text-muted); margin: 4px 0 0 0;">
+                                    Regras que conectam a participação real na academia com a competitividade do Ranking
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="admin-guia-toggles">
+                            <label class="admin-guia-toggle-item" for="cfg-arena-exigir-rpg">
+                                <input type="checkbox" id="cfg-arena-exigir-rpg">
+                                <div>
+                                    <strong>Exigir Avaliação RPG para desafiar no PvP</strong>
+                                    <small>Se ativo, alunos ainda sem Avaliação RPG podem usar apenas Sparring IA até serem avaliados</small>
+                                </div>
+                            </label>
+                            <label class="admin-guia-toggle-item" for="cfg-arena-permitir-sem-rpg">
+                                <input type="checkbox" id="cfg-arena-permitir-sem-rpg" checked>
+                                <div>
+                                    <strong>Permitir desafiar colegas sem Avaliação RPG</strong>
+                                    <small>Se desmarcado, impede enfrentar novatos sem avaliação para evitar farm fácil de vitórias</small>
+                                </div>
+                            </label>
+                            <div class="admin-guia-toggle-item" style="cursor: default; justify-content: space-between; align-items: center;">
+                                <div>
+                                    <strong>Exigir check-in presencial nos últimos X dias</strong>
+                                    <small>0 = livre • Ex: 7 exige pelo menos 1 presença aprovada nos últimos 7 dias (0 a 30)</small>
+                                </div>
+                                <input type="number" id="cfg-arena-exigir-checkin-dias" class="form-input" min="0" max="30" value="0" style="width: 78px; text-align: center;">
+                            </div>
+                            <div class="admin-guia-toggle-item" style="cursor: default; justify-content: space-between; align-items: center;">
+                                <div>
+                                    <strong>Período da temporada do Ranking (dias)</strong>
+                                    <small>Janela de dias considerada para somar pontos do Ranking PvP (7 a 90)</small>
+                                </div>
+                                <input type="number" id="cfg-arena-periodo-ranking" class="form-input" min="7" max="90" value="30" style="width: 78px; text-align: center;">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Bloco 3: Desafio Semanal do Professor (Boss) -->
+                    <div class="card admin-guia-control-card" style="margin-bottom: 18px; border-color: rgba(239, 68, 68, 0.35);">
+                        <div class="admin-guia-header">
+                            <div>
+                                <h3 style="font-size: 15px; font-weight: 800; color: #ffffff; margin: 0;">
+                                    👑 Desafio do Professor — Boss Semanal
+                                </h3>
+                                <p style="font-size: 12px; color: var(--text-muted); margin: 4px 0 0 0;">
+                                    Configure o adversário especial que concede coroa 👑 no Ranking para quem vencê-lo na semana
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="admin-guia-toggles">
+                            <label class="admin-guia-toggle-item" for="cfg-arena-boss-ativo">
+                                <input type="checkbox" id="cfg-arena-boss-ativo" checked>
+                                <div>
+                                    <strong>Boss Semanal habilitado</strong>
+                                    <small>Exibe o desafio especial do professor em destaque no Lobby da Arena</small>
+                                </div>
+                            </label>
+                            <div class="admin-guia-toggle-item" style="cursor: default; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+                                <div style="flex: 1; min-width: 180px;">
+                                    <strong>Nome &amp; Nível do Boss (10 a 20)</strong>
+                                    <small>Personalize o nome e a dificuldade oficial do desafio da semana</small>
+                                </div>
+                                <div style="display: flex; gap: 6px; align-items: center;">
+                                    <input type="text" id="cfg-arena-boss-nome" class="form-input" maxlength="60" value="Mestre Sombra — Desafio da Semana" style="width: 220px;" placeholder="Nome do Boss">
+                                    <input type="number" id="cfg-arena-boss-nivel" class="form-input" min="10" max="20" value="15" style="width: 68px; text-align: center;">
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 </section>
 
@@ -5177,7 +5291,7 @@
     <!-- Scripts da Aplicação (Vanilla JS) -->
     <script src="/js/api.js?v=1.1"></script>
     <script src="/js/ui.js?v=1.5"></script>
-    <script src="/js/auth.js?v=1.4"></script>
+    <script src="/js/auth.js?v=1.5"></script>
     <script src="/js/rpg-avaliacao.js?v=2.4"></script>
     <script src="/js/aluno-detalhes.js?v=3.0"></script>
     <script src="/js/alunos.js?v=6.1"></script>
@@ -5185,12 +5299,13 @@
     <script src="/js/checkins.js?v=2.3"></script>
     <script src="/js/graduacoes.js?v=1.1"></script>
     <script src="/js/planos.js?v=5.0"></script>
-    <script src="/js/wiki.js?v=4.9"></script>
+    <script src="/js/wiki.js?v=5.0"></script>
+    <script src="/js/arena-admin.js?v=1.0"></script>
     <script src="/js/missoes.js?v=1.1"></script>
     <script src="/js/exames.js?v=4.3"></script>
     <script src="/js/mensagens-config.js?v=1.5"></script>
     <script src="/js/equipe.js?v=1.1"></script>
-    <script src="/js/app.js?v=4.4"></script>
+    <script src="/js/app.js?v=4.5"></script>
 </body>
 
 </html>

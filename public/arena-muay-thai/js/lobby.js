@@ -207,6 +207,51 @@
     const revCount = (lobbyData.revanches || []).filter(r => !r.visto).length;
     document.getElementById('revanchesCountBadge').textContent = revCount > 0 ? `(${revCount})` : '';
 
+    const regras = lobbyData.regras || {};
+    const sparringBanner = document.getElementById('sparringBanner');
+    if (sparringBanner) {
+      sparringBanner.style.display = regras.permitir_sparring_ia === false ? 'none' : 'flex';
+    }
+
+    const periodoRanking = Number(regras.periodo_ranking_dias || 30);
+    const tabRankingBtn = document.getElementById('tabRankingBtn');
+    if (tabRankingBtn) {
+      tabRankingBtn.textContent = `🏆 Ranking (${periodoRanking}d)`;
+    }
+    const rankingRuleBanner = document.getElementById('rankingRuleBanner');
+    if (rankingRuleBanner) {
+      rankingRuleBanner.innerHTML = `⚖️ <strong>Ranking Justo (${periodoRanking} dias):</strong> Vencer lutadores <strong>sem avaliação</strong> (+4 pts) ou <strong>mais fracos</strong> (+6 a +14 pts) vale menos pontos. Desafie atletas avaliados e mais fortes (até <strong>+30 pts</strong>) para subir mais rápido!`;
+    }
+
+    const rulesStrip = document.getElementById('arenaRulesStrip');
+    if (rulesStrip) {
+      const ruleMsgs = [];
+      const oppLimit = Number(regras.limite_lutas_por_oponente_dia ?? 1);
+      if (oppLimit > 0) {
+        ruleMsgs.push(`Máx. ${oppLimit} luta(s)/dia por colega desafiado`);
+      } else {
+        ruleMsgs.push('Sem limite diário por colega');
+      }
+      if (Number(regras.exigir_checkin_dias || 0) > 0) {
+        if (regras.has_recent_checkin === false) {
+          ruleMsgs.push(`⚠️ Requer check-in presencial nos últimos ${Number(regras.exigir_checkin_dias)} dia(s)`);
+        } else {
+          ruleMsgs.push(`Check-in nos últimos ${Number(regras.exigir_checkin_dias)} dia(s): OK`);
+        }
+      }
+      if (regras.exigir_avaliacao_rpg && !p.avaliado_pelo_professor) {
+        ruleMsgs.push('⚠️ PvP exige Avaliação RPG do professor');
+      }
+      if (regras.permitir_desafiar_sem_avaliacao === false) {
+        ruleMsgs.push('Somente colegas com Avaliação RPG no PvP');
+      }
+      const isAlert = (Number(regras.exigir_checkin_dias || 0) > 0 && regras.has_recent_checkin === false)
+        || Boolean(regras.exigir_avaliacao_rpg && !p.avaliado_pelo_professor);
+      rulesStrip.className = `arena-rules-strip${isAlert ? ' is-alert' : ''}`;
+      rulesStrip.textContent = `📜 Regras da Arena: ${ruleMsgs.join(' • ')}`;
+      rulesStrip.style.display = 'block';
+    }
+
     const boss = lobbyData.boss_semanal;
     const bossBanner = document.getElementById('weeklyBossBanner');
     if (bossBanner) {
@@ -245,10 +290,32 @@
       return;
     }
 
+    const oppLimit = Number(lobbyData.regras?.limite_lutas_por_oponente_dia ?? 1);
     listEl.innerHTML = rows.map(a => {
       const pts = Number(a.pontos_se_vencer || 0);
       const rewardCls = pts >= 18 ? 'high' : (pts <= 8 ? 'low' : 'mid');
       const evalLabel = a.avaliado_pelo_professor ? `Rank ${escapeHtml(a.rank)}` : 'Sem avaliação';
+      const blocked = a.pode_desafiar_hoje === false;
+      let blockLabel = '';
+      let btnLabel = '⚔️ Desafiar';
+      if (blocked) {
+        if (a.codigo_bloqueio === 'limite_por_oponente_dia') {
+          blockLabel = `Já lutou hoje (${Number(a.lutas_hoje_contra || 0)}/${oppLimit})`;
+          btnLabel = '✅ Já lutou hoje';
+        } else if (a.codigo_bloqueio === 'oponente_sem_avaliacao_bloqueado') {
+          blockLabel = 'Sem Avaliação RPG';
+          btnLabel = '🔒 Bloqueado';
+        } else if (a.codigo_bloqueio === 'checkin_obrigatorio') {
+          blockLabel = 'Requer check-in';
+          btnLabel = '🔒 Check-in';
+        } else if (a.codigo_bloqueio === 'exige_avaliacao_rpg') {
+          blockLabel = 'Requer Avaliação RPG';
+          btnLabel = '🔒 Bloqueado';
+        } else {
+          blockLabel = 'Limite diário';
+          btnLabel = '🔒 Limite';
+        }
+      }
       return `
       <div class="opponent-row">
         <div class="opponent-left">
@@ -263,10 +330,11 @@
               <span class="mini-attr-pill">VIT ${Number(a.pilares.vitalidade).toFixed(0)}</span>
               <span class="mini-attr-pill">INT ${Number(a.pilares.inteligencia).toFixed(0)}</span>
               ${pts > 0 ? `<span class="reward-pill ${rewardCls}">🏆 +${pts} pts</span>` : ''}
+              ${blocked && blockLabel ? `<span class="blocked-pill">${escapeHtml(blockLabel)}</span>` : ''}
             </div>
           </div>
         </div>
-        <button type="button" class="btn-8bit primary" data-challenge-id="${Number(a.id)}">⚔️ Desafiar</button>
+        <button type="button" class="btn-8bit ${blocked ? '' : 'primary'}" data-challenge-id="${Number(a.id)}" ${blocked ? 'disabled' : ''} title="${escapeHtml(a.motivo_bloqueio || 'Desafiar colega')}">${btnLabel}</button>
       </div>
     `;
     }).join('');
@@ -280,7 +348,12 @@
       listEl.innerHTML = `<div style="padding:18px;text-align:center;color:#94a3b8;font-size:13px;">Nenhum colega desafiou seu Lutador Fantasma ainda.</div>`;
       return;
     }
-    listEl.innerHTML = rows.map(r => `
+    listEl.innerHTML = rows.map(r => {
+      const blocked = r.pode_desafiar_hoje === false;
+      const btnLabel = blocked
+        ? (r.codigo_bloqueio === 'limite_por_oponente_dia' ? '✅ Já lutou hoje' : '🔒 Bloqueado')
+        : '🔥 Revanche';
+      return `
       <div class="opponent-row">
         <div class="opponent-left">
           ${renderAvatarHtml(r.desafiante_foto_url, r.desafiante_nome, r.prajied_cor, false)}
@@ -289,9 +362,10 @@
             <div class="opponent-sub">${escapeHtml(r.prajied_nome)} • Seu fantasma ${r.voce_venceu_fantasma ? 'venceu' : 'perdeu'} (${escapeHtml(r.placar)})</div>
           </div>
         </div>
-        <button type="button" class="btn-8bit primary" data-challenge-id="${Number(r.desafiante_id)}">🔥 Revanche</button>
+        <button type="button" class="btn-8bit ${blocked ? '' : 'primary'}" data-challenge-id="${Number(r.desafiante_id)}" ${blocked ? 'disabled' : ''} title="${escapeHtml(r.motivo_bloqueio || 'Pedir revanche')}">${btnLabel}</button>
       </div>
-    `).join('');
+    `;
+    }).join('');
   }
 
   function renderRankingList() {
@@ -299,7 +373,8 @@
     if (!listEl || !lobbyData) return;
     const rows = lobbyData.ranking || [];
     if (rows.length === 0) {
-      listEl.innerHTML = `<div style="padding:18px;text-align:center;color:#94a3b8;font-size:13px;">Nenhuma luta entre atletas registrada nos últimos 30 dias. Seja o #1!</div>`;
+      const dias = Number(lobbyData.regras?.periodo_ranking_dias || 30);
+      listEl.innerHTML = `<div style="padding:18px;text-align:center;color:#94a3b8;font-size:13px;">Nenhuma luta entre atletas registrada nos últimos ${dias} dias. Seja o #1!</div>`;
       return;
     }
     listEl.innerHTML = rows.map(r => `

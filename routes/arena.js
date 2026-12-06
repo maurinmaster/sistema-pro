@@ -8,6 +8,7 @@ const {
     mapRpgToFighterStats,
     computeFighterPower,
     calculateMatchRankingPoints,
+    evaluateChallengeEligibility,
     deriveAiProfile,
     generateTrainingTip,
     validateMatchResultPayload,
@@ -212,6 +213,28 @@ async function fetchCompletedMissionsByAlunoIds(alunoIds = []) {
         // fail-safe se tabela ainda não existir
     }
     return map;
+}
+
+async function hasApprovedCheckinInLastDays(alunoId, days) {
+    const aid = parseInt(alunoId, 10);
+    const numDays = parseInt(days, 10);
+    if (!Number.isInteger(aid) || aid <= 0 || !Number.isInteger(numDays) || numDays <= 0) {
+        return true;
+    }
+    try {
+        const cutoff = new Date(Date.now() - numDays * 86400000);
+        const [rows] = await pool.query(`
+            SELECT 1
+            FROM checkins
+            WHERE aluno_id = ?
+              AND status = 'aprovado'
+              AND data_hora_checkin >= ?
+            LIMIT 1
+        `, [aid, cutoff]);
+        return rows.length > 0;
+    } catch {
+        return true;
+    }
 }
 
 function buildSparringBotProfile(playerProfile) {
@@ -432,12 +455,26 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
         `, alunoId ? [alunoId] : []);
 
         const colleagueIds = colleagueRows.map(c => Number(c.id));
-        const [colleaguesRpgMap, colleaguesAttMap, colleaguesMisMap, colleaguePhotoMap] = await Promise.all([
+        const [
+            colleaguesRpgMap,
+            colleaguesAttMap,
+            colleaguesMisMap,
+            colleaguePhotoMap,
+            lutasHoje,
+            todayByOpponentMap,
+            hasRecentCheckin
+        ] = await Promise.all([
             fetchLatestRpgByAlunoIds(colleagueIds),
             fetchAttendanceStatsByAlunoIds(colleagueIds),
             fetchCompletedMissionsByAlunoIds(colleagueIds),
-            resolvePhotoUrlMap(colleagueRows.map(c => c.foto_perfil_url))
+            resolvePhotoUrlMap(colleagueRows.map(c => c.foto_perfil_url)),
+            alunoId ? arenaCombatService.countTodayMatches(alunoId) : Promise.resolve(0),
+            alunoId ? arenaCombatService.getTodayMatchesByOpponentMap(alunoId) : Promise.resolve(new Map()),
+            (alunoId && Number(cfg.exigir_checkin_dias || 0) > 0)
+                ? hasApprovedCheckinInLastDays(alunoId, cfg.exigir_checkin_dias)
+                : Promise.resolve(true)
         ]);
+        const isStaffPreview = Boolean(isStaff && !alunoId);
         const adversarios = colleagueRows.map(row => {
             const aid = Number(row.id);
             const att = colleaguesAttMap.get(aid) || { emRitmoTreino: false, checkins30d: 0 };
@@ -449,20 +486,33 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
                 fotoUrl: photoKey ? (colleaguePhotoMap.get(photoKey) || null) : null
             });
             const winPreview = calculateMatchRankingPoints(playerProfile, prof, true, { oponenteTipo: 'aluno' });
+            const lutasHojeContra = todayByOpponentMap.get(aid) || 0;
+            const elig = evaluateChallengeEligibility({
+                cfg,
+                playerProfile,
+                opponentProfile: prof,
+                oponenteTipo: 'aluno',
+                lutasHojeTotal: lutasHoje,
+                lutasHojeContraOponente: lutasHojeContra,
+                hasRecentCheckin,
+                isStaffPreview
+            });
             return {
                 ...prof,
                 estilo_ia: deriveAiProfile(prof).estilo_label,
-                pontos_se_vencer: winPreview.pontos_desafiante
+                pontos_se_vencer: winPreview.pontos_desafiante,
+                lutas_hoje_contra: lutasHojeContra,
+                pode_desafiar_hoje: elig.allowed,
+                codigo_bloqueio: elig.allowed ? null : elig.code,
+                motivo_bloqueio: elig.allowed ? null : elig.error
             };
         });
 
-        // Estatísticas do jogador, revanches recebidas e ranking dos últimos 30 dias
+        // Estatísticas do jogador, revanches recebidas e ranking configurável
         let minhasEstatisticas = { vitorias: 0, derrotas: 0, lutas: 0 };
         let revanches = [];
-        let lutasHoje = 0;
 
         if (alunoId) {
-            lutasHoje = await arenaCombatService.countTodayMatches(alunoId);
             const [statsRows] = await pool.query(`
                 SELECT
                     SUM(CASE
@@ -505,12 +555,31 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
                 LIMIT 10
             `, [alunoId]);
 
-            const revPhotoMap = await resolvePhotoUrlMap(revRows.map(r => r.desafiante_foto_url));
+            const missingRevRpgIds = revRows
+                .map(r => Number(r.desafiante_id))
+                .filter(id => id > 0 && !colleaguesRpgMap.has(id));
+            const [revPhotoMap, extraRevRpgMap] = await Promise.all([
+                resolvePhotoUrlMap(revRows.map(r => r.desafiante_foto_url)),
+                missingRevRpgIds.length > 0 ? fetchLatestRpgByAlunoIds(missingRevRpgIds) : Promise.resolve(new Map())
+            ]);
             revanches = revRows.map(r => {
+                const did = Number(r.desafiante_id);
                 const photoKey = sanitizePhotoUrl(r.desafiante_foto_url);
+                const lutasHojeContra = todayByOpponentMap.get(did) || 0;
+                const oppEval = colleaguesRpgMap.has(did) || extraRevRpgMap.has(did);
+                const elig = evaluateChallengeEligibility({
+                    cfg,
+                    playerProfile,
+                    opponentProfile: { avaliado_pelo_professor: oppEval },
+                    oponenteTipo: 'aluno',
+                    lutasHojeTotal: lutasHoje,
+                    lutasHojeContraOponente: lutasHojeContra,
+                    hasRecentCheckin,
+                    isStaffPreview
+                });
                 return {
                     id: Number(r.id),
-                    desafiante_id: Number(r.desafiante_id),
+                    desafiante_id: did,
                     desafiante_nome: r.desafiante_nome,
                     desafiante_foto_url: photoKey ? (revPhotoMap.get(photoKey) || null) : null,
                     prajied_nome: r.prajied_nome || 'Iniciante',
@@ -518,12 +587,18 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
                     voce_venceu_fantasma: r.vencedor_lado === 'oponente',
                     placar: `${r.rounds_desafiante} x ${r.rounds_oponente}`,
                     visto: Boolean(r.desafio_revanche_visto),
-                    created_at: r.created_at
+                    created_at: r.created_at,
+                    lutas_hoje_contra: lutasHojeContra,
+                    pode_desafiar_hoje: elig.allowed,
+                    codigo_bloqueio: elig.allowed ? null : elig.code,
+                    motivo_bloqueio: elig.allowed ? null : elig.error
                 };
             });
         }
 
-        // Ranking da Temporada (últimos 30 dias - apenas lutas entre alunos, pontuação justa por força do oponente)
+        // Ranking da Temporada (período configurável em dias - apenas lutas entre alunos)
+        const periodoRankingDias = Math.max(7, Math.min(90, Number(cfg.periodo_ranking_dias || 30)));
+        const rankingCutoff = new Date(Date.now() - periodoRankingDias * 86400000);
         const [rankingRows] = await pool.query(`
             SELECT
                 a.id AS aluno_id,
@@ -542,7 +617,7 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
                     COALESCE(pontos_desafiante, CASE WHEN vencedor_lado = 'desafiante' THEN 10 ELSE 0 END) AS pontos_ganhos
                 FROM arena_partidas
                 WHERE oponente_tipo = 'aluno' AND oponente_id IS NOT NULL
-                  AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
+                  AND created_at >= ?
                 UNION ALL
                 SELECT
                     oponente_id AS atleta_id,
@@ -550,7 +625,7 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
                     COALESCE(pontos_oponente, CASE WHEN vencedor_lado = 'oponente' THEN 6 ELSE 0 END) AS pontos_ganhos
                 FROM arena_partidas
                 WHERE oponente_tipo = 'aluno' AND oponente_id IS NOT NULL
-                  AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
+                  AND created_at >= ?
             ) AS ap
             JOIN alunos a ON a.id = ap.atleta_id AND a.deleted_at IS NULL AND a.status != 'inativo'
             LEFT JOIN aluno_graduacoes ag ON ag.id = (
@@ -562,7 +637,7 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
             GROUP BY a.id, a.nome_completo, a.foto_perfil_url, gn.nome, gn.cor_hex_primaria
             ORDER BY pontos_ranking DESC, vitorias DESC, derrotas ASC, total_lutas DESC, a.nome_completo ASC
             LIMIT 10
-        `);
+        `, [rankingCutoff, rankingCutoff]);
 
         const rankingPhotoMap = await resolvePhotoUrlMap(rankingRows.map(r => r.foto_perfil_url));
 
@@ -621,6 +696,16 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
                     lutas_hoje: lutasHoje,
                     limite_diario: cfg.limite_diario_lutas,
                     restantes_hoje: Math.max(0, cfg.limite_diario_lutas - lutasHoje)
+                },
+                regras: {
+                    limite_diario_lutas: cfg.limite_diario_lutas,
+                    limite_lutas_por_oponente_dia: cfg.limite_lutas_por_oponente_dia,
+                    permitir_sparring_ia: Boolean(cfg.permitir_sparring_ia),
+                    exigir_avaliacao_rpg: Boolean(cfg.exigir_avaliacao_rpg),
+                    permitir_desafiar_sem_avaliacao: Boolean(cfg.permitir_desafiar_sem_avaliacao),
+                    exigir_checkin_dias: cfg.exigir_checkin_dias,
+                    periodo_ranking_dias: periodoRankingDias,
+                    has_recent_checkin: hasRecentCheckin
                 },
                 boss_semanal: {
                     ativo: Boolean(cfg.boss_ativo),
@@ -695,17 +780,20 @@ alunoRouter.post('/iniciar', authenticateToken, async (req, res) => {
 
         let playerProfile;
         const effectiveDesafianteId = alunoId || 0;
+        const isStaffPreview = Boolean(isStaff && !alunoId);
+        let lutasHoje = 0;
+        let hasRecentCheckin = true;
 
         if (alunoId) {
-            const lutasHoje = await arenaCombatService.countTodayMatches(alunoId);
-            if (lutasHoje >= cfg.limite_diario_lutas) {
-                return res.status(429).json({
-                    success: false,
-                    error: `Limite diário de ${cfg.limite_diario_lutas} lutas atingido! Descanse e volte amanhã.`
-                });
-            }
-
-            const alunoRow = await fetchAlunoWithBelt(alunoId);
+            const [alunoRow, todayMatches, recentCheckin] = await Promise.all([
+                fetchAlunoWithBelt(alunoId),
+                arenaCombatService.countTodayMatches(alunoId),
+                Number(cfg.exigir_checkin_dias || 0) > 0
+                    ? hasApprovedCheckinInLastDays(alunoId, cfg.exigir_checkin_dias)
+                    : Promise.resolve(true)
+            ]);
+            lutasHoje = todayMatches;
+            hasRecentCheckin = recentCheckin;
             if (!alunoRow) {
                 return res.status(404).json({ success: false, error: 'Aluno não encontrado ou inativo.' });
             }
@@ -743,13 +831,11 @@ alunoRouter.post('/iniciar', authenticateToken, async (req, res) => {
         }
 
         let opponentProfile;
+        let lutasHojeContraOponente = 0;
         if (oponenteTipo === 'sparring_ia') {
             opponentProfile = buildSparringBotProfile(playerProfile);
         } else if (oponenteTipo === 'boss_semanal') {
-            if (!cfg.boss_ativo) {
-                return res.status(403).json({ success: false, error: 'O Desafio do Professor (Boss Semanal) está desativado no momento.' });
-            }
-            opponentProfile = buildWeeklyBossProfile(cfg);
+            opponentProfile = cfg.boss_ativo ? buildWeeklyBossProfile(cfg) : null;
         } else {
             if (Number.isNaN(rawOponenteId) || rawOponenteId <= 0) {
                 return res.status(400).json({ success: false, error: 'Selecione um colega válido para desafiar.' });
@@ -764,16 +850,36 @@ alunoRouter.post('/iniciar', authenticateToken, async (req, res) => {
             if (!oponenteRow.aceitar_desafios) {
                 return res.status(403).json({ success: false, error: 'Este atleta desativou o recebimento de desafios.' });
             }
-            const [opRpgMap, opAttMap, opMisMap] = await Promise.all([
+            const [opRpgMap, opAttMap, opMisMap, oppTodayCount] = await Promise.all([
                 fetchLatestRpgByAlunoIds([rawOponenteId]),
                 fetchAttendanceStatsByAlunoIds([rawOponenteId]),
-                fetchCompletedMissionsByAlunoIds([rawOponenteId])
+                fetchCompletedMissionsByAlunoIds([rawOponenteId]),
+                alunoId ? arenaCombatService.countTodayMatchesAgainstOpponent(alunoId, rawOponenteId) : Promise.resolve(0)
             ]);
+            lutasHojeContraOponente = oppTodayCount;
             const opAtt = opAttMap.get(rawOponenteId) || { emRitmoTreino: false, checkins30d: 0 };
             opponentProfile = formatFighterResponse(oponenteRow, opRpgMap.get(rawOponenteId) || null, {
                 emRitmoTreino: opAtt.emRitmoTreino,
                 checkins30d: opAtt.checkins30d,
                 missoesConcluidas: opMisMap.get(rawOponenteId) || 0
+            });
+        }
+
+        const eligibility = evaluateChallengeEligibility({
+            cfg,
+            playerProfile,
+            opponentProfile,
+            oponenteTipo,
+            lutasHojeTotal: lutasHoje,
+            lutasHojeContraOponente,
+            hasRecentCheckin,
+            isStaffPreview
+        });
+        if (!eligibility.allowed) {
+            return res.status(eligibility.status || 403).json({
+                success: false,
+                code: eligibility.code,
+                error: eligibility.error
             });
         }
 

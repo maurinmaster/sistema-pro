@@ -730,3 +730,28 @@ body.is-fighting .fight-floating-bar {
   font-weight: 700;
   max-width: 440px;
 }
+.arena-rules-strip {
+  padding: 8px 11px;
+  border-radius: 9px;
+  margin-bottom: 10px;
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  color: #bae6fd;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.arena-rules-strip.is-alert {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+}
+.blocked-pill {
+  padding: 1px 7px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 800;
+  background: rgba(248, 113, 113, 0.16);
+  color: #fca5a5;
+  border: 1px solid rgba(248, 113, 113, 0.35);
+}

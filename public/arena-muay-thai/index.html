@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <title>Arena 8-Bit PRO COMBATE — Muay Thai</title>
 <link rel="stylesheet" href="/guia-interativo-muay-thai/fonts/fonts.css" />
-<link rel="stylesheet" href="/arena-muay-thai/css/arena.css?v=1.1" />
+<link rel="stylesheet" href="/arena-muay-thai/css/arena.css?v=1.2" />
 </head>
 <body>
 <div class="arena-shell">
@@ -65,7 +65,7 @@
         <div class="tabs-bar">
           <button type="button" class="tab-btn active" data-lobby-tab="desafiar">⚔️ Desafiar Colegas</button>
           <button type="button" class="tab-btn" data-lobby-tab="revanches">🔥 Revanches <span id="revanchesCountBadge"></span></button>
-          <button type="button" class="tab-btn" data-lobby-tab="ranking">🏆 Ranking (30d)</button>
+          <button type="button" class="tab-btn" data-lobby-tab="ranking" id="tabRankingBtn">🏆 Ranking (30d)</button>
         </div>
 
         <div id="tab-desafiar">
@@ -77,13 +77,14 @@
             </div>
             <button type="button" class="btn-8bit primary" id="btnStartWeeklyBoss">Desafiar Boss</button>
           </div>
-          <div class="sparring-banner">
+          <div class="sparring-banner" id="sparringBanner">
             <div>
               <strong style="font-size: 14px; color: #fde68a; display: block;">🥋 Sparring de Treino (IA Oficial)</strong>
               <span style="font-size: 12px; color: #cbd5e1;">Teste sua evolução e treine timing de defesa/contra-ataque</span>
             </div>
             <button type="button" class="btn-8bit primary" id="btnStartSparring">Lutar Sparring IA</button>
           </div>
+          <div class="arena-rules-strip" id="arenaRulesStrip" style="display: none;"></div>
           <input type="text" class="search-input" id="opponentSearchInput" placeholder="Buscar colega por nome ou faixa...">
           <div class="opponents-list" id="opponentsList"></div>
         </div>
@@ -93,7 +94,7 @@
         </div>
 
         <div id="tab-ranking" style="display: none;">
-          <div class="ranking-rule-banner">
+          <div class="ranking-rule-banner" id="rankingRuleBanner">
             ⚖️ <strong>Ranking Justo (30 dias):</strong> Vencer lutadores <strong>sem avaliação</strong> (+4 pts) ou <strong>mais fracos</strong> (+6 a +14 pts) vale menos pontos. Desafie atletas avaliados e mais fortes (até <strong>+30 pts</strong>) para subir mais rápido!
           </div>
           <div class="opponents-list" id="rankingList"></div>
@@ -215,6 +216,6 @@
 <script src="/arena-muay-thai/js/sound.js?v=1.0"></script>
 <script src="/arena-muay-thai/js/sprites.js?v=1.0"></script>
 <script src="/arena-muay-thai/js/engine.js?v=1.0"></script>
-<script src="/arena-muay-thai/js/lobby.js?v=1.1"></script>
+<script src="/arena-muay-thai/js/lobby.js?v=1.2"></script>
 </body>
 </html>

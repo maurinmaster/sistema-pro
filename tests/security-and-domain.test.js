@@ -4612,7 +4612,7 @@ test('Guia Interativo Muay Thai: Controle Admin, Regra de Balão Único, CSP Sam
     assert.ok(indexHtml.includes('id="admin-guia-interativo-card"'));
     assert.ok(indexHtml.includes('id="cfg-guia-interativo-ativo"'));
     assert.ok(indexHtml.includes('id="cfg-guia-balao-ativo"'));
-    assert.ok(indexHtml.includes('wiki.js?v=4.9'));
+    assert.ok(indexHtml.includes('wiki.js?v=5.0'));
     assert.ok(wikiJs.includes('loadGuiaConfig'));
     assert.ok(painelHtml.includes('id="wiki-spa-guia-card"'));
     assert.ok(painelHtml.includes('id="guia-interativo-balloon"'));
@@ -4712,6 +4712,12 @@ test('Arena 8-Bit PRO COMBATE: Conversão RPG -> Combate, Anti-Trapaça, CSP Sam
         {
             arena_ativo: false,
             limite_diario_lutas: 50,
+            limite_lutas_por_oponente_dia: 1,
+            permitir_sparring_ia: true,
+            exigir_avaliacao_rpg: false,
+            permitir_desafiar_sem_avaliacao: true,
+            exigir_checkin_dias: 0,
+            periodo_ranking_dias: 30,
             boss_ativo: true,
             boss_nome: 'Mestre Sombra — Desafio da Semana',
             boss_nivel: 20
@@ -4863,11 +4869,11 @@ test('Arena 8-Bit PRO COMBATE: Conversão RPG -> Combate, Anti-Trapaça, CSP Sam
         assert.ok(arenaGuiaHtml.includes('GUIA OFICIAL DA ARENA 8-BIT'));
 
         for (const assetPath of [
-            '/arena-muay-thai/css/arena.css?v=1.1',
+            '/arena-muay-thai/css/arena.css?v=1.2',
             '/arena-muay-thai/js/sound.js?v=1.0',
             '/arena-muay-thai/js/sprites.js?v=1.0',
             '/arena-muay-thai/js/engine.js?v=1.0',
-            '/arena-muay-thai/js/lobby.js?v=1.1',
+            '/arena-muay-thai/js/lobby.js?v=1.2',
             '/arena-muay-thai/js/guia.js?v=1.0'
         ]) {
             const assetRes = await fetch(`${baseUrl}${assetPath}`);
@@ -4890,16 +4896,20 @@ test('Arena 8-Bit PRO COMBATE: Conversão RPG -> Combate, Anti-Trapaça, CSP Sam
 
     // 5. Contratos de frontend
     const indexHtml = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
-    const wikiJs = fs.readFileSync(path.join(__dirname, '../public/js/wiki.js'), 'utf8');
+    const arenaAdminJs = fs.readFileSync(path.join(__dirname, '../public/js/arena-admin.js'), 'utf8');
     const painelHtml = fs.readFileSync(path.join(__dirname, '../public/painel-aluno.html'), 'utf8');
     const painelJs = fs.readFileSync(path.join(__dirname, '../public/js/painel-aluno.js'), 'utf8');
 
+    assert.ok(indexHtml.includes('id="nav-arena"'));
+    assert.ok(indexHtml.includes('id="view-arena"'));
     assert.ok(indexHtml.includes('id="admin-arena-control-card"'));
     assert.ok(indexHtml.includes('id="cfg-arena-ativa"'));
+    assert.ok(indexHtml.includes('id="cfg-arena-limite-oponente"'));
     assert.ok(indexHtml.includes('id="cfg-arena-boss-ativo"'));
     assert.ok(indexHtml.includes('id="cfg-arena-boss-nivel"'));
-    assert.ok(indexHtml.includes('wiki.js?v=4.9'));
-    assert.ok(wikiJs.includes('loadArenaConfig'));
+    assert.ok(indexHtml.includes('wiki.js?v=5.0'));
+    assert.ok(indexHtml.includes('arena-admin.js?v=1.0'));
+    assert.ok(arenaAdminJs.includes('loadArenaConfig'));
     assert.ok(painelHtml.includes('id="portal-arena-entry-card"'));
     assert.ok(painelHtml.includes('id="modal-arena-combate"'));
     assert.ok(painelHtml.includes('painel-aluno.js?v=7.6'));
@@ -4943,11 +4953,11 @@ test('Arena 8-Bit PRO COMBATE: Módulos Externos, Controles Ergonômicos e Reali
     // 1. HTML limpo sem scripts/estilos inline (permite CSP script-src 'self')
     assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), false, 'index.html não deve conter <script> inline');
     assert.equal(html.includes('<style>'), false, 'index.html não deve conter <style> inline');
-    assert.ok(html.includes('/arena-muay-thai/css/arena.css?v=1.1'));
+    assert.ok(html.includes('/arena-muay-thai/css/arena.css?v=1.2'));
     assert.ok(html.includes('/arena-muay-thai/js/sound.js?v=1.0'));
     assert.ok(html.includes('/arena-muay-thai/js/sprites.js?v=1.0'));
     assert.ok(html.includes('/arena-muay-thai/js/engine.js?v=1.0'));
-    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=1.1'));
+    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=1.2'));
 
     assert.ok(html.includes('id="arenaTouchControls"'));
     assert.ok(html.includes('id="arenaAnalogBase"'));
@@ -5104,6 +5114,151 @@ test('Arena 8-Bit PRO COMBATE: Fotos na Lista de Jogadores e Ranking Justo por F
     assert.ok(arenaRoute.includes('foto_perfil_url'));
     assert.ok(arenaRoute.includes('pontos_desafiante'));
     assert.ok(arenaRoute.includes('ORDER BY pontos_ranking DESC'));
+});
+
+test('Arena 8-Bit PRO COMBATE: Aba Dedicada e Regras Configuráveis (Limite por Oponente/Dia, RPG, Check-in, Sparring, Ranking)', () => {
+    const {
+        DEFAULT_ARENA_CONFIG,
+        normalizeArenaConfig,
+        evaluateChallengeEligibility
+    } = require('../services/arenaCombatService');
+
+    // 1. Clamping e valores padrão das novas regras configuráveis
+    assert.equal(DEFAULT_ARENA_CONFIG.limite_lutas_por_oponente_dia, 1);
+    const clampedCfg = normalizeArenaConfig({
+        limite_lutas_por_oponente_dia: 99,
+        exigir_checkin_dias: 45,
+        periodo_ranking_dias: 2,
+        permitir_sparring_ia: false,
+        exigir_avaliacao_rpg: true,
+        permitir_desafiar_sem_avaliacao: false
+    });
+    assert.equal(clampedCfg.limite_lutas_por_oponente_dia, 10);
+    assert.equal(clampedCfg.exigir_checkin_dias, 30);
+    assert.equal(clampedCfg.periodo_ranking_dias, 7);
+    assert.equal(clampedCfg.permitir_sparring_ia, false);
+    assert.equal(clampedCfg.exigir_avaliacao_rpg, true);
+    assert.equal(clampedCfg.permitir_desafiar_sem_avaliacao, false);
+
+    const unlimitedOppCfg = normalizeArenaConfig({ limite_lutas_por_oponente_dia: 0 });
+    assert.equal(unlimitedOppCfg.limite_lutas_por_oponente_dia, 0);
+
+    // 2. Regra de 1 luta por jogador desafiado por dia (editável)
+    const evalPlayer = { avaliado_pelo_professor: true };
+    const evalOpponent = { avaliado_pelo_professor: true };
+    const noviceFighter = { avaliado_pelo_professor: false };
+
+    const firstVsOpp = evaluateChallengeEligibility({
+        cfg: DEFAULT_ARENA_CONFIG,
+        playerProfile: evalPlayer,
+        opponentProfile: evalOpponent,
+        oponenteTipo: 'aluno',
+        lutasHojeTotal: 0,
+        lutasHojeContraOponente: 0
+    });
+    assert.equal(firstVsOpp.allowed, true);
+
+    const secondVsOpp = evaluateChallengeEligibility({
+        cfg: DEFAULT_ARENA_CONFIG,
+        playerProfile: evalPlayer,
+        opponentProfile: evalOpponent,
+        oponenteTipo: 'aluno',
+        lutasHojeTotal: 1,
+        lutasHojeContraOponente: 1
+    });
+    assert.equal(secondVsOpp.allowed, false);
+    assert.equal(secondVsOpp.status, 429);
+    assert.equal(secondVsOpp.code, 'limite_por_oponente_dia');
+
+    // Quando configurada para 2 lutas/dia ou 0 (ilimitado), permite a 2ª luta no mesmo dia
+    const allowedTwoPerDay = evaluateChallengeEligibility({
+        cfg: { ...DEFAULT_ARENA_CONFIG, limite_lutas_por_oponente_dia: 2 },
+        playerProfile: evalPlayer,
+        opponentProfile: evalOpponent,
+        oponenteTipo: 'aluno',
+        lutasHojeTotal: 1,
+        lutasHojeContraOponente: 1
+    });
+    assert.equal(allowedTwoPerDay.allowed, true);
+
+    const allowedUnlimitedPerOpp = evaluateChallengeEligibility({
+        cfg: { ...DEFAULT_ARENA_CONFIG, limite_lutas_por_oponente_dia: 0 },
+        playerProfile: evalPlayer,
+        opponentProfile: evalOpponent,
+        oponenteTipo: 'aluno',
+        lutasHojeTotal: 5,
+        lutasHojeContraOponente: 5
+    });
+    assert.equal(allowedUnlimitedPerOpp.allowed, true);
+
+    // 3. Fair play, check-in obrigatório e Sparring IA
+    const blockedCheckin = evaluateChallengeEligibility({
+        cfg: { ...DEFAULT_ARENA_CONFIG, exigir_checkin_dias: 7 },
+        playerProfile: evalPlayer,
+        opponentProfile: evalOpponent,
+        oponenteTipo: 'aluno',
+        hasRecentCheckin: false
+    });
+    assert.equal(blockedCheckin.allowed, false);
+    assert.equal(blockedCheckin.code, 'checkin_obrigatorio');
+
+    const blockedPlayerRpg = evaluateChallengeEligibility({
+        cfg: { ...DEFAULT_ARENA_CONFIG, exigir_avaliacao_rpg: true },
+        playerProfile: noviceFighter,
+        opponentProfile: evalOpponent,
+        oponenteTipo: 'aluno'
+    });
+    assert.equal(blockedPlayerRpg.allowed, false);
+    assert.equal(blockedPlayerRpg.code, 'exige_avaliacao_rpg');
+
+    const blockedOppNoRpg = evaluateChallengeEligibility({
+        cfg: { ...DEFAULT_ARENA_CONFIG, permitir_desafiar_sem_avaliacao: false },
+        playerProfile: evalPlayer,
+        opponentProfile: noviceFighter,
+        oponenteTipo: 'aluno'
+    });
+    assert.equal(blockedOppNoRpg.allowed, false);
+    assert.equal(blockedOppNoRpg.code, 'oponente_sem_avaliacao_bloqueado');
+
+    const blockedSparring = evaluateChallengeEligibility({
+        cfg: { ...DEFAULT_ARENA_CONFIG, permitir_sparring_ia: false },
+        playerProfile: evalPlayer,
+        oponenteTipo: 'sparring_ia'
+    });
+    assert.equal(blockedSparring.allowed, false);
+    assert.equal(blockedSparring.code, 'sparring_desativado');
+
+    // 4. Separação da aba Arena 8-Bit no menu admin (fora da Wiki) e integridade CSP
+    const indexHtml = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+    const wikiSectionMatch = indexHtml.match(/<section class="view-section" id="view-wiki">([\s\S]*?)<\/section>/);
+    const arenaSectionMatch = indexHtml.match(/<section class="view-section" id="view-arena">([\s\S]*?)<\/section>/);
+    assert.ok(wikiSectionMatch && wikiSectionMatch[1], 'Seção #view-wiki deve existir');
+    assert.ok(arenaSectionMatch && arenaSectionMatch[1], 'Seção #view-arena deve existir');
+    assert.equal(wikiSectionMatch[1].includes('admin-arena-control-card'), false, 'Controle da Arena não deve mais ficar dentro da Wiki');
+    assert.ok(arenaSectionMatch[1].includes('admin-arena-control-card'));
+    assert.ok(arenaSectionMatch[1].includes('id="cfg-arena-limite-oponente"'));
+    assert.ok(arenaSectionMatch[1].includes('id="cfg-arena-sparring-ia"'));
+    assert.ok(arenaSectionMatch[1].includes('id="cfg-arena-exigir-rpg"'));
+    assert.ok(arenaSectionMatch[1].includes('id="cfg-arena-permitir-sem-rpg"'));
+    assert.ok(arenaSectionMatch[1].includes('id="cfg-arena-exigir-checkin-dias"'));
+    assert.ok(arenaSectionMatch[1].includes('id="cfg-arena-periodo-ranking"'));
+
+    const wikiJs = fs.readFileSync(path.join(__dirname, '../public/js/wiki.js'), 'utf8');
+    const arenaAdminJs = fs.readFileSync(path.join(__dirname, '../public/js/arena-admin.js'), 'utf8');
+    const appJs = fs.readFileSync(path.join(__dirname, '../public/js/app.js'), 'utf8');
+    const authJs = fs.readFileSync(path.join(__dirname, '../public/js/auth.js'), 'utf8');
+    const arenaHtml = fs.readFileSync(path.join(__dirname, '../public/arena-muay-thai/index.html'), 'utf8');
+    const lobbyJs = fs.readFileSync(path.join(__dirname, '../public/arena-muay-thai/js/lobby.js'), 'utf8');
+
+    assert.equal(wikiJs.includes('saveArenaConfig'), false, 'saveArenaConfig não deve permanecer em wiki.js');
+    assert.ok(arenaAdminJs.includes('limite_lutas_por_oponente_dia'));
+    assert.ok(appJs.includes("targetSection === 'arena'"));
+    assert.ok(authJs.includes("case 'manage_arena'"));
+    assert.equal(/\son(error|click)\s*=/i.test(arenaHtml) || /\son(error|click)\s*=/i.test(lobbyJs), false);
+
+    for (const [name, src] of [['arena-admin.js', arenaAdminJs], ['wiki.js', wikiJs], ['lobby.js', lobbyJs]]) {
+        assert.doesNotThrow(() => new Function(src), `Módulo ${name} deve compilar sem erros`);
+    }
 });
 
 test.after(async () => {

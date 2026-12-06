@@ -9,6 +9,12 @@ const MATCH_SESSION_TTL_MS = 20 * 60 * 1000;
 const DEFAULT_ARENA_CONFIG = {
     arena_ativo: true,
     limite_diario_lutas: 10,
+    limite_lutas_por_oponente_dia: 1,
+    permitir_sparring_ia: true,
+    exigir_avaliacao_rpg: false,
+    permitir_desafiar_sem_avaliacao: true,
+    exigir_checkin_dias: 0,
+    periodo_ranking_dias: 30,
     boss_ativo: true,
     boss_nome: 'Mestre Sombra — Desafio da Semana',
     boss_nivel: 15
@@ -116,6 +122,39 @@ function normalizeArenaConfig(payload = {}, current = DEFAULT_ARENA_CONFIG) {
     const limiteDiarioLutas = Number.isInteger(parsedLimit)
         ? Math.max(1, Math.min(50, parsedLimit))
         : DEFAULT_ARENA_CONFIG.limite_diario_lutas;
+    const parsedPerOpponent = parseInt(
+        payload.limite_lutas_por_oponente_dia ?? base.limite_lutas_por_oponente_dia ?? DEFAULT_ARENA_CONFIG.limite_lutas_por_oponente_dia,
+        10
+    );
+    const limiteLutasPorOponenteDia = Number.isInteger(parsedPerOpponent)
+        ? Math.max(0, Math.min(10, parsedPerOpponent))
+        : DEFAULT_ARENA_CONFIG.limite_lutas_por_oponente_dia;
+    const permitirSparringIa = toBoolFlag(
+        payload.permitir_sparring_ia,
+        base.permitir_sparring_ia ?? DEFAULT_ARENA_CONFIG.permitir_sparring_ia
+    );
+    const exigirAvaliacaoRpg = toBoolFlag(
+        payload.exigir_avaliacao_rpg,
+        base.exigir_avaliacao_rpg ?? DEFAULT_ARENA_CONFIG.exigir_avaliacao_rpg
+    );
+    const permitirDesafiarSemAvaliacao = toBoolFlag(
+        payload.permitir_desafiar_sem_avaliacao,
+        base.permitir_desafiar_sem_avaliacao ?? DEFAULT_ARENA_CONFIG.permitir_desafiar_sem_avaliacao
+    );
+    const parsedCheckinDays = parseInt(
+        payload.exigir_checkin_dias ?? base.exigir_checkin_dias ?? DEFAULT_ARENA_CONFIG.exigir_checkin_dias,
+        10
+    );
+    const exigirCheckinDias = Number.isInteger(parsedCheckinDays)
+        ? Math.max(0, Math.min(30, parsedCheckinDays))
+        : DEFAULT_ARENA_CONFIG.exigir_checkin_dias;
+    const parsedRankingDays = parseInt(
+        payload.periodo_ranking_dias ?? base.periodo_ranking_dias ?? DEFAULT_ARENA_CONFIG.periodo_ranking_dias,
+        10
+    );
+    const periodoRankingDias = Number.isInteger(parsedRankingDays)
+        ? Math.max(7, Math.min(90, parsedRankingDays))
+        : DEFAULT_ARENA_CONFIG.periodo_ranking_dias;
     const bossAtivo = toBoolFlag(payload.boss_ativo, base.boss_ativo ?? DEFAULT_ARENA_CONFIG.boss_ativo);
     const bossNome = sanitizeBossName(
         payload.boss_nome !== undefined ? payload.boss_nome : (base.boss_nome || DEFAULT_ARENA_CONFIG.boss_nome),
@@ -129,10 +168,111 @@ function normalizeArenaConfig(payload = {}, current = DEFAULT_ARENA_CONFIG) {
     return {
         arena_ativo: arenaAtivo,
         limite_diario_lutas: limiteDiarioLutas,
+        limite_lutas_por_oponente_dia: limiteLutasPorOponenteDia,
+        permitir_sparring_ia: permitirSparringIa,
+        exigir_avaliacao_rpg: exigirAvaliacaoRpg,
+        permitir_desafiar_sem_avaliacao: permitirDesafiarSemAvaliacao,
+        exigir_checkin_dias: exigirCheckinDias,
+        periodo_ranking_dias: periodoRankingDias,
         boss_ativo: bossAtivo,
         boss_nome: bossNome,
         boss_nivel: bossNivel
     };
+}
+
+/**
+ * Avalia se o desafio atende todas as regras configuradas pelo administrador para a Arena 8-Bit.
+ */
+function evaluateChallengeEligibility({
+    cfg,
+    playerProfile,
+    opponentProfile,
+    oponenteTipo = 'aluno',
+    lutasHojeTotal = 0,
+    lutasHojeContraOponente = 0,
+    hasRecentCheckin = true,
+    isStaffPreview = false
+} = {}) {
+    if (!cfg || !cfg.arena_ativo) {
+        return {
+            allowed: false,
+            status: 403,
+            code: 'arena_desativada',
+            error: 'A Arena 8-Bit está desativada pela administração.'
+        };
+    }
+
+    if (oponenteTipo === 'sparring_ia' && cfg.permitir_sparring_ia === false) {
+        return {
+            allowed: false,
+            status: 403,
+            code: 'sparring_desativado',
+            error: 'O modo Sparring IA está desativado pela administração.'
+        };
+    }
+
+    if (oponenteTipo === 'boss_semanal' && cfg.boss_ativo === false) {
+        return {
+            allowed: false,
+            status: 403,
+            code: 'boss_desativado',
+            error: 'O Desafio do Professor (Boss Semanal) está desativado no momento.'
+        };
+    }
+
+    if (!isStaffPreview) {
+        const reqDays = Number(cfg.exigir_checkin_dias || 0);
+        if (reqDays > 0 && !hasRecentCheckin) {
+            return {
+                allowed: false,
+                status: 403,
+                code: 'checkin_obrigatorio',
+                error: `Faça pelo menos 1 check-in presencial nos últimos ${reqDays} dia(s) para liberar lutas na Arena!`
+            };
+        }
+
+        const totalLimit = Number(cfg.limite_diario_lutas || 10);
+        if (Number(lutasHojeTotal || 0) >= totalLimit) {
+            return {
+                allowed: false,
+                status: 429,
+                code: 'limite_diario',
+                error: `Limite diário de ${totalLimit} lutas atingido! Descanse e volte amanhã.`
+            };
+        }
+
+        if (oponenteTipo === 'aluno') {
+            if (cfg.exigir_avaliacao_rpg && !playerProfile?.avaliado_pelo_professor) {
+                return {
+                    allowed: false,
+                    status: 403,
+                    code: 'exige_avaliacao_rpg',
+                    error: 'A academia exige Avaliação RPG do professor para desafiar colegas no PvP. Treine no Sparring IA!'
+                };
+            }
+
+            if (cfg.permitir_desafiar_sem_avaliacao === false && !opponentProfile?.avaliado_pelo_professor) {
+                return {
+                    allowed: false,
+                    status: 403,
+                    code: 'oponente_sem_avaliacao_bloqueado',
+                    error: 'A regra da academia não permite desafiar atletas sem Avaliação RPG.'
+                };
+            }
+
+            const perOppLimit = Number(cfg.limite_lutas_por_oponente_dia ?? 1);
+            if (perOppLimit > 0 && Number(lutasHojeContraOponente || 0) >= perOppLimit) {
+                return {
+                    allowed: false,
+                    status: 429,
+                    code: 'limite_por_oponente_dia',
+                    error: `Você já atingiu o limite de ${perOppLimit} luta(s) hoje contra este jogador. Desafie outro colega ou tente amanhã!`
+                };
+            }
+        }
+    }
+
+    return { allowed: true };
 }
 
 function resolveArchetypeSpecial(arquetipo) {
@@ -570,6 +710,12 @@ class ArenaCombatService {
                 id INT UNSIGNED PRIMARY KEY DEFAULT 1,
                 arena_ativo TINYINT(1) NOT NULL DEFAULT 1,
                 limite_diario_lutas INT UNSIGNED NOT NULL DEFAULT 10,
+                limite_lutas_por_oponente_dia TINYINT UNSIGNED NOT NULL DEFAULT 1,
+                permitir_sparring_ia TINYINT(1) NOT NULL DEFAULT 1,
+                exigir_avaliacao_rpg TINYINT(1) NOT NULL DEFAULT 0,
+                permitir_desafiar_sem_avaliacao TINYINT(1) NOT NULL DEFAULT 1,
+                exigir_checkin_dias TINYINT UNSIGNED NOT NULL DEFAULT 0,
+                periodo_ranking_dias TINYINT UNSIGNED NOT NULL DEFAULT 30,
                 boss_ativo TINYINT(1) NOT NULL DEFAULT 1,
                 boss_nome VARCHAR(80) NOT NULL DEFAULT 'Mestre Sombra — Desafio da Semana',
                 boss_nivel TINYINT UNSIGNED NOT NULL DEFAULT 15,
@@ -613,8 +759,26 @@ class ArenaCombatService {
                   AND TABLE_NAME = 'configuracoes_arena'
             `);
             const existingCols = new Set(cols.map(c => c.COLUMN_NAME));
+            if (!existingCols.has('limite_lutas_por_oponente_dia')) {
+                await pool.query('ALTER TABLE configuracoes_arena ADD COLUMN limite_lutas_por_oponente_dia TINYINT UNSIGNED NOT NULL DEFAULT 1 AFTER limite_diario_lutas');
+            }
+            if (!existingCols.has('permitir_sparring_ia')) {
+                await pool.query('ALTER TABLE configuracoes_arena ADD COLUMN permitir_sparring_ia TINYINT(1) NOT NULL DEFAULT 1 AFTER limite_lutas_por_oponente_dia');
+            }
+            if (!existingCols.has('exigir_avaliacao_rpg')) {
+                await pool.query('ALTER TABLE configuracoes_arena ADD COLUMN exigir_avaliacao_rpg TINYINT(1) NOT NULL DEFAULT 0 AFTER permitir_sparring_ia');
+            }
+            if (!existingCols.has('permitir_desafiar_sem_avaliacao')) {
+                await pool.query('ALTER TABLE configuracoes_arena ADD COLUMN permitir_desafiar_sem_avaliacao TINYINT(1) NOT NULL DEFAULT 1 AFTER exigir_avaliacao_rpg');
+            }
+            if (!existingCols.has('exigir_checkin_dias')) {
+                await pool.query('ALTER TABLE configuracoes_arena ADD COLUMN exigir_checkin_dias TINYINT UNSIGNED NOT NULL DEFAULT 0 AFTER permitir_desafiar_sem_avaliacao');
+            }
+            if (!existingCols.has('periodo_ranking_dias')) {
+                await pool.query('ALTER TABLE configuracoes_arena ADD COLUMN periodo_ranking_dias TINYINT UNSIGNED NOT NULL DEFAULT 30 AFTER exigir_checkin_dias');
+            }
             if (!existingCols.has('boss_ativo')) {
-                await pool.query('ALTER TABLE configuracoes_arena ADD COLUMN boss_ativo TINYINT(1) NOT NULL DEFAULT 1 AFTER limite_diario_lutas');
+                await pool.query('ALTER TABLE configuracoes_arena ADD COLUMN boss_ativo TINYINT(1) NOT NULL DEFAULT 1 AFTER periodo_ranking_dias');
             }
             if (!existingCols.has('boss_nome')) {
                 await pool.query("ALTER TABLE configuracoes_arena ADD COLUMN boss_nome VARCHAR(80) NOT NULL DEFAULT 'Mestre Sombra — Desafio da Semana' AFTER boss_ativo");
@@ -660,7 +824,11 @@ class ArenaCombatService {
         try {
             await this.ensureTables();
             const [rows] = await pool.query(
-                'SELECT arena_ativo, limite_diario_lutas, boss_ativo, boss_nome, boss_nivel FROM configuracoes_arena WHERE id = 1 LIMIT 1'
+                `SELECT arena_ativo, limite_diario_lutas, limite_lutas_por_oponente_dia,
+                        permitir_sparring_ia, exigir_avaliacao_rpg, permitir_desafiar_sem_avaliacao,
+                        exigir_checkin_dias, periodo_ranking_dias,
+                        boss_ativo, boss_nome, boss_nivel
+                 FROM configuracoes_arena WHERE id = 1 LIMIT 1`
             );
             const normalized = rows.length > 0
                 ? normalizeArenaConfig(rows[0], DEFAULT_ARENA_CONFIG)
@@ -679,17 +847,34 @@ class ArenaCombatService {
         const normalized = normalizeArenaConfig(payload, current);
         await this.ensureTables();
         await pool.query(
-            `INSERT INTO configuracoes_arena (id, arena_ativo, limite_diario_lutas, boss_ativo, boss_nome, boss_nivel)
-             VALUES (1, ?, ?, ?, ?, ?)
+            `INSERT INTO configuracoes_arena (
+                id, arena_ativo, limite_diario_lutas, limite_lutas_por_oponente_dia,
+                permitir_sparring_ia, exigir_avaliacao_rpg, permitir_desafiar_sem_avaliacao,
+                exigir_checkin_dias, periodo_ranking_dias,
+                boss_ativo, boss_nome, boss_nivel
+             )
+             VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE
                 arena_ativo = VALUES(arena_ativo),
                 limite_diario_lutas = VALUES(limite_diario_lutas),
+                limite_lutas_por_oponente_dia = VALUES(limite_lutas_por_oponente_dia),
+                permitir_sparring_ia = VALUES(permitir_sparring_ia),
+                exigir_avaliacao_rpg = VALUES(exigir_avaliacao_rpg),
+                permitir_desafiar_sem_avaliacao = VALUES(permitir_desafiar_sem_avaliacao),
+                exigir_checkin_dias = VALUES(exigir_checkin_dias),
+                periodo_ranking_dias = VALUES(periodo_ranking_dias),
                 boss_ativo = VALUES(boss_ativo),
                 boss_nome = VALUES(boss_nome),
                 boss_nivel = VALUES(boss_nivel)`,
             [
                 normalized.arena_ativo ? 1 : 0,
                 normalized.limite_diario_lutas,
+                normalized.limite_lutas_por_oponente_dia,
+                normalized.permitir_sparring_ia ? 1 : 0,
+                normalized.exigir_avaliacao_rpg ? 1 : 0,
+                normalized.permitir_desafiar_sem_avaliacao ? 1 : 0,
+                normalized.exigir_checkin_dias,
+                normalized.periodo_ranking_dias,
                 normalized.boss_ativo ? 1 : 0,
                 normalized.boss_nome,
                 normalized.boss_nivel
@@ -737,6 +922,54 @@ class ArenaCombatService {
         } catch {
             return 0;
         }
+    }
+
+    async countTodayMatchesAgainstOpponent(alunoId, oponenteId) {
+        const aid = parseInt(alunoId, 10);
+        const oid = parseInt(oponenteId, 10);
+        if (!Number.isInteger(aid) || aid <= 0 || !Number.isInteger(oid) || oid <= 0) return 0;
+        try {
+            await this.ensureTables();
+            const hojeIso = getBahiaDateIso();
+            const [rows] = await pool.query(
+                `SELECT COUNT(*) AS total
+                 FROM arena_partidas
+                 WHERE desafiante_id = ?
+                   AND oponente_id = ?
+                   AND oponente_tipo = 'aluno'
+                   AND DATE(CONVERT_TZ(created_at, '+00:00', '-03:00')) = ?`,
+                [aid, oid, hojeIso]
+            );
+            return Number(rows[0]?.total || 0);
+        } catch {
+            return 0;
+        }
+    }
+
+    async getTodayMatchesByOpponentMap(alunoId) {
+        const aid = parseInt(alunoId, 10);
+        const map = new Map();
+        if (!Number.isInteger(aid) || aid <= 0) return map;
+        try {
+            await this.ensureTables();
+            const hojeIso = getBahiaDateIso();
+            const [rows] = await pool.query(
+                `SELECT oponente_id, COUNT(*) AS total
+                 FROM arena_partidas
+                 WHERE desafiante_id = ?
+                   AND oponente_tipo = 'aluno'
+                   AND oponente_id IS NOT NULL
+                   AND DATE(CONVERT_TZ(created_at, '+00:00', '-03:00')) = ?
+                 GROUP BY oponente_id`,
+                [aid, hojeIso]
+            );
+            for (const r of rows) {
+                map.set(Number(r.oponente_id), Number(r.total || 0));
+            }
+        } catch {
+            // fail-safe
+        }
+        return map;
     }
 
     _pruneExpiredMatches() {
@@ -793,6 +1026,7 @@ module.exports = {
     DEFAULT_ARENA_CONFIG,
     NOVICE_PILLARS,
     normalizeArenaConfig,
+    evaluateChallengeEligibility,
     resolveArchetypeSpecial,
     mapRpgToFighterStats,
     computeFighterPower,

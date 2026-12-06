@@ -196,6 +196,7 @@ const AuthModule = {
         const btnNovoAluno = document.getElementById('btn-novo-aluno');
         const navMensagens = document.getElementById('nav-mensagens');
         const navMissoes = document.getElementById('nav-missoes');
+        const navArena = document.getElementById('nav-arena');
         const navEquipe = document.getElementById('nav-equipe');
 
         if (navEquipe) {
@@ -207,9 +208,16 @@ const AuthModule = {
         if (navMissoes) {
             navMissoes.style.display = ['admin', 'professor'].includes(u.cargo) ? 'flex' : 'none';
         }
+        if (navArena) {
+            navArena.style.display = ['admin', 'professor'].includes(u.cargo) ? 'flex' : 'none';
+        }
         if (!['admin', 'professor'].includes(u.cargo)) {
             const viewMissoes = document.getElementById('view-missoes');
             if (viewMissoes && viewMissoes.classList.contains('active')) {
+                document.getElementById('nav-dashboard')?.click();
+            }
+            const viewArena = document.getElementById('view-arena');
+            if (viewArena && viewArena.classList.contains('active')) {
                 document.getElementById('nav-dashboard')?.click();
             }
         }
@@ -255,6 +263,8 @@ const AuthModule = {
             case 'promote_faixas':
                 return ['admin', 'professor'].includes(cargo);
             case 'manage_missoes':
+                return ['admin', 'professor'].includes(cargo);
+            case 'manage_arena':
                 return ['admin', 'professor'].includes(cargo);
             case 'manage_conquistas':
                 return ['admin', 'professor'].includes(cargo);
