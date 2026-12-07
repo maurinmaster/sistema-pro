@@ -976,21 +976,9 @@
 
   // ---------- Eventos UI ----------
   const syncTitleRockUi = () => {
-    const badge = document.getElementById('titleRockStatus');
     const titleToggle = document.getElementById('btnTitleRockToggle');
     if (titleToggle) {
       titleToggle.textContent = Sound8Bit.muted ? '🔇 Música Rock: OFF' : '🎸 Música Rock: ON';
-    }
-    if (!badge) return;
-    if (Sound8Bit.muted) {
-      badge.classList.remove('is-rocking');
-      badge.textContent = '🔇 Som desativado • Toque aqui para ligar o Rock!';
-    } else if (Sound8Bit.isRockPlaying() && Sound8Bit.ctx && Sound8Bit.ctx.state === 'running') {
-      badge.classList.add('is-rocking');
-      badge.textContent = '🎸 ROCK\'N\'ROLL TOCANDO NO RINGUE!';
-    } else {
-      badge.classList.remove('is-rocking');
-      badge.textContent = '🎸 TOQUE NA TELA PARA ATIVAR O ROCK\'N\'ROLL!';
     }
   };
 
@@ -1021,12 +1009,6 @@
   };
 
   document.getElementById('screen-title')?.addEventListener('pointerdown', tryUnlockTitleRock);
-  document.getElementById('titleRockStatus')?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (Sound8Bit.muted) Sound8Bit.muted = false;
-    tryUnlockTitleRock();
-    syncSoundButtons();
-  });
   document.getElementById('btnEnterArena')?.addEventListener('click', (e) => {
     e.stopPropagation();
     enterArenaFromTitle();

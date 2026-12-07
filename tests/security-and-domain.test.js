@@ -4873,7 +4873,7 @@ test('Arena 8-Bit PRO COMBATE: Conversão RPG -> Combate, Anti-Trapaça, CSP Sam
             '/arena-muay-thai/js/sound.js?v=1.1',
             '/arena-muay-thai/js/sprites.js?v=1.1',
             '/arena-muay-thai/js/engine.js?v=1.2',
-            '/arena-muay-thai/js/lobby.js?v=1.5',
+            '/arena-muay-thai/js/lobby.js?v=1.6',
             '/arena-muay-thai/js/guia.js?v=1.0'
         ]) {
             const assetRes = await fetch(`${baseUrl}${assetPath}`);
@@ -4957,7 +4957,7 @@ test('Arena 8-Bit PRO COMBATE: Módulos Externos, Controles Ergonômicos e Reali
     assert.ok(html.includes('/arena-muay-thai/js/sound.js?v=1.1'));
     assert.ok(html.includes('/arena-muay-thai/js/sprites.js?v=1.1'));
     assert.ok(html.includes('/arena-muay-thai/js/engine.js?v=1.2'));
-    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=1.5'));
+    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=1.6'));
 
     assert.ok(html.includes('id="arenaTouchControls"'));
     assert.ok(html.includes('id="arenaAnalogBase"'));
@@ -5402,6 +5402,7 @@ test('Arena 8-Bit PRO COMBATE: Persistência & Legado (Rivalidades, Bounty, Cint
     assert.ok(arenaHtml.includes('id="titleBgCanvas"'));
     assert.ok(arenaHtml.includes('id="btnEnterArena"'));
     assert.ok(arenaHtml.includes('id="btnTitleRockToggle"'));
+    assert.equal(arenaHtml.includes('id="titleRockStatus"'), false);
     assert.ok(arenaHtml.includes('PRO COMBATE'));
     assert.ok(indexHtml.includes('id="btn-admin-encerrar-temporada"'));
     assert.ok(spritesJs.includes('SHORT_STYLES'));
