@@ -11,8 +11,12 @@
     ctx: null,
     muted: false,
     _noiseBuf: null,
+    _distCurve: null,
     _saramaTimer: null,
     _saramaStep: 0,
+    _rockTimer: null,
+    _rockStep: 0,
+    _rockActive: false,
     init() {
       if (this.muted) return;
       if (!this.ctx) {
@@ -29,8 +33,124 @@
         for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
         this._noiseBuf = buf;
       }
+      if (this.ctx && !this._distCurve) {
+        const samples = 256;
+        const curve = new Float32Array(samples);
+        const k = 28;
+        for (let i = 0; i < samples; i++) {
+          const x = (i * 2) / samples - 1;
+          curve[i] = ((3 + k) * x * 20 * (Math.PI / 180)) / (Math.PI + k * Math.abs(x));
+        }
+        this._distCurve = curve;
+      }
+    },
+    powerChord(rootFreq, dur = 0.16, vol = 0.055) {
+      if (this.muted) return;
+      this.init();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const shaper = this.ctx.createWaveShaper();
+      if (this._distCurve) shaper.curve = this._distCurve;
+      shaper.oversample = '2x';
+      const cab = this.ctx.createBiquadFilter();
+      cab.type = 'lowpass';
+      cab.frequency.setValueAtTime(1450, now);
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(vol, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+      [1, 1.498, 2].forEach((mult, idx) => {
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(rootFreq * mult, now);
+        if (idx === 1) osc.detune.setValueAtTime(6, now);
+        osc.connect(shaper);
+        osc.start(now);
+        osc.stop(now + dur);
+      });
+      shaper.connect(cab);
+      cab.connect(gain);
+      gain.connect(this.ctx.destination);
+    },
+    rockDrum(kind) {
+      if (this.muted) return;
+      if (kind === 'kick') {
+        this.tone(142, 0.095, 'sine', 0.15, 38);
+      } else if (kind === 'snare') {
+        this.noise(0.085, 1800, 0.075, 'bandpass', 1.1);
+        this.tone(185, 0.06, 'triangle', 0.06, 95);
+      } else if (kind === 'hat') {
+        this.noise(0.028, 6500, 0.022, 'highpass', 1.2);
+      } else if (kind === 'crash') {
+        this.noise(0.28, 4200, 0.048, 'highpass', 0.8);
+      }
+    },
+    isRockPlaying() {
+      return Boolean(this._rockActive && this._rockTimer && !this.muted);
+    },
+    startRockTheme() {
+      this.stopRockTheme();
+      this.stopSarama();
+      if (this.muted) return;
+      this.init();
+      // Riff Hard Rock / Rock'n'Roll 8-Bit em Mi Menor (32 steps a ~154 BPM)
+      const chordSeq = [
+        82.41, 0, 82.41, 98.00, 110.00, 0, 82.41, 0,
+        82.41, 0, 98.00, 0, 123.47, 110.00, 98.00, 82.41,
+        130.81, 0, 130.81, 146.83, 164.81, 0, 146.83, 0,
+        123.47, 0, 146.83, 0, 164.81, 0, 146.83, 123.47
+      ];
+      const leadSeq = [
+        329.63, 0, 392.00, 440.00, 493.88, 0, 587.33, 659.25,
+        0, 587.33, 493.88, 440.00, 392.00, 440.00, 392.00, 329.63,
+        523.25, 0, 587.33, 659.25, 783.99, 0, 659.25, 587.33,
+        493.88, 0, 587.33, 659.25, 659.25, 587.33, 493.88, 440.00
+      ];
+      const bassSeq = [
+        82.41, 82.41, 82.41, 98.00, 110.00, 110.00, 82.41, 82.41,
+        82.41, 82.41, 98.00, 98.00, 123.47, 110.00, 98.00, 82.41,
+        130.81, 130.81, 130.81, 146.83, 164.81, 164.81, 146.83, 146.83,
+        123.47, 123.47, 146.83, 146.83, 164.81, 164.81, 146.83, 123.47
+      ];
+
+      this._rockStep = 0;
+      this._rockActive = true;
+      const playStep = () => {
+        if (this.muted || !this._rockActive) return;
+        const step = this._rockStep % 32;
+        this._rockStep++;
+
+        if (step === 0 || step === 16) this.rockDrum('crash');
+        if (step % 4 === 0 || step === 10 || step === 26) this.rockDrum('kick');
+        if (step % 4 === 2 || step === 30 || step === 31) this.rockDrum('snare');
+        this.rockDrum('hat');
+
+        const bass = bassSeq[step];
+        if (bass > 0) this.tone(bass, 0.14, 'triangle', 0.068, null);
+
+        const chord = chordSeq[step];
+        if (chord > 0) this.powerChord(chord, 0.17, 0.048);
+
+        const lead = leadSeq[step];
+        if (lead > 0) this.tone(lead, 0.14, 'square', 0.032, null);
+      };
+
+      if (this.ctx && this.ctx.state === 'running') playStep();
+      this._rockTimer = setInterval(playStep, 195);
+    },
+    stopRockTheme() {
+      this._rockActive = false;
+      if (this._rockTimer) {
+        clearInterval(this._rockTimer);
+        this._rockTimer = null;
+      }
+    },
+    stopAllMusic() {
+      this.stopRockTheme();
+      this.stopSarama();
     },
     startSarama() {
+      this.stopRockTheme();
       this.stopSarama();
       if (this.muted) return;
       const notes = [293.66, 0, 329.63, 392.00, 440.00, 392.00, 329.63, 293.66];
@@ -145,6 +265,10 @@
       } else if (kind === 'ko') {
         this.noise(0.24, 320, 0.14, 'lowpass', 1.2);
         this.tone(260, 0.36, 'sawtooth', 0.13, 45);
+      } else if (kind === 'press_start') {
+        this.powerChord(164.81, 0.20, 0.06);
+        setTimeout(() => this.powerChord(220.00, 0.24, 0.065), 110);
+        setTimeout(() => this.tone(659.25, 0.22, 'square', 0.07, 880), 190);
       }
     }
   };

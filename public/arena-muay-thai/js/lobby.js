@@ -1,5 +1,17 @@
 (() => {
-  const { Sound8Bit } = window.ArenaSound || { Sound8Bit: { muted: false, startSarama: () => {}, stopSarama: () => {} } };
+  const { Sound8Bit } = window.ArenaSound || {
+    Sound8Bit: {
+      muted: false,
+      startSarama: () => {},
+      stopSarama: () => {},
+      startRockTheme: () => {},
+      stopRockTheme: () => {},
+      stopAllMusic: () => {},
+      isRockPlaying: () => false,
+      init: () => {},
+      sfx: () => {}
+    }
+  };
   const { drawPixelFighter } = window.ArenaSprites || { drawPixelFighter: () => {} };
 
   const escapeHtml = (str) => {
@@ -60,6 +72,8 @@
   };
   const guideHeaderBtn = document.getElementById('btnOpenArenaGuide');
   if (guideHeaderBtn) guideHeaderBtn.href = buildGuideUrl();
+  const guideTitleBtn = document.getElementById('btnTitleGuide');
+  if (guideTitleBtn) guideTitleBtn.href = buildGuideUrl();
 
   const buildApiUrl = (path) => {
     if (!queryAlunoId) return path;
@@ -87,19 +101,136 @@
   let towerState = null;
   let engineCtrl = null;
 
+  let titleRafId = null;
+
   const screens = {
+    title: document.getElementById('screen-title'),
     lobby: document.getElementById('screen-lobby'),
     vs: document.getElementById('screen-vs'),
     fight: document.getElementById('screen-fight'),
     result: document.getElementById('screen-result')
   };
 
+  function stopTitleAttractLoop() {
+    if (titleRafId) {
+      cancelAnimationFrame(titleRafId);
+      titleRafId = null;
+    }
+  }
+
+  function startTitleAttractLoop() {
+    const canvas = document.getElementById('titleBgCanvas');
+    if (!canvas) return;
+    stopTitleAttractLoop();
+    const ctx = canvas.getContext('2d');
+    const sparks = Array.from({ length: 28 }, (_, i) => ({
+      x: ((i * 73) % 960),
+      y: ((i * 59) % 540),
+      vy: 35 + (i % 5) * 18,
+      size: (i % 3) + 2,
+      col: i % 2 === 0 ? '#fde047' : '#f97316'
+    }));
+    const posesL = ['idle', 'jab', 'cross', 'high_kick', 'guard', 'knee'];
+    const posesR = ['guard', 'idle', 'kick', 'jab', 'flying_knee', 'idle'];
+
+    const renderFrame = (now) => {
+      if (!document.body.classList.contains('is-title')) {
+        titleRafId = null;
+        return;
+      }
+      const rect = canvas.getBoundingClientRect();
+      const cw = Math.max(320, Math.round(rect.width || window.innerWidth || 960));
+      const ch = Math.max(320, Math.round(rect.height || window.innerHeight || 540));
+      const viewW = 960;
+      const viewH = Math.max(480, Math.min(1100, Math.round(960 * (ch / cw))));
+      if (canvas.width !== viewW) canvas.width = viewW;
+      if (canvas.height !== viewH) canvas.height = viewH;
+
+      const t = now / 1000;
+      const grad = ctx.createLinearGradient(0, 0, 0, viewH);
+      grad.addColorStop(0, '#070412');
+      grad.addColorStop(0.5, '#1e0b2e');
+      grad.addColorStop(1, '#090d16');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, viewW, viewH);
+
+      const floorY = Math.round(viewH * 0.78);
+      // Holofotes de show Rock'n'Roll cruzando o ringue
+      const sweep1 = Math.sin(t * 1.4) * 140;
+      const sweep2 = Math.cos(t * 1.1) * 150;
+      ctx.fillStyle = 'rgba(249, 115, 22, 0.14)';
+      ctx.beginPath(); ctx.moveTo(viewW * 0.18, 0); ctx.lineTo(viewW * 0.28 + sweep1, floorY); ctx.lineTo(viewW * 0.50 + sweep1, floorY); ctx.fill();
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.12)';
+      ctx.beginPath(); ctx.moveTo(viewW * 0.82, 0); ctx.lineTo(viewW * 0.52 + sweep2, floorY); ctx.lineTo(viewW * 0.74 + sweep2, floorY); ctx.fill();
+
+      // Piso do ringue e cordas
+      ctx.fillStyle = '#111827';
+      ctx.fillRect(0, floorY, viewW, viewH - floorY);
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(0, floorY, viewW, 8);
+      ctx.fillStyle = '#dc2626'; ctx.fillRect(30, floorY - 125, viewW - 60, 4);
+      ctx.fillStyle = '#f8fafc'; ctx.fillRect(30, floorY - 85, viewW - 60, 4);
+      ctx.fillStyle = '#facc15'; ctx.fillRect(30, floorY - 45, viewW - 60, 4);
+
+      // Faíscas subindo
+      sparks.forEach(sp => {
+        sp.y -= sp.vy * 0.016;
+        if (sp.y < 10) {
+          sp.y = floorY - 5;
+          sp.x = (sp.x + 137) % viewW;
+        }
+        ctx.fillStyle = sp.col;
+        ctx.fillRect(Math.round(sp.x), Math.round(sp.y), sp.size, sp.size);
+      });
+
+      const poseIdx = Math.floor(t * 2.1) % posesL.length;
+      const bobX = Math.sin(t * 2.4) * 18;
+      drawPixelFighter(ctx, {
+        x: Math.round(viewW * 0.24 + bobX),
+        y: floorY,
+        dir: 1,
+        scale: 3.3,
+        pose: posesL[poseIdx],
+        attackPhase: 'active',
+        prajiedCor: '#facc15',
+        luvaCor: '#ef4444',
+        shortEstilo: 'campeao_dourado',
+        isBeltHolder: true,
+        showMongkon: true,
+        emRitmoTreino: true,
+        animT: t
+      });
+      drawPixelFighter(ctx, {
+        x: Math.round(viewW * 0.76 - bobX),
+        y: floorY,
+        dir: -1,
+        scale: 3.3,
+        pose: posesR[poseIdx],
+        attackPhase: 'active',
+        prajiedCor: '#38bdf8',
+        luvaCor: '#0284c7',
+        tomPele: 'negra',
+        shortEstilo: 'tigre',
+        showMongkon: true,
+        emRitmoTreino: true,
+        animT: t
+      });
+
+      titleRafId = requestAnimationFrame(renderFrame);
+    };
+
+    titleRafId = requestAnimationFrame(renderFrame);
+  }
+
   function showScreen(name) {
     if (name !== 'fight' && engineCtrl) engineCtrl.resetControls();
+    if (name !== 'title') stopTitleAttractLoop();
+    document.body.classList.toggle('is-title', name === 'title');
     document.body.classList.toggle('is-fighting', name === 'fight');
     Object.entries(screens).forEach(([key, el]) => {
       if (el) el.classList.toggle('active', key === name);
     });
+    if (name === 'title') startTitleAttractLoop();
   }
 
   const PILLAR_UI = [
@@ -844,23 +975,108 @@
   });
 
   // ---------- Eventos UI ----------
+  const syncTitleRockUi = () => {
+    const badge = document.getElementById('titleRockStatus');
+    const titleToggle = document.getElementById('btnTitleRockToggle');
+    if (titleToggle) {
+      titleToggle.textContent = Sound8Bit.muted ? '🔇 Música Rock: OFF' : '🎸 Música Rock: ON';
+    }
+    if (!badge) return;
+    if (Sound8Bit.muted) {
+      badge.classList.remove('is-rocking');
+      badge.textContent = '🔇 Som desativado • Toque aqui para ligar o Rock!';
+    } else if (Sound8Bit.isRockPlaying() && Sound8Bit.ctx && Sound8Bit.ctx.state === 'running') {
+      badge.classList.add('is-rocking');
+      badge.textContent = '🎸 ROCK\'N\'ROLL TOCANDO NO RINGUE!';
+    } else {
+      badge.classList.remove('is-rocking');
+      badge.textContent = '🎸 TOQUE NA TELA PARA ATIVAR O ROCK\'N\'ROLL!';
+    }
+  };
+
   const syncSoundButtons = () => {
     const label = Sound8Bit.muted ? '🔇 Som: OFF' : '🔊 Som: ON';
     const b1 = document.getElementById('btnSoundToggle');
     const b2 = document.getElementById('btnFightSoundToggle');
     if (b1) b1.textContent = label;
     if (b2) b2.textContent = label;
+    syncTitleRockUi();
   };
+
+  const tryUnlockTitleRock = () => {
+    if (Sound8Bit.muted || !document.body.classList.contains('is-title')) return;
+    if (typeof Sound8Bit.init === 'function') Sound8Bit.init();
+    if (!Sound8Bit.isRockPlaying() && typeof Sound8Bit.startRockTheme === 'function') {
+      Sound8Bit.startRockTheme();
+    }
+    setTimeout(syncTitleRockUi, 80);
+  };
+
+  const enterArenaFromTitle = () => {
+    if (typeof Sound8Bit.init === 'function') Sound8Bit.init();
+    if (typeof Sound8Bit.stopRockTheme === 'function') Sound8Bit.stopRockTheme();
+    if (!Sound8Bit.muted && typeof Sound8Bit.sfx === 'function') Sound8Bit.sfx('press_start');
+    showScreen('lobby');
+    syncSoundButtons();
+  };
+
+  document.getElementById('screen-title')?.addEventListener('pointerdown', tryUnlockTitleRock);
+  document.getElementById('titleRockStatus')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (Sound8Bit.muted) Sound8Bit.muted = false;
+    tryUnlockTitleRock();
+    syncSoundButtons();
+  });
+  document.getElementById('btnEnterArena')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    enterArenaFromTitle();
+  });
+  document.getElementById('btnTitleRockToggle')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    Sound8Bit.muted = !Sound8Bit.muted;
+    if (Sound8Bit.muted) {
+      if (typeof Sound8Bit.stopAllMusic === 'function') Sound8Bit.stopAllMusic();
+    } else if (typeof Sound8Bit.startRockTheme === 'function') {
+      Sound8Bit.startRockTheme();
+    }
+    syncSoundButtons();
+  });
+  document.getElementById('btnBackToTitle')?.addEventListener('click', () => {
+    showScreen('title');
+    if (!Sound8Bit.muted && typeof Sound8Bit.startRockTheme === 'function') {
+      Sound8Bit.startRockTheme();
+    }
+    syncSoundButtons();
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && document.body.classList.contains('is-title')) {
+      e.preventDefault();
+      enterArenaFromTitle();
+    } else if (document.body.classList.contains('is-title')) {
+      tryUnlockTitleRock();
+    }
+  });
+
   document.getElementById('btnSoundToggle').addEventListener('click', () => {
     Sound8Bit.muted = !Sound8Bit.muted;
-    if (Sound8Bit.muted) Sound8Bit.stopSarama();
-    else if (engineCtrl?.isFighting()) Sound8Bit.startSarama();
+    if (Sound8Bit.muted) {
+      if (typeof Sound8Bit.stopAllMusic === 'function') Sound8Bit.stopAllMusic();
+      else Sound8Bit.stopSarama();
+    } else if (engineCtrl?.isFighting()) {
+      Sound8Bit.startSarama();
+    } else if (document.body.classList.contains('is-title') && typeof Sound8Bit.startRockTheme === 'function') {
+      Sound8Bit.startRockTheme();
+    }
     syncSoundButtons();
   });
   document.getElementById('btnFightSoundToggle').addEventListener('click', () => {
     Sound8Bit.muted = !Sound8Bit.muted;
-    if (Sound8Bit.muted) Sound8Bit.stopSarama();
-    else if (engineCtrl?.isFighting()) Sound8Bit.startSarama();
+    if (Sound8Bit.muted) {
+      if (typeof Sound8Bit.stopAllMusic === 'function') Sound8Bit.stopAllMusic();
+      else Sound8Bit.stopSarama();
+    } else if (engineCtrl?.isFighting()) {
+      Sound8Bit.startSarama();
+    }
     syncSoundButtons();
   });
   document.getElementById('btnFightExit').addEventListener('click', () => {
@@ -955,5 +1171,10 @@
     else showScreen('lobby');
   });
 
+  showScreen('title');
+  if (!Sound8Bit.muted && typeof Sound8Bit.startRockTheme === 'function') {
+    Sound8Bit.startRockTheme();
+  }
+  syncSoundButtons();
   loadLobby();
 })();

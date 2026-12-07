@@ -4869,11 +4869,11 @@ test('Arena 8-Bit PRO COMBATE: Conversão RPG -> Combate, Anti-Trapaça, CSP Sam
         assert.ok(arenaGuiaHtml.includes('GUIA OFICIAL DA ARENA 8-BIT'));
 
         for (const assetPath of [
-            '/arena-muay-thai/css/arena.css?v=1.3',
-            '/arena-muay-thai/js/sound.js?v=1.0',
+            '/arena-muay-thai/css/arena.css?v=1.4',
+            '/arena-muay-thai/js/sound.js?v=1.1',
             '/arena-muay-thai/js/sprites.js?v=1.1',
             '/arena-muay-thai/js/engine.js?v=1.2',
-            '/arena-muay-thai/js/lobby.js?v=1.4',
+            '/arena-muay-thai/js/lobby.js?v=1.5',
             '/arena-muay-thai/js/guia.js?v=1.0'
         ]) {
             const assetRes = await fetch(`${baseUrl}${assetPath}`);
@@ -4953,11 +4953,11 @@ test('Arena 8-Bit PRO COMBATE: Módulos Externos, Controles Ergonômicos e Reali
     // 1. HTML limpo sem scripts/estilos inline (permite CSP script-src 'self')
     assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), false, 'index.html não deve conter <script> inline');
     assert.equal(html.includes('<style>'), false, 'index.html não deve conter <style> inline');
-    assert.ok(html.includes('/arena-muay-thai/css/arena.css?v=1.3'));
-    assert.ok(html.includes('/arena-muay-thai/js/sound.js?v=1.0'));
+    assert.ok(html.includes('/arena-muay-thai/css/arena.css?v=1.4'));
+    assert.ok(html.includes('/arena-muay-thai/js/sound.js?v=1.1'));
     assert.ok(html.includes('/arena-muay-thai/js/sprites.js?v=1.1'));
     assert.ok(html.includes('/arena-muay-thai/js/engine.js?v=1.2'));
-    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=1.4'));
+    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=1.5'));
 
     assert.ok(html.includes('id="arenaTouchControls"'));
     assert.ok(html.includes('id="arenaAnalogBase"'));
@@ -5398,6 +5398,11 @@ test('Arena 8-Bit PRO COMBATE: Persistência & Legado (Rivalidades, Bounty, Cint
     assert.ok(arenaHtml.includes('id="beltChampionBanner"'));
     assert.ok(arenaHtml.includes('id="towerArcadeBanner"'));
     assert.ok(arenaHtml.includes('id="hallOfFameList"'));
+    assert.ok(arenaHtml.includes('id="screen-title"'));
+    assert.ok(arenaHtml.includes('id="titleBgCanvas"'));
+    assert.ok(arenaHtml.includes('id="btnEnterArena"'));
+    assert.ok(arenaHtml.includes('id="btnTitleRockToggle"'));
+    assert.ok(arenaHtml.includes('PRO COMBATE'));
     assert.ok(indexHtml.includes('id="btn-admin-encerrar-temporada"'));
     assert.ok(spritesJs.includes('SHORT_STYLES'));
     assert.ok(spritesJs.includes('isBeltHolder'));
@@ -5409,9 +5414,15 @@ test('Arena 8-Bit PRO COMBATE: Persistência & Legado (Rivalidades, Bounty, Cint
     assert.ok(engineJs.includes('comboRate'));
     assert.ok(engineJs.includes('dodgeRate'));
     assert.ok(engineJs.includes('telegraphScale'));
+    const soundJs = fs.readFileSync(path.join(arenaDir, 'js/sound.js'), 'utf8');
+    assert.ok(soundJs.includes('startRockTheme'));
+    assert.ok(soundJs.includes('stopRockTheme'));
+    assert.ok(soundJs.includes('powerChord'));
+    assert.ok(soundJs.includes('rockDrum'));
+    assert.ok(lobbyJs.includes('startTitleAttractLoop'));
     assert.equal(/\son(error|click)\s*=/i.test(arenaHtml) || /\son(error|click)\s*=/i.test(lobbyJs), false);
 
-    for (const [name, src] of [['sprites.js', spritesJs], ['engine.js', engineJs], ['lobby.js', lobbyJs], ['arena-admin.js', arenaAdminJs]]) {
+    for (const [name, src] of [['sound.js', soundJs], ['sprites.js', spritesJs], ['engine.js', engineJs], ['lobby.js', lobbyJs], ['arena-admin.js', arenaAdminJs]]) {
         assert.doesNotThrow(() => new Function(src), `Módulo ${name} deve compilar sem erros`);
     }
 });

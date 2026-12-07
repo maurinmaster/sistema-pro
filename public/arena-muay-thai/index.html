@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <title>Arena 8-Bit PRO COMBATE — Muay Thai</title>
 <link rel="stylesheet" href="/guia-interativo-muay-thai/fonts/fonts.css" />
-<link rel="stylesheet" href="/arena-muay-thai/css/arena.css?v=1.3" />
+<link rel="stylesheet" href="/arena-muay-thai/css/arena.css?v=1.4" />
 </head>
-<body>
+<body class="is-title">
 <div class="arena-shell">
   <header class="top-bar">
     <div class="brand-title">
@@ -19,14 +19,47 @@
     </div>
     <div class="top-actions">
       <span class="pill-badge" id="quotaBadge">Lutas hoje: --/--</span>
+      <button type="button" class="btn-8bit" id="btnBackToTitle">🎸 Início</button>
       <a href="/arena-muay-thai/guia.html" class="btn-8bit cyan" id="btnOpenArenaGuide" style="text-decoration: none;">📖 Guia do Jogo</a>
       <button type="button" class="btn-8bit" id="btnSoundToggle">🔊 Som: ON</button>
       <button type="button" class="btn-8bit" id="btnRefreshLobby">↻ Atualizar</button>
     </div>
   </header>
 
+  <!-- TELA 0: TELA INICIAL ARCADE COM LETREIRO & ROCK'N'ROLL -->
+  <section class="screen active" id="screen-title">
+    <canvas id="titleBgCanvas" class="title-bg-canvas" width="960" height="540"></canvas>
+    <div class="title-scanlines" aria-hidden="true"></div>
+
+    <div class="title-hero-card">
+      <div class="title-kicker">⚡ MUAY THAI 8-BIT CHAMPIONSHIP ⚡</div>
+
+      <div class="title-logo-stack" aria-label="Arena Pro Combate">
+        <span class="title-word-arena">ARENA</span>
+        <span class="title-word-pro">PRO COMBATE</span>
+      </div>
+
+      <p class="title-tagline">🎸 ROCK THE RING • SEUS ATRIBUTOS VÊM DO TATAME REAL 🥊</p>
+
+      <div class="title-rock-badge" id="titleRockStatus">
+        🎸 TOQUE NA TELA PARA ATIVAR O ROCK'N'ROLL!
+      </div>
+
+      <button type="button" class="btn-press-start" id="btnEnterArena">
+        🔥 PRESS START — ENTRAR NA ARENA 🔥
+      </button>
+
+      <div class="title-secondary-actions">
+        <button type="button" class="btn-8bit" id="btnTitleRockToggle">🎸 Música Rock: ON</button>
+        <a href="/arena-muay-thai/guia.html" class="btn-8bit cyan" id="btnTitleGuide" style="text-decoration: none;">📖 Guia Oficial</a>
+      </div>
+
+      <div class="title-footer-hint">PRESS START OU ENTER • RINGUE OFICIAL PRO COMBATE</div>
+    </div>
+  </section>
+
   <!-- TELA 1: LOBBY -->
-  <section class="screen active" id="screen-lobby">
+  <section class="screen" id="screen-lobby">
     <div id="lobbyLoadingCard" class="card" style="text-align: center; padding: 30px;">
       Carregando ficha do lutador e adversários da academia...
     </div>
@@ -265,9 +298,9 @@
   </section>
 </div>
 
-<script src="/arena-muay-thai/js/sound.js?v=1.0"></script>
+<script src="/arena-muay-thai/js/sound.js?v=1.1"></script>
 <script src="/arena-muay-thai/js/sprites.js?v=1.1"></script>
 <script src="/arena-muay-thai/js/engine.js?v=1.2"></script>
-<script src="/arena-muay-thai/js/lobby.js?v=1.4"></script>
+<script src="/arena-muay-thai/js/lobby.js?v=1.5"></script>
 </body>
 </html>
