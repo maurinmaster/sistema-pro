@@ -5428,6 +5428,145 @@ test('Arena 8-Bit PRO COMBATE: Persistência & Legado (Rivalidades, Bounty, Cint
     }
 });
 
+test('Regras de Domínio / Auto-Cadastro: POST /api/auth/cadastro-aluno cadastra adulto e menor com DDI sem ReferenceError', async () => {
+    const emailService = require('../services/emailService');
+    const notificationConfigService = require('../services/notificationConfigService');
+
+    const origGetConnection = pool.getConnection;
+    const origSendVerificationEmail = emailService.sendVerificationEmail;
+    const origDispatchEvent = notificationConfigService.dispatchEvent;
+
+    const insertedAlunosParams = [];
+    let rollbackCalled = 0;
+    let commitCalled = 0;
+    let shouldRejectDispatch = false;
+
+    const fakeConn = {
+        async beginTransaction() {},
+        async query(sql, params = []) {
+            const upper = String(sql).toUpperCase();
+            if (upper.includes('FROM ALUNOS WHERE EMAIL') || upper.includes('FROM ALUNOS WHERE CPF')) {
+                return [[]];
+            }
+            if (upper.includes('INSERT INTO ALUNOS')) {
+                insertedAlunosParams.push(params);
+                return [{ insertId: 100 + insertedAlunosParams.length }];
+            }
+            if (upper.includes('FROM MODALIDADES')) {
+                return [[{ id: 1 }]];
+            }
+            if (upper.includes('FROM GRADUACOES_NIVEIS')) {
+                return [[{ id: 2 }]];
+            }
+            if (upper.includes('INSERT INTO ALUNO_GRADUACOES')) {
+                return [{ insertId: 1 }];
+            }
+            if (upper.includes('INSERT INTO USUARIOS_ALUNOS')) {
+                return [{ insertId: 200 + insertedAlunosParams.length }];
+            }
+            if (upper.includes('INSERT INTO VERIFICACOES_EMAIL')) {
+                return [{ insertId: 300 + insertedAlunosParams.length }];
+            }
+            return [[]];
+        },
+        async commit() {
+            commitCalled++;
+        },
+        async rollback() {
+            rollbackCalled++;
+        },
+        release() {}
+    };
+
+    pool.getConnection = async () => fakeConn;
+    emailService.sendVerificationEmail = async () => ({ sent: true });
+    notificationConfigService.dispatchEvent = () => {
+        if (shouldRejectDispatch) {
+            return Promise.reject(new Error('Falha simulada pós-commit'));
+        }
+        return Promise.resolve({ ok: true });
+    };
+
+    const server = app.listen(0);
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+        // 1. Atleta maior de idade com DDI +55 e notificação pós-commit rejeitada (não deve virar 500)
+        shouldRejectDispatch = true;
+        const adultRes = await fetch(`${baseUrl}/api/auth/cadastro-aluno`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                nome: 'Carlos',
+                sobrenome: 'Silva',
+                data_nascimento: '1995-05-10',
+                genero: 'M',
+                email: 'carlos.teste@procombate.com',
+                senha: 'segredo123',
+                telefone_whatsapp: '+55 11 99876-5432',
+                foto_perfil_url: '/uploads/alunos/test.jpg',
+                consentimento_biometria_lgpd: 1
+            })
+        });
+        assert.equal(adultRes.status, 201, 'Cadastro de adulto deve retornar HTTP 201');
+        const adultBody = await adultRes.json();
+        assert.equal(adultBody.success, true);
+        assert.equal(insertedAlunosParams[0][6], '+55 (11) 99876-5432');
+        assert.equal(insertedAlunosParams[0][9], null);
+
+        // 2. Atleta menor de idade com responsável e DDI +55
+        shouldRejectDispatch = false;
+        const minorRes = await fetch(`${baseUrl}/api/auth/cadastro-aluno`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                nome: 'Lucas',
+                sobrenome: 'Silva',
+                data_nascimento: '2014-05-10',
+                genero: 'M',
+                email: 'lucas.menor@procombate.com',
+                senha: 'segredo123',
+                telefone_whatsapp: '+55 11 99876-5432',
+                responsavel_nome: 'Maria Silva',
+                responsavel_telefone: '+55 11 91234-5678',
+                foto_perfil_url: '/uploads/alunos/test-minor.jpg',
+                consentimento_biometria_lgpd: 1
+            })
+        });
+        assert.equal(minorRes.status, 201, 'Cadastro de menor com responsável deve retornar HTTP 201');
+        const minorBody = await minorRes.json();
+        assert.equal(minorBody.success, true);
+        assert.equal(insertedAlunosParams[1][9], '+55 (11) 91234-5678');
+
+        // 3. Atleta menor de idade sem responsável deve retornar 400 (nunca 500)
+        const minorMissingGuardRes = await fetch(`${baseUrl}/api/auth/cadastro-aluno`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                nome: 'Pedro',
+                sobrenome: 'Silva',
+                data_nascimento: '2014-05-10',
+                genero: 'M',
+                email: 'pedro.menor@procombate.com',
+                senha: 'segredo123',
+                telefone_whatsapp: '11998765432',
+                foto_perfil_url: '/uploads/alunos/test-minor-2.jpg'
+            })
+        });
+        assert.equal(minorMissingGuardRes.status, 400, 'Cadastro de menor sem responsável deve retornar HTTP 400');
+
+        assert.equal(commitCalled, 2, 'Commit deve ocorrer exatamente nos 2 cadastros válidos');
+        assert.equal(rollbackCalled, 1, 'Rollback deve ocorrer apenas no cadastro rejeitado antes do commit');
+    } finally {
+        server.close();
+        pool.getConnection = origGetConnection;
+        emailService.sendVerificationEmail = origSendVerificationEmail;
+        notificationConfigService.dispatchEvent = origDispatchEvent;
+    }
+});
+
 test.after(async () => {
     try {
         await pool.end();

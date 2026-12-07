@@ -393,6 +393,7 @@ router.post(['/upload-foto-biometria', '/upload-foto-perfil'], cadastroRateLimit
 // ============================================================================
 router.post('/cadastro-aluno', cadastroRateLimiter, async (req, res) => {
     const conn = await pool.getConnection();
+    let committed = false;
     try {
         await conn.beginTransaction();
 
@@ -448,12 +449,6 @@ router.post('/cadastro-aluno', cadastroRateLimiter, async (req, res) => {
             return res.status(400).json({ success: false, error: whatsCheck.error });
         }
         const formattedWhats = whatsCheck.formatted;
-        const formattedRespTel = guardianValidation.isMinor && responsavel_telefone
-            ? (formatPhoneFlexible(responsavel_telefone) || String(responsavel_telefone).trim()).slice(0, 20)
-            : null;
-        const formattedEmergFone = contato_emergencia_fone
-            ? (formatPhoneFlexible(contato_emergencia_fone) || String(contato_emergencia_fone).trim()).slice(0, 20)
-            : null;
 
         if (!foto_perfil_url || typeof foto_perfil_url !== 'string' || !foto_perfil_url.trim()) {
             await conn.rollback();
@@ -466,6 +461,13 @@ router.post('/cadastro-aluno', cadastroRateLimiter, async (req, res) => {
             await conn.rollback();
             return res.status(400).json({ success: false, error: guardianValidation.error });
         }
+
+        const formattedRespTel = guardianValidation.isMinor && responsavel_telefone
+            ? (formatPhoneFlexible(responsavel_telefone) || String(responsavel_telefone).trim()).slice(0, 20)
+            : null;
+        const formattedEmergFone = contato_emergencia_fone
+            ? (formatPhoneFlexible(contato_emergencia_fone) || String(contato_emergencia_fone).trim()).slice(0, 20)
+            : null;
 
         const normalizedEmail = String(email).trim().toLowerCase();
 
@@ -491,7 +493,7 @@ router.post('/cadastro-aluno', cadastroRateLimiter, async (req, res) => {
         }
 
         // Criptografia da senha
-        const senhaHash = await bcrypt.hash(senha, 10);
+        const senhaHash = await bcrypt.hash(String(senha), 10);
         const fotoFinalUrl = String(foto_perfil_url).trim();
 
         const generoNormMap = { M: 'M', Masculino: 'M', F: 'F', Feminino: 'F', Outro: 'Outro' };
@@ -576,6 +578,7 @@ router.post('/cadastro-aluno', cadastroRateLimiter, async (req, res) => {
         `, [usuarioId, tokenHash, codigoVerificacao, expiraEm]);
 
         await conn.commit();
+        committed = true;
 
         // Envio do e-mail com código de confirmação
         try {
@@ -584,19 +587,27 @@ router.post('/cadastro-aluno', cadastroRateLimiter, async (req, res) => {
             console.error('Falha ao enviar e-mail de verificação para', normalizedEmail, mailErr.message);
         }
 
-        notificationConfigService.dispatchEvent('novo_cadastro_aluno', {
-            alunoId,
-            variables: {
-                nome: finalNomeCompleto,
-                email: normalizedEmail,
-                telefone: telefone_whatsapp.trim()
-            },
-            detalhes: [
-                { label: 'Aluno', value: finalNomeCompleto },
-                { label: 'E-mail', value: normalizedEmail },
-                { label: 'WhatsApp', value: telefone_whatsapp.trim() }
-            ]
-        });
+        try {
+            Promise.resolve(
+                notificationConfigService.dispatchEvent('novo_cadastro_aluno', {
+                    alunoId,
+                    variables: {
+                        nome: finalNomeCompleto,
+                        email: normalizedEmail,
+                        telefone: formattedWhats
+                    },
+                    detalhes: [
+                        { label: 'Aluno', value: finalNomeCompleto },
+                        { label: 'E-mail', value: normalizedEmail },
+                        { label: 'WhatsApp', value: formattedWhats }
+                    ]
+                })
+            ).catch((notifErr) => {
+                console.error('Falha ao despachar notificação de cadastro:', notifErr?.message || notifErr);
+            });
+        } catch (notifErr) {
+            console.error('Falha ao despachar notificação de cadastro:', notifErr?.message || notifErr);
+        }
 
         res.status(201).json({
             success: true,
@@ -607,7 +618,9 @@ router.post('/cadastro-aluno', cadastroRateLimiter, async (req, res) => {
             ...(process.env.NODE_ENV === 'test' ? { codigo_verificacao_dev: codigoVerificacao } : {})
         });
     } catch (err) {
-        await conn.rollback();
+        if (!committed) {
+            await conn.rollback().catch(() => {});
+        }
         console.error('Erro no cadastro de aluno:', err);
         res.status(500).json({ success: false, error: 'Erro interno ao realizar cadastro.' });
     } finally {
