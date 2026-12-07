@@ -369,12 +369,145 @@ function buildTowerBotProfile(floorNumber, playerProfile = {}) {
     };
 }
 
+const TOWER_FLOOR_CONFIG = [
+    {
+        floor: 1, pillarRatio: 0.86, minPillar: 6, hpMult: 1.00, dmgMult: 0.96,
+        comboRate: 0.42, dodgeRate: 0.08, parryAdd: 0.04, guardAdd: 0.06, aggAdd: 0.05,
+        reactionMsCap: 270, telegraphScale: 0.85, roundsToWin: 1, tierLabel: 'Aquecimento'
+    },
+    {
+        floor: 2, pillarRatio: 0.96, minPillar: 9, hpMult: 1.10, dmgMult: 1.04,
+        comboRate: 0.56, dodgeRate: 0.14, parryAdd: 0.08, guardAdd: 0.12, aggAdd: 0.10,
+        reactionMsCap: 230, telegraphScale: 0.75, roundsToWin: 1, tierLabel: 'Sparring Intenso'
+    },
+    {
+        floor: 3, pillarRatio: 1.05, minPillar: 12, hpMult: 1.20, dmgMult: 1.10,
+        comboRate: 0.68, dodgeRate: 0.20, parryAdd: 0.13, guardAdd: 0.18, aggAdd: 0.15,
+        reactionMsCap: 195, telegraphScale: 0.65, roundsToWin: 1, tierLabel: 'Veterano'
+    },
+    {
+        floor: 4, pillarRatio: 1.12, minPillar: 15, hpMult: 1.32, dmgMult: 1.16,
+        comboRate: 0.80, dodgeRate: 0.26, parryAdd: 0.18, guardAdd: 0.24, aggAdd: 0.20,
+        reactionMsCap: 165, telegraphScale: 0.55, roundsToWin: 1, tierLabel: 'Sub-Chefe Elite'
+    },
+    {
+        floor: 5, pillarRatio: 1.22, minPillar: 17.5, hpMult: 1.48, dmgMult: 1.24,
+        comboRate: 0.90, dodgeRate: 0.34, parryAdd: 0.24, guardAdd: 0.30, aggAdd: 0.26,
+        reactionMsCap: 135, telegraphScale: 0.42, roundsToWin: 2, tierLabel: 'Chefe Final (MD3)'
+    }
+];
+
+function scaleTowerFloorOpponent(baseOpponent = {}, floorNumber = 1, playerProfile = {}, baseAi = null) {
+    const floorIdx = Math.max(0, Math.min(4, (parseInt(floorNumber, 10) || 1) - 1));
+    const cfgFloor = TOWER_FLOOR_CONFIG[floorIdx];
+    const pp = playerProfile?.pilares || {};
+    const playerAvg = (
+        Number(pp.forca || 1) +
+        Number(pp.agilidade || 1) +
+        Number(pp.destreza || 1) +
+        Number(pp.vitalidade || 1) +
+        Number(pp.inteligencia || 1)
+    ) / 5;
+    const playerMaxHp = Number(playerProfile?.combat_stats?.maxHp || 120);
+
+    const oppPilares = baseOpponent?.pilares || {};
+    const targetFloorPillar = Math.min(20, Math.max(cfgFloor.minPillar, playerAvg * cfgFloor.pillarRatio));
+    const oppVals = ['forca', 'agilidade', 'destreza', 'vitalidade', 'inteligencia']
+        .map(k => Number(oppPilares[k] || 1));
+    const oppAvg = Math.max(1, oppVals.reduce((acc, v) => acc + v, 0) / 5);
+
+    const scalePillarVal = (rawVal) => {
+        const ratio = Math.max(0.85, Math.min(1.22, Number(rawVal || 1) / oppAvg));
+        const scaled = Math.max(Number(rawVal || 1), targetFloorPillar * ratio);
+        return Number(Math.max(1, Math.min(20, scaled)).toFixed(2));
+    };
+
+    const scaledPilares = {
+        forca: scalePillarVal(oppPilares.forca),
+        agilidade: scalePillarVal(oppPilares.agilidade),
+        destreza: scalePillarVal(oppPilares.destreza),
+        vitalidade: scalePillarVal(oppPilares.vitalidade),
+        inteligencia: scalePillarVal(oppPilares.inteligencia)
+    };
+    const scoreTotal = Number((
+        scaledPilares.forca +
+        scaledPilares.agilidade +
+        scaledPilares.destreza +
+        scaledPilares.vitalidade +
+        scaledPilares.inteligencia
+    ).toFixed(2));
+
+    const gradOrdem = Math.max(Number(baseOpponent?.prajied_ordem || 1), cfgFloor.floor * 2);
+    const recomputed = mapRpgToFighterStats(
+        {
+            is_rpg: true,
+            score_total: scoreTotal,
+            pilares: scaledPilares,
+            arquetipo: baseOpponent?.arquetipo
+        },
+        {
+            graduacaoOrdem: gradOrdem,
+            emRitmoTreino: Boolean(baseOpponent?.em_ritmo_treino || cfgFloor.floor >= 3),
+            checkins30d: cfgFloor.floor >= 4 ? 16 : (cfgFloor.floor >= 2 ? 8 : 0),
+            missoesConcluidas: cfgFloor.floor >= 4 ? 8 : (cfgFloor.floor >= 2 ? 4 : 0)
+        }
+    );
+
+    const cs = { ...recomputed.combat_stats };
+    cs.maxHp = Math.max(
+        Math.round(cs.maxHp * cfgFloor.hpMult),
+        Math.round(playerMaxHp * cfgFloor.hpMult * 0.95)
+    );
+    cs.damageMult = Number((cs.damageMult * cfgFloor.dmgMult).toFixed(3));
+    if (cfgFloor.floor >= 4) {
+        cs.staminaRegen = Number((cs.staminaRegen * (cfgFloor.floor === 5 ? 1.22 : 1.12)).toFixed(2));
+        cs.cooldownScale = Number(Math.max(0.68, cs.cooldownScale * (cfgFloor.floor === 5 ? 0.88 : 0.93)).toFixed(3));
+    }
+
+    const scaledOpponent = {
+        ...baseOpponent,
+        prajied_ordem: gradOrdem,
+        pilares: scaledPilares,
+        score_total: scoreTotal,
+        rank: recomputed.rank,
+        rank_titulo: recomputed.rank_titulo,
+        arquetipo: recomputed.arquetipo,
+        especial_assinatura: recomputed.especial_assinatura,
+        combat_stats: cs,
+        tower_tier_label: cfgFloor.tierLabel,
+        rounds_to_win: cfgFloor.roundsToWin
+    };
+
+    const derivedAi = baseAi ? { ...baseAi } : deriveAiProfile(scaledOpponent);
+    const clamp = (v, min, max) => Number(Math.max(min, Math.min(max, v)).toFixed(3));
+    const scaledAi = {
+        ...derivedAi,
+        aggression: clamp((derivedAi.aggression || 0.5) + cfgFloor.aggAdd, 0.35, 0.94),
+        guardRate: clamp((derivedAi.guardRate || 0.25) + cfgFloor.guardAdd, 0.20, 0.82),
+        parryRate: clamp((derivedAi.parryRate || 0.08) + cfgFloor.parryAdd, 0.08, 0.52),
+        specialRate: clamp((derivedAi.specialRate || 0.4) + (cfgFloor.floor * 0.08), 0.35, 0.95),
+        reactionMs: Math.max(115, Math.min(cfgFloor.reactionMsCap, Math.round(derivedAi.reactionMs || cfgFloor.reactionMsCap))),
+        comboRate: cfgFloor.comboRate,
+        dodgeRate: cfgFloor.dodgeRate,
+        telegraphScale: cfgFloor.telegraphScale,
+        enrageEnabled: cfgFloor.floor >= 5,
+        towerTierLabel: cfgFloor.tierLabel
+    };
+
+    return {
+        opponent: scaledOpponent,
+        ai_profile: scaledAi,
+        rounds_to_win: cfgFloor.roundsToWin,
+        tier_label: cfgFloor.tierLabel
+    };
+}
+
 function buildTowerLadder(candidates = [], playerProfile = {}, bossProfile = null) {
     const sorted = [...(Array.isArray(candidates) ? candidates : [])]
         .filter(c => c && c.pilares)
         .sort((a, b) => computeFighterPower(a) - computeFighterPower(b));
 
-    const floors = [];
+    const rawFloors = [];
     const totalSlots = 5;
     const reserveFinalBoss = Boolean(bossProfile);
     const colleagueSlots = reserveFinalBoss ? totalSlots - 1 : totalSlots;
@@ -388,39 +521,50 @@ function buildTowerLadder(candidates = [], playerProfile = {}, bossProfile = nul
             picked.push(sorted[idx]);
         }
         picked.forEach((opp, idx) => {
-            floors.push({
+            rawFloors.push({
                 andar: idx + 1,
                 is_boss_final: false,
                 opponent: opp,
-                ai_profile: opp._ai_profile || deriveAiProfile(opp)
+                baseAi: opp._ai_profile || deriveAiProfile(opp)
             });
         });
     }
 
-    while (floors.length < colleagueSlots) {
-        const floorNum = floors.length + 1;
+    while (rawFloors.length < colleagueSlots) {
+        const floorNum = rawFloors.length + 1;
         const bot = buildTowerBotProfile(floorNum, playerProfile);
-        floors.push({
+        rawFloors.push({
             andar: floorNum,
             is_boss_final: false,
             opponent: bot,
-            ai_profile: deriveAiProfile(bot)
+            baseAi: deriveAiProfile(bot)
         });
     }
 
     if (reserveFinalBoss) {
-        floors.push({
+        rawFloors.push({
             andar: 5,
             is_boss_final: true,
             opponent: {
                 ...bossProfile,
                 short_equipado: 'preto_ouro'
             },
-            ai_profile: deriveAiProfile(bossProfile)
+            baseAi: deriveAiProfile(bossProfile)
         });
     }
 
-    return floors.slice(0, 5).map((f, i) => ({ ...f, andar: i + 1 }));
+    return rawFloors.slice(0, 5).map((f, i) => {
+        const floorNum = i + 1;
+        const scaled = scaleTowerFloorOpponent(f.opponent, floorNum, playerProfile, f.baseAi);
+        return {
+            andar: floorNum,
+            is_boss_final: Boolean(f.is_boss_final || floorNum === 5),
+            rounds_to_win: scaled.rounds_to_win,
+            tier_label: scaled.tier_label,
+            opponent: scaled.opponent,
+            ai_profile: scaled.ai_profile
+        };
+    });
 }
 
 class ArenaPersistenceService {
@@ -1115,6 +1259,7 @@ module.exports = {
     evaluateMasteryTitles,
     evaluateUnlockedCosmetics,
     sanitizeVictoryQuote,
+    scaleTowerFloorOpponent,
     buildTowerLadder,
     ArenaPersistenceService,
     arenaPersistenceService

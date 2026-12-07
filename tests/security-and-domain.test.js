@@ -456,7 +456,7 @@ test('Segurança da API: Rate Limiter bloqueia excesso de requisições (HTTP 42
         let nextCalled = false;
         const req = { ip: '192.168.1.99', headers: {} };
         const res = {
-            setHeader() {},
+            setHeader() { },
             status(code) { statusCode = code; return this; },
             json(payload) { jsonBody = payload; return this; }
         };
@@ -712,7 +712,7 @@ test('Painel do Aluno: Consulta Consolidada, Histórico de Medidas e Comparativo
         ORDER BY data_medicao ASC
     `);
     assert.ok(historico.length >= 2, 'Aluno 1 deve possuir pelo menos 2 registros no histórico para comparativo');
-    
+
     // Verifica cálculo de delta entre primeira e última medição
     const primeira = historico[0];
     const ultima = historico[historico.length - 1];
@@ -1084,10 +1084,10 @@ test('Exames de Graduação & Gateway Asaas: Fluxo completo de criação de even
     } finally {
         // Limpeza dos dados criados durante o teste
         if (conviteId) {
-            await pool.query('DELETE FROM evento_graduacao_convites WHERE id = ?', [conviteId]).catch(() => {});
+            await pool.query('DELETE FROM evento_graduacao_convites WHERE id = ?', [conviteId]).catch(() => { });
         }
         if (eventoId) {
-            await pool.query('DELETE FROM eventos_graduacao WHERE id = ?', [eventoId]).catch(() => {});
+            await pool.query('DELETE FROM eventos_graduacao WHERE id = ?', [eventoId]).catch(() => { });
         }
         server.close();
     }
@@ -1193,7 +1193,7 @@ test('Plano do Aluno, Gestão de Atraso e Pagamento Asaas (PIX / Baixa Manual do
 
     } finally {
         if (faturaId) {
-            await pool.query('DELETE FROM faturas WHERE id = ?', [faturaId]).catch(() => {});
+            await pool.query('DELETE FROM faturas WHERE id = ?', [faturaId]).catch(() => { });
         }
         server.close();
     }
@@ -1261,10 +1261,10 @@ test('Portal do Aluno: Histórico Financeiro Unificado (Mensalidades + Graduaç�
 
     } finally {
         if (faturaManualId) {
-            await pool.query('DELETE FROM faturas WHERE id = ?', [faturaManualId]).catch(() => {});
+            await pool.query('DELETE FROM faturas WHERE id = ?', [faturaManualId]).catch(() => { });
         }
         if (faturaAsaasId) {
-            await pool.query('DELETE FROM faturas WHERE id = ?', [faturaAsaasId]).catch(() => {});
+            await pool.query('DELETE FROM faturas WHERE id = ?', [faturaAsaasId]).catch(() => { });
         }
         server.close();
     }
@@ -1332,7 +1332,7 @@ test('Avaliações Técnicas do Professor (Clinch, Socos, Chutes, Postura) e Exi
 
     } finally {
         if (avaliacaoId) {
-            await pool.query('DELETE FROM aluno_avaliacoes_desempenho WHERE id = ?', [avaliacaoId]).catch(() => {});
+            await pool.query('DELETE FROM aluno_avaliacoes_desempenho WHERE id = ?', [avaliacaoId]).catch(() => { });
         }
         server.close();
     }
@@ -1492,13 +1492,13 @@ test('Gestão de Alunos: Redefinição de Senha, Soft Delete, Lixeira e Exclusã
 
     } finally {
         if (alunoCriadoId) {
-            await pool.query('DELETE FROM faturas WHERE aluno_id = ?', [alunoCriadoId]).catch(() => {});
-            await pool.query('DELETE FROM matriculas WHERE aluno_id = ?', [alunoCriadoId]).catch(() => {});
-            await pool.query('DELETE FROM usuarios_alunos WHERE aluno_id = ?', [alunoCriadoId]).catch(() => {});
-            await pool.query('DELETE FROM alunos WHERE id = ?', [alunoCriadoId]).catch(() => {});
+            await pool.query('DELETE FROM faturas WHERE aluno_id = ?', [alunoCriadoId]).catch(() => { });
+            await pool.query('DELETE FROM matriculas WHERE aluno_id = ?', [alunoCriadoId]).catch(() => { });
+            await pool.query('DELETE FROM usuarios_alunos WHERE aluno_id = ?', [alunoCriadoId]).catch(() => { });
+            await pool.query('DELETE FROM alunos WHERE id = ?', [alunoCriadoId]).catch(() => { });
         }
         if (alunoTrashId) {
-            await pool.query('DELETE FROM alunos WHERE id = ?', [alunoTrashId]).catch(() => {});
+            await pool.query('DELETE FROM alunos WHERE id = ?', [alunoTrashId]).catch(() => { });
         }
         server.close();
     }
@@ -1633,9 +1633,9 @@ test('Painel do Aluno: Aluno recém-cadastrado deve iniciar com a 1ª graduaçã
 
     } finally {
         if (novoAlunoId) {
-            await pool.query('DELETE FROM aluno_avaliacoes_graduacao WHERE aluno_id = ?', [novoAlunoId]).catch(() => {});
-            await pool.query('DELETE FROM aluno_graduacoes WHERE aluno_id = ?', [novoAlunoId]).catch(() => {});
-            await pool.query('DELETE FROM alunos WHERE id = ?', [novoAlunoId]).catch(() => {});
+            await pool.query('DELETE FROM aluno_avaliacoes_graduacao WHERE aluno_id = ?', [novoAlunoId]).catch(() => { });
+            await pool.query('DELETE FROM aluno_graduacoes WHERE aluno_id = ?', [novoAlunoId]).catch(() => { });
+            await pool.query('DELETE FROM alunos WHERE id = ?', [novoAlunoId]).catch(() => { });
         }
         server.close();
     }
@@ -1725,15 +1725,15 @@ test('Exames de Graduação: Aluno elegível visualiza exame aberto com taxa e r
 
     } finally {
         if (conviteId) {
-            await pool.query('DELETE FROM evento_graduacao_convites WHERE id = ?', [conviteId]).catch(() => {});
+            await pool.query('DELETE FROM evento_graduacao_convites WHERE id = ?', [conviteId]).catch(() => { });
         }
         if (alunoId) {
-            await pool.query('DELETE FROM aluno_avaliacoes_graduacao WHERE aluno_id = ?', [alunoId]).catch(() => {});
-            await pool.query('DELETE FROM aluno_graduacoes WHERE aluno_id = ?', [alunoId]).catch(() => {});
-            await pool.query('DELETE FROM alunos WHERE id = ?', [alunoId]).catch(() => {});
+            await pool.query('DELETE FROM aluno_avaliacoes_graduacao WHERE aluno_id = ?', [alunoId]).catch(() => { });
+            await pool.query('DELETE FROM aluno_graduacoes WHERE aluno_id = ?', [alunoId]).catch(() => { });
+            await pool.query('DELETE FROM alunos WHERE id = ?', [alunoId]).catch(() => { });
         }
         if (eventoId) {
-            await pool.query('DELETE FROM eventos_graduacao WHERE id = ?', [eventoId]).catch(() => {});
+            await pool.query('DELETE FROM eventos_graduacao WHERE id = ?', [eventoId]).catch(() => { });
         }
         server.close();
     }
@@ -1827,14 +1827,14 @@ test('Exames de Graduação: Aluno recusa exame (desistência) e Administrador p
 
     } finally {
         if (conviteId) {
-            await pool.query('DELETE FROM evento_graduacao_convites WHERE id = ?', [conviteId]).catch(() => {});
+            await pool.query('DELETE FROM evento_graduacao_convites WHERE id = ?', [conviteId]).catch(() => { });
         }
         if (alunoId) {
-            await pool.query('DELETE FROM aluno_graduacoes WHERE aluno_id = ?', [alunoId]).catch(() => {});
-            await pool.query('DELETE FROM alunos WHERE id = ?', [alunoId]).catch(() => {});
+            await pool.query('DELETE FROM aluno_graduacoes WHERE aluno_id = ?', [alunoId]).catch(() => { });
+            await pool.query('DELETE FROM alunos WHERE id = ?', [alunoId]).catch(() => { });
         }
         if (eventoId) {
-            await pool.query('DELETE FROM eventos_graduacao WHERE id = ?', [eventoId]).catch(() => {});
+            await pool.query('DELETE FROM eventos_graduacao WHERE id = ?', [eventoId]).catch(() => { });
         }
         server.close();
     }
@@ -1980,19 +1980,19 @@ test('Pagamento por Cartão de Crédito: Validações de segurança e quitação
 
     } finally {
         if (conviteId) {
-            await pool.query('DELETE FROM evento_graduacao_convites WHERE id = ?', [conviteId]).catch(() => {});
+            await pool.query('DELETE FROM evento_graduacao_convites WHERE id = ?', [conviteId]).catch(() => { });
         }
         if (eventoId) {
-            await pool.query('DELETE FROM eventos_graduacao WHERE id = ?', [eventoId]).catch(() => {});
+            await pool.query('DELETE FROM eventos_graduacao WHERE id = ?', [eventoId]).catch(() => { });
         }
         if (faturaId) {
-            await pool.query('DELETE FROM faturas WHERE id = ?', [faturaId]).catch(() => {});
+            await pool.query('DELETE FROM faturas WHERE id = ?', [faturaId]).catch(() => { });
         }
         if (matriculaId) {
-            await pool.query('DELETE FROM matriculas WHERE id = ?', [matriculaId]).catch(() => {});
+            await pool.query('DELETE FROM matriculas WHERE id = ?', [matriculaId]).catch(() => { });
         }
         if (alunoId) {
-            await pool.query('DELETE FROM alunos WHERE id = ?', [alunoId]).catch(() => {});
+            await pool.query('DELETE FROM alunos WHERE id = ?', [alunoId]).catch(() => { });
         }
         server.close();
     }
@@ -4185,7 +4185,7 @@ test('WhatsApp Envio em Massa Pausado (Anti-Bloqueio): Fila Sequencial, Pausa/Re
             await firstSendGate;
             return { success: true };
         },
-        sleepFn: async () => {}
+        sleepFn: async () => { }
     });
 
     assert.throws(
@@ -4194,7 +4194,7 @@ test('WhatsApp Envio em Massa Pausado (Anti-Bloqueio): Fila Sequencial, Pausa/Re
             recipients: recipients3.slice(0, 1),
             buildMessageFn: () => 'Bloqueada',
             sendFn: async () => ({ success: true }),
-            sleepFn: async () => {}
+            sleepFn: async () => { }
         }),
         (err) => err && err.statusCode === 409
     );
@@ -4228,7 +4228,7 @@ test('WhatsApp Envio em Massa Pausado (Anti-Bloqueio): Fila Sequencial, Pausa/Re
             sentAfterResume.push(phone);
             return { success: true };
         },
-        sleepFn: async () => {}
+        sleepFn: async () => { }
     });
 
     // Aguarda pausa automática após 3 falhas consecutivas
@@ -4257,7 +4257,7 @@ test('WhatsApp Envio em Massa Pausado (Anti-Bloqueio): Fila Sequencial, Pausa/Re
             recipients: recipients3.slice(0, 1),
             buildMessageFn: () => 'Teste cota',
             sendFn: async () => ({ success: true }),
-            sleepFn: async () => {}
+            sleepFn: async () => { }
         }),
         (err) => err && err.statusCode === 429
     );
@@ -4872,8 +4872,8 @@ test('Arena 8-Bit PRO COMBATE: Conversão RPG -> Combate, Anti-Trapaça, CSP Sam
             '/arena-muay-thai/css/arena.css?v=1.3',
             '/arena-muay-thai/js/sound.js?v=1.0',
             '/arena-muay-thai/js/sprites.js?v=1.1',
-            '/arena-muay-thai/js/engine.js?v=1.1',
-            '/arena-muay-thai/js/lobby.js?v=1.3',
+            '/arena-muay-thai/js/engine.js?v=1.2',
+            '/arena-muay-thai/js/lobby.js?v=1.4',
             '/arena-muay-thai/js/guia.js?v=1.0'
         ]) {
             const assetRes = await fetch(`${baseUrl}${assetPath}`);
@@ -4956,8 +4956,8 @@ test('Arena 8-Bit PRO COMBATE: Módulos Externos, Controles Ergonômicos e Reali
     assert.ok(html.includes('/arena-muay-thai/css/arena.css?v=1.3'));
     assert.ok(html.includes('/arena-muay-thai/js/sound.js?v=1.0'));
     assert.ok(html.includes('/arena-muay-thai/js/sprites.js?v=1.1'));
-    assert.ok(html.includes('/arena-muay-thai/js/engine.js?v=1.1'));
-    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=1.3'));
+    assert.ok(html.includes('/arena-muay-thai/js/engine.js?v=1.2'));
+    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=1.4'));
 
     assert.ok(html.includes('id="arenaTouchControls"'));
     assert.ok(html.includes('id="arenaAnalogBase"'));
@@ -5338,10 +5338,28 @@ test('Arena 8-Bit PRO COMBATE: Persistência & Legado (Rivalidades, Bounty, Cint
     assert.equal(sanitizeVictoryQuote('  Respeita o tatame!\n<script>  '), 'Respeita o tatame! script');
     assert.equal(sanitizeVictoryQuote('   '), null);
 
-    // 5. Torre do Tatame (5 andares em ordem crescente de dificuldade)
-    const ladder = buildTowerLadder([], { pilares: { forca: 10, agilidade: 10, destreza: 10, vitalidade: 10, inteligencia: 10 } }, null);
+    // 5. Torre do Tatame (5 andares em ordem crescente e desafio adaptativo até para lutador máximo 20/20)
+    const { mapRpgToFighterStats } = require('../services/arenaCombatService');
+    const maxPlayer = mapRpgToFighterStats({
+        is_rpg: true,
+        score_total: 100,
+        pilares: { forca: 20, agilidade: 20, destreza: 20, vitalidade: 20, inteligencia: 20 }
+    }, { graduacaoOrdem: 10, checkins30d: 20, missoesConcluidas: 10 });
+    const weakColleague = {
+        id: 501,
+        nome_curto: 'Colega Novato',
+        ...mapRpgToFighterStats(null, { graduacaoOrdem: 1 })
+    };
+    const ladder = buildTowerLadder([weakColleague], maxPlayer, null);
     assert.equal(ladder.length, 5);
     assert.deepEqual(ladder.map(f => f.andar), [1, 2, 3, 4, 5]);
+    assert.ok(ladder[0].opponent.combat_stats.maxHp < ladder[2].opponent.combat_stats.maxHp);
+    assert.ok(ladder[2].opponent.combat_stats.maxHp < ladder[4].opponent.combat_stats.maxHp);
+    assert.ok(ladder[4].opponent.combat_stats.maxHp > maxPlayer.combat_stats.maxHp, 'Chefe final da Torre deve escalar acima do HP do jogador máximo');
+    assert.equal(ladder[4].rounds_to_win, 2, 'Andar 5 da Torre deve exigir MD3 (2 rounds)');
+    assert.ok(ladder[4].ai_profile.reactionMs <= 145);
+    assert.ok(ladder[4].ai_profile.comboRate >= 0.85);
+    assert.equal(ladder[4].ai_profile.enrageEnabled, true);
 
     // 6. RBAC HTTP dos novos endpoints (401/403)
     const server = app.listen(0);
@@ -5386,6 +5404,11 @@ test('Arena 8-Bit PRO COMBATE: Persistência & Legado (Rivalidades, Bounty, Cint
     assert.ok(engineJs.includes('LUMPINEE STADIUM 8-BIT'));
     assert.ok(engineJs.includes('MUAY THAI TEMPLE'));
     assert.ok(engineJs.includes('TORRE ANDAR'));
+    assert.ok(engineJs.includes('aiGuardHoldTimer'));
+    assert.ok(engineJs.includes('FÚRIA DO MESTRE!'));
+    assert.ok(engineJs.includes('comboRate'));
+    assert.ok(engineJs.includes('dodgeRate'));
+    assert.ok(engineJs.includes('telegraphScale'));
     assert.equal(/\son(error|click)\s*=/i.test(arenaHtml) || /\son(error|click)\s*=/i.test(lobbyJs), false);
 
     for (const [name, src] of [['sprites.js', spritesJs], ['engine.js', engineJs], ['lobby.js', lobbyJs], ['arena-admin.js', arenaAdminJs]]) {

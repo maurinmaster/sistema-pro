@@ -246,8 +246,8 @@
       const bestAndar = Number(p.torre_melhor_andar || 0);
       const bestTempo = Number(p.torre_melhor_tempo_seg || 0);
       towerBestEl.textContent = bestAndar > 0
-        ? `Seu recorde: Andar ${bestAndar}/5 (${bestTempo}s) • Recupere +35% HP por vitória!`
-        : 'Enfrente 5 adversários em sequência sem descanso total! Desbloqueia visuais exclusivos.';
+        ? `Seu recorde: Andar ${bestAndar}/5 (${bestTempo}s) • +20% HP por vitória • Chefe Final em MD3!`
+        : '5 andares de dificuldade progressiva (+20% HP por vitória e Chefe Final em MD3)!';
     }
 
     const regras = lobbyData.regras || {};
@@ -670,7 +670,8 @@
     activeMatch = {
       is_tower: true,
       tower_floor: floor.andar,
-      roundsToWin: 1,
+      tower_tier_label: floor.tier_label || floor.opponent?.tower_tier_label || '',
+      roundsToWin: Number(floor.rounds_to_win || (floor.andar >= 5 ? 2 : 1)),
       startHpRatio: towerState.hpRatio,
       match_token: towerState.torre_token,
       player: towerState.player,
@@ -745,7 +746,8 @@
           return;
         }
         towerState.floorIndex++;
-        towerState.hpRatio = Math.min(1, Math.max(0.2, Number(remaining_hp_ratio || 0.5) + 0.35));
+        const healBonus = towerState.floorIndex >= 4 ? 0.15 : 0.20;
+        towerState.hpRatio = Math.min(1, Math.max(0.2, Number(remaining_hp_ratio || 0.5) + healBonus));
         launchCurrentTowerFloor();
         return;
       }

@@ -58,7 +58,10 @@
       hurtTimer: 0,
       roundsWon: 0,
       telegraphTimer: 0,
-      queuedAiAction: null
+      queuedAiAction: null,
+      aiGuardHoldTimer: 0,
+      aiGuardEvaluatedAtk: null,
+      enraged: false
     };
   }
 
@@ -186,7 +189,8 @@
       const ai = activeMatch.ai_profile;
       const isTowerMode = Boolean(activeMatch.is_tower);
       const towerFloor = Number(activeMatch.tower_floor || 1);
-      const roundsToWin = isTowerMode ? 1 : Number(activeMatch.roundsToWin || 2);
+      const towerTierLabel = String(activeMatch.tower_tier_label || activeMatch.opponent?.tower_tier_label || '').trim();
+      const roundsToWin = Number(activeMatch.roundsToWin || (isTowerMode ? 1 : 2));
       const stageId = activeMatch.ringue_equipado || activeMatch.player?.ringue_equipado || 'tatame';
 
       const MIN_BODY_DIST = 54;
@@ -203,8 +207,10 @@
       let roundTimer = 60;
       let statePhase = 'intro'; // intro | fight | round_over | match_over
       let phaseTimer = 1.2;
-      let bannerText = isTowerMode ? `TORRE ANDAR ${towerFloor}/5 — LUTE!` : 'ROUND 1 — LUTE!';
-      let subBannerText = '';
+      let bannerText = isTowerMode
+        ? (towerTierLabel ? `TORRE ${towerFloor}/5 — ${towerTierLabel.toUpperCase()}!` : `TORRE ANDAR ${towerFloor}/5 — LUTE!`)
+        : 'ROUND 1 — LUTE!';
+      let subBannerText = isTowerMode && roundsToWin >= 2 ? 'Melhor de 3 rounds!' : '';
       let aiDecisionCooldown = 0.25;
       let hitstopTimer = 0;
       let shakeTime = 0;
@@ -490,6 +496,10 @@
           attacker.attackType = null;
           attacker.attackPhase = null;
           if (defender === P) telemetry.parries++;
+          else {
+            defender.aiGuardHoldTimer = 0;
+            aiDecisionCooldown = 0.04;
+          }
           addSparks(defender.x, defender.y - 80, '#38bdf8', 12);
           addFloat(defender.x, defender.y - 135, 'PARRY PERFEITO!', '#38bdf8');
           return;
@@ -516,6 +526,9 @@
           if (defender === P) {
             telemetry.checks++;
             telemetry.dano_causado += recoilDmg;
+          } else {
+            defender.aiGuardHoldTimer = 0;
+            aiDecisionCooldown = 0.04;
           }
           addSparks((attacker.x + defender.x) / 2, defender.y - 45, '#fde047', 10);
           addFloat(defender.x, defender.y - 130, 'CHECK DE CANELA!', '#fde047');
@@ -620,6 +633,9 @@
           a.hurtTimer = 0;
           a.telegraphTimer = 0;
           a.queuedAiAction = null;
+          a.aiGuardHoldTimer = 0;
+          a.aiGuardEvaluatedAtk = null;
+          a.enraged = false;
         });
         roundTimer = 60;
         statePhase = 'intro';
@@ -846,7 +862,24 @@
             specBtn.classList.toggle('is-ready', canSpec);
           }
 
-          // IA do Lutador Fantasma
+          // IA do Lutador Fantasma (Tática: Esquiva, Defesa Real, Enrage e Combos de 3 Golpes)
+          if (ai.enrageEnabled && !E.enraged && (E.hp / E.maxHp) <= 0.42 && E.hp > 0) {
+            E.enraged = true;
+            E.special = Math.min(100, E.special + 40);
+            E.profile.combat_stats.staminaRegen = Number((E.profile.combat_stats.staminaRegen * 1.18).toFixed(2));
+            triggerShake(7, 0.22);
+            crowdFlashTimer = 0.45;
+            addSparks(E.x, E.y - 80, '#ef4444', 14);
+            addFloat(E.x, E.y - 152, 'FÚRIA DO MESTRE!', '#ef4444');
+          }
+
+          if (E.aiGuardHoldTimer > 0) {
+            E.aiGuardHoldTimer = Math.max(0, E.aiGuardHoldTimer - dt);
+          }
+          if (!P.attackType) {
+            E.aiGuardEvaluatedAtk = null;
+          }
+
           if (!clinchState.active && E.telegraphTimer > 0) {
             E.telegraphTimer -= dt;
             if (E.telegraphTimer <= 0 && E.queuedAiAction) {
@@ -860,10 +893,28 @@
             }
           } else if (!clinchState.active && E.stunTimer <= 0 && E.hurtTimer <= 0 && E.checkTimer <= 0 && E.guardBrokenTimer <= 0 && !E.attackType) {
             const dist = Math.abs(E.x - P.x);
-            aiDecisionCooldown -= dt;
+            aiDecisionCooldown -= dt * (E.enraged ? 1.18 : 1.0);
+            const tScale = Number(ai.telegraphScale || 1.0);
+            const comboRate = Number(ai.comboRate || 0.65);
+            const dodgeRate = Number(ai.dodgeRate || 0.06);
 
-            const eSpeed = 235 * E.profile.combat_stats.moveSpeedMult * (E.isExhausted ? 0.88 : 1.0);
-            if (P.attackType && dist < 130 && Math.random() < ai.guardRate * dt * 12) {
+            const atkSig = P.attackType ? `${P.attackType}:${P.comboStep}` : null;
+            if (atkSig && dist < 145 && E.aiGuardEvaluatedAtk !== atkSig) {
+              E.aiGuardEvaluatedAtk = atkSig;
+              const isHeavyIncoming = ['kick', 'high_kick', 'knee', 'special'].includes(P.attackType);
+              if (isHeavyIncoming && E.dashCooldown <= 0 && E.stamina >= 14 && Math.random() < dodgeRate) {
+                triggerDash(E, -E.dir);
+              } else {
+                const parryBoost = E.enraged ? 0.08 : 0;
+                const wantGuard = Math.random() < Math.min(0.92, (ai.guardRate || 0.25) + (ai.parryRate || 0.08) + parryBoost);
+                if (wantGuard) {
+                  E.aiGuardHoldTimer = 0.28 + Math.random() * 0.14;
+                }
+              }
+            }
+
+            const eSpeed = 235 * E.profile.combat_stats.moveSpeedMult * (E.isExhausted ? 0.88 : (E.enraged ? 1.10 : 1.0));
+            if (E.aiGuardHoldTimer > 0 && E.y >= WORLD_FLOOR_Y && !E.isExhausted) {
               if (!E.wasGuarding) E.guardStartMs = now;
               E.wasGuarding = true;
               E.pose = 'guard';
@@ -882,17 +933,22 @@
               }
             }
 
-            if (aiDecisionCooldown <= 0 && dist <= 135 && E.pose !== 'guard' && !E.isExhausted) {
-              aiDecisionCooldown = ai.reactionMs / 1000;
+            if (aiDecisionCooldown <= 0 && dist <= 140 && E.pose !== 'guard' && !E.isExhausted) {
+              aiDecisionCooldown = (ai.reactionMs * (E.enraged ? 0.82 : 1.0)) / 1000;
               if (E.special >= 100 && Math.random() < ai.specialRate) {
                 E.queuedAiAction = 'special';
-                E.telegraphTimer = P.profile.combat_stats.telegraphBonusMs / 1000;
-              } else if (E.comboStep === 1 && E.comboWindowTimer > 0 && Math.random() < 0.72) {
-                launchAttack(E, Math.random() < 0.45 ? 'kick' : 'jab', { holdingBack: false });
+                E.telegraphTimer = (P.profile.combat_stats.telegraphBonusMs * tScale) / 1000;
+              } else if (E.comboStep === 1 && E.comboWindowTimer > 0 && Math.random() < comboRate) {
+                const followUp = dist > 92 ? 'kick' : 'jab';
+                launchAttack(E, followUp, { holdingBack: false, holdingForward: followUp === 'kick' && Math.random() < 0.35 });
+              } else if (E.comboStep === 2 && E.comboWindowTimer > 0 && Math.random() < comboRate * 0.82) {
+                launchAttack(E, 'kick', { holdingBack: false, holdingForward: dist >= 80 && dist <= 120 && Math.random() < 0.45 });
+              } else if (dist <= 62 && P.y >= WORLD_FLOOR_Y && !P.attackType && E.stamina >= 24 && Math.random() < Math.max(0.22, ai.kneeBias)) {
+                launchAttack(E, 'knee', { holdingBack: false });
               } else if (dist < 115 && P.pose === 'walk' && P.dir * (E.x - P.x) < 0 && Math.random() < 0.25) {
                 E.queuedAiAction = 'kick';
                 E.queuedAiBack = true;
-                E.telegraphTimer = (P.profile.combat_stats.telegraphBonusMs * 0.8) / 1000;
+                E.telegraphTimer = (P.profile.combat_stats.telegraphBonusMs * 0.75 * tScale) / 1000;
               } else if (Math.random() < ai.aggression) {
                 const r = Math.random();
                 const chosen = dist < 80 && r < ai.kneeBias
@@ -901,7 +957,8 @@
                 if (chosen !== 'jab') {
                   E.queuedAiAction = chosen;
                   E.queuedAiBack = false;
-                  E.telegraphTimer = (P.profile.combat_stats.telegraphBonusMs * 0.9) / 1000;
+                  E.queuedAiForward = chosen === 'kick' && dist >= 85 && dist <= 120 && Math.random() < 0.35;
+                  E.telegraphTimer = (P.profile.combat_stats.telegraphBonusMs * 0.85 * tScale) / 1000;
                 } else {
                   launchAttack(E, 'jab', { holdingBack: false });
                 }
