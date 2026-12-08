@@ -434,6 +434,7 @@ function resolveAlunoAvatarStatus(aluno = {}) {
 }
 
 const PAYMENT_METHODS = ['pix', 'cartao_credito', 'cartao_debito', 'dinheiro', 'boleto'];
+const STUDENT_PAYMENT_METHODS = ['pix', 'cartao_credito'];
 
 const PAYMENT_METHOD_LABELS = {
     pix: 'PIX',
@@ -444,9 +445,20 @@ const PAYMENT_METHOD_LABELS = {
 };
 
 /**
+ * Converte periodicidade em meses para ciclo de assinatura recorrente do Asaas.
+ */
+function mapPeriodicidadeToAsaasCycle(periodicidadeMeses) {
+    const meses = parseInt(periodicidadeMeses, 10);
+    if (meses === 3) return 'QUARTERLY';
+    if (meses === 6) return 'SEMIANNUALLY';
+    if (meses === 12) return 'YEARLY';
+    return 'MONTHLY';
+}
+
+/**
  * Normaliza e valida forma de pagamento de planos e faturas.
  */
-function normalizePaymentMethod(value, { defaultMethod = 'pix', allowNull = false } = {}) {
+function normalizePaymentMethod(value, { defaultMethod = 'pix', allowNull = false, allowedMethods = PAYMENT_METHODS } = {}) {
     if (value === undefined || value === null || String(value).trim() === '') {
         if (allowNull) {
             return { valid: true, value: null, label: null, error: null };
@@ -476,12 +488,16 @@ function normalizePaymentMethod(value, { defaultMethod = 'pix', allowNull = fals
     };
 
     const normalized = aliasMap[raw];
-    if (!normalized) {
+    const allowedSet = Array.isArray(allowedMethods) && allowedMethods.length > 0 ? allowedMethods : PAYMENT_METHODS;
+    if (!normalized || !allowedSet.includes(normalized)) {
+        const isStudentOnly = allowedSet.length === 2 && allowedSet.includes('pix') && allowedSet.includes('cartao_credito');
         return {
             valid: false,
             value: null,
             label: null,
-            error: 'Forma de pagamento inválida. Escolha PIX, Cartão de Crédito, Cartão de Débito, Boleto ou Dinheiro.'
+            error: isStudentOnly
+                ? 'Para o aluno, escolha apenas PIX ou Cartão de Crédito.'
+                : 'Forma de pagamento inválida. Escolha PIX, Cartão de Crédito, Cartão de Débito, Boleto ou Dinheiro.'
         };
     }
 
@@ -509,6 +525,8 @@ module.exports = {
     validatePhoneInput,
     resolveAlunoAvatarStatus,
     PAYMENT_METHODS,
+    STUDENT_PAYMENT_METHODS,
     PAYMENT_METHOD_LABELS,
-    normalizePaymentMethod
+    normalizePaymentMethod,
+    mapPeriodicidadeToAsaasCycle
 };

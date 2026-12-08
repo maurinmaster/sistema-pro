@@ -29,7 +29,7 @@ router.post('/', authenticateToken, authorizeRoles('admin', 'recepcao'), async (
     const conn = await pool.getConnection();
     try {
         await conn.beginTransaction();
-        const { aluno_id, plano_id, dia_vencimento, valor_acordado, desconto_motivo, forma_pagamento } = req.body;
+        const { aluno_id, plano_id, dia_vencimento, valor_acordado, desconto_motivo, forma_pagamento, debito_recorrente } = req.body;
 
         if (!aluno_id || !plano_id) {
             await conn.rollback();
@@ -48,6 +48,8 @@ router.post('/', authenticateToken, authorizeRoles('admin', 'recepcao'), async (
             return res.status(400).json({ success: false, error: payCheck.error });
         }
 
+        const debitoRec = (payCheck.value === 'cartao_credito' && Boolean(debito_recorrente));
+
         const enrollResult = await MatriculaService.createEnrollmentWithInvoice(conn, {
             alunoId: aluno_id,
             planoId: plano_id,
@@ -55,6 +57,7 @@ router.post('/', authenticateToken, authorizeRoles('admin', 'recepcao'), async (
             valorAcordado: valor_acordado,
             descontoMotivo: desconto_motivo,
             formaPagamento: payCheck.value,
+            debitoRecorrente: debitoRec,
             dueDateMode: 'keep_current_month'
         });
 
@@ -64,7 +67,7 @@ router.post('/', authenticateToken, authorizeRoles('admin', 'recepcao'), async (
             alunoId: Number(aluno_id),
             variables: { dia_vencimento: String(parsedDueDay.value) },
             detalhes: [
-                { label: 'Forma de Pagamento', value: payCheck.label },
+                { label: 'Forma de Pagamento', value: `${payCheck.label}${debitoRec ? ' (Débito Recorrente)' : ''}` },
                 { label: 'Dia de Vencimento', value: `Todo dia ${parsedDueDay.value}` }
             ]
         });
@@ -74,7 +77,8 @@ router.post('/', authenticateToken, authorizeRoles('admin', 'recepcao'), async (
             message: 'Matrícula efetuada com sucesso!',
             matricula_id: enrollResult.matriculaId,
             fatura_id: enrollResult.faturaId || null,
-            forma_pagamento: enrollResult.formaPagamento
+            forma_pagamento: enrollResult.formaPagamento,
+            debito_recorrente: enrollResult.debitoRecorrente
         });
     } catch (err) {
         await conn.rollback();
@@ -198,7 +202,7 @@ router.post('/:id/trocar-plano', authenticateToken, authorizeRoles('admin', 'rec
     try {
         await conn.beginTransaction();
         const { id } = req.params;
-        const { novo_plano_id, novo_valor_acordado, novo_dia_vencimento, forma_pagamento, motivo } = req.body;
+        const { novo_plano_id, novo_valor_acordado, novo_dia_vencimento, forma_pagamento, debito_recorrente, motivo } = req.body;
 
         if (!novo_plano_id) {
             await conn.rollback();
@@ -227,6 +231,7 @@ router.post('/:id/trocar-plano', authenticateToken, authorizeRoles('admin', 'rec
             novoValorAcordado: novo_valor_acordado,
             novoDiaVencimento: novoDiaValidado,
             formaPagamento: payCheck.value,
+            debitoRecorrente: debito_recorrente !== undefined ? Boolean(debito_recorrente) : undefined,
             motivo
         });
 

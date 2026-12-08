@@ -9,7 +9,7 @@ const multer = require('multer');
 
 const pool = require('../db/connection');
 const { authenticateToken, createRateLimiter, revokeToken, revokeUserSessions, JWT_SECRET } = require('../middlewares/auth');
-const { calculateAge, validateMinorGuardian, hasValidImageSignature, formatPhoneFlexible, validatePhoneInput, parseDueDay, normalizePaymentMethod } = require('../services/domainRules');
+const { calculateAge, validateMinorGuardian, hasValidImageSignature, formatPhoneFlexible, validatePhoneInput, parseDueDay, normalizePaymentMethod, STUDENT_PAYMENT_METHODS } = require('../services/domainRules');
 const { persistUploadedFile } = require('../services/uploadStorage');
 const MatriculaService = require('../services/matriculaService');
 const emailService = require('../services/emailService');
@@ -448,7 +448,8 @@ router.post('/cadastro-aluno', cadastroRateLimiter, async (req, res) => {
             consentimento_biometria_lgpd,
             plano_id,
             forma_pagamento,
-            dia_vencimento
+            dia_vencimento,
+            debito_recorrente
         } = req.body;
 
         const finalNomeCompleto = (nome_completo && String(nome_completo).trim())
@@ -508,6 +509,7 @@ router.post('/cadastro-aluno', cadastroRateLimiter, async (req, res) => {
         let selectedPlanoId = null;
         let selectedFormaPagamento = null;
         let selectedDiaVencimento = null;
+        let selectedDebitoRecorrente = false;
         if (plano_id !== undefined && plano_id !== null && String(plano_id).trim() !== '') {
             const planoNum = parseInt(plano_id, 10);
             if (!Number.isInteger(planoNum) || planoNum <= 0) {
@@ -519,7 +521,10 @@ router.post('/cadastro-aluno', cadastroRateLimiter, async (req, res) => {
                 await conn.rollback();
                 return res.status(400).json({ success: false, error: 'O plano selecionado não está disponível ou encontra-se inativo.' });
             }
-            const payCheck = normalizePaymentMethod(forma_pagamento, { defaultMethod: 'pix' });
+            const payCheck = normalizePaymentMethod(forma_pagamento, {
+                defaultMethod: 'pix',
+                allowedMethods: STUDENT_PAYMENT_METHODS
+            });
             if (!payCheck.valid) {
                 await conn.rollback();
                 return res.status(400).json({ success: false, error: payCheck.error });
@@ -532,6 +537,7 @@ router.post('/cadastro-aluno', cadastroRateLimiter, async (req, res) => {
             selectedPlanoId = planoNum;
             selectedFormaPagamento = payCheck.value;
             selectedDiaVencimento = dueCheck.value;
+            selectedDebitoRecorrente = (payCheck.value === 'cartao_credito' && Boolean(debito_recorrente));
         }
 
         // Verifica unicidade de e-mail tanto em usuarios_alunos quanto em alunos
@@ -638,6 +644,7 @@ router.post('/cadastro-aluno', cadastroRateLimiter, async (req, res) => {
                 diaVencimento: selectedDiaVencimento,
                 valorAcordado: null,
                 formaPagamento: selectedFormaPagamento,
+                debitoRecorrente: selectedDebitoRecorrente,
                 dueDateMode: 'keep_current_month'
             });
         }
@@ -694,7 +701,8 @@ router.post('/cadastro-aluno', cadastroRateLimiter, async (req, res) => {
             ...(enrollmentData ? {
                 matricula_id: enrollmentData.matriculaId,
                 fatura_id: enrollmentData.faturaId,
-                forma_pagamento: enrollmentData.formaPagamento
+                forma_pagamento: enrollmentData.formaPagamento,
+                debito_recorrente: enrollmentData.debitoRecorrente
             } : {}),
             ...(process.env.NODE_ENV === 'test' ? { codigo_verificacao_dev: codigoVerificacao } : {})
         });

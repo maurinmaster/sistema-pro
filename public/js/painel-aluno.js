@@ -758,9 +758,14 @@ const PainelAlunoApp = {
         const planoPagamento = document.getElementById('stat-plano-pagamento');
         if (planoNome) planoNome.textContent = plano ? plano.nome : 'Sem Plano Ativo';
         if (planoPagamento) {
-            planoPagamento.textContent = plano
-                ? `Pagamento: ${plano.forma_pagamento_label || 'PIX'} • Gerenciar plano →`
-                : 'Toque aqui para escolher seu plano →';
+            if (plano) {
+                const recSuffix = (plano.forma_pagamento_preferida === 'cartao_credito' && plano.debito_recorrente)
+                    ? ' (Débito Recorrente)'
+                    : '';
+                planoPagamento.textContent = `Pagamento: ${plano.forma_pagamento_label || 'PIX'}${recSuffix} • Gerenciar plano →`;
+            } else {
+                planoPagamento.textContent = 'Toque aqui para escolher seu plano →';
+            }
         }
         if (planoStatus) {
             if (plano && plano.dias_restantes > 0) {
@@ -6063,13 +6068,13 @@ const PainelAlunoApp = {
         const box = document.getElementById('modal-pagamento-conteudo');
         if (!box) return;
 
-        const requestedBilling = initialTab === 'boleto' ? 'BOLETO' : (initialTab === 'cartao' ? 'CREDIT_CARD' : 'PIX');
+        this.modalPagamentoFaturaId = targetFatId;
 
         box.innerHTML = `
             <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 40px 16px; text-align: center;">
                 <div class="spinner" style="width: 32px; height: 32px; margin-bottom: 14px;"></div>
                 <strong style="color: #ffffff; font-size: 15px;">Conectando ao sistema de pagamento...</strong>
-                <span style="color: #94a3b8; font-size: 12px; margin-top: 4px;">Preparando cobrança segura</span>
+                <span style="color: #94a3b8; font-size: 12px; margin-top: 4px;">Gerando código PIX e opções de cartão</span>
             </div>
         `;
 
@@ -6084,7 +6089,7 @@ const PainelAlunoApp = {
                 },
                 body: JSON.stringify({
                     aluno_id: targetAlunoId,
-                    billing_type: requestedBilling
+                    billing_type: 'PIX'
                 })
             });
 
@@ -6151,12 +6156,21 @@ const PainelAlunoApp = {
                         </div>
                     ` : ''}
 
-                    <div class="asaas-copy-group">
-                        <input type="text" id="input-pix-mensalidade" readonly value="${this.escapeHtml(pixCopiaCola)}" class="asaas-copy-input">
-                        <button type="button" id="btn-copiar-pix-mensalidade" onclick="PainelAlunoApp.copiarPixMensalidade()" class="btn-asaas-copy">
-                            Copiar PIX
-                        </button>
-                    </div>
+                    ${pixCopiaCola ? `
+                        <div class="asaas-copy-group">
+                            <input type="text" id="input-pix-mensalidade" readonly value="${this.escapeHtml(pixCopiaCola)}" class="asaas-copy-input" style="color: #f8fafc;">
+                            <button type="button" id="btn-copiar-pix-mensalidade" onclick="PainelAlunoApp.copiarPixMensalidade()" class="btn-asaas-copy">
+                                Copiar PIX
+                            </button>
+                        </div>
+                    ` : `
+                        <div style="margin-top: 10px; padding: 12px; border-radius: 10px; background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.35);">
+                            <div style="font-size: 12px; color: #fde68a; margin-bottom: 8px;">O código Copia e Cola PIX ainda está sendo gerado pelo banco.</div>
+                            <button type="button" onclick="PainelAlunoApp.openModalPagamentoMensalidade(${fat.fatura_id}, 'pix')" class="btn-asaas-copy" style="width: 100%; background: #0284c7; border-color: #0284c7;">
+                                Gerar / Recarregar Código PIX
+                            </button>
+                        </div>
+                    `}
 
                     <!-- Botões de Ação e Liquidação -->
                     <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 16px;">
@@ -6233,6 +6247,10 @@ const PainelAlunoApp = {
                                 </select>
                             </div>
                         </div>
+                        <label style="display: flex; align-items: center; gap: 8px; margin: 4px 0 12px 0; padding: 9px 11px; border-radius: 10px; background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.25); font-size: 12px; color: #e2e8f0; cursor: pointer;">
+                            <input type="checkbox" id="cc-debito-recorrente-mens" ${fat.debito_recorrente ? 'checked' : ''}>
+                            <span>Ativar Débito Recorrente (cobrança automática mensal neste cartão)</span>
+                        </label>
                         <button type="submit" class="btn-submit-card-pay" id="btn-submit-cc-mens">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="1" y="4" width="22" height="16" rx="3" ry="3"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
                             <span>Pagar ${valFmt} no Cartão</span>
@@ -6560,7 +6578,7 @@ const PainelAlunoApp = {
             } else if (item.status !== 'cancelado') {
                 if (item.tipo === 'mensalidade') {
                     const isCardLink = String(item.asaas_billing_type || '').toUpperCase() === 'CREDIT_CARD' || item.forma_pagamento_preferida === 'cartao_credito';
-                    const initialPayTab = isCardLink ? 'cartao' : (item.forma_pagamento_preferida === 'boleto' ? 'boleto' : 'pix');
+                    const initialPayTab = isCardLink ? 'cartao' : 'pix';
                     const btnPayLabel = isCardLink ? 'Pagar no Cartão' : 'Pagar Agora';
                     botaoAcaoHtml = `
                         <button type="button" class="btn-card-pay" onclick="PainelAlunoApp.openModalPagamentoMensalidade(${item.fatura_id}, '${initialPayTab}')">
@@ -6766,6 +6784,12 @@ const PainelAlunoApp = {
             if (btnPix) btnPix.classList.add('active');
             if (boxCard) boxCard.style.display = 'none';
             if (boxPix) boxPix.style.display = 'block';
+            if (prefix === 'mens' && this.modalPagamentoFaturaId) {
+                const pixInput = document.getElementById('input-pix-mensalidade');
+                if (!pixInput || !pixInput.value) {
+                    this.openModalPagamentoMensalidade(this.modalPagamentoFaturaId, 'pix');
+                }
+            }
         }
     },
 
@@ -6817,6 +6841,8 @@ const PainelAlunoApp = {
             }
 
             const token = this.getAuthToken();
+            const targetAlunoId = new URLSearchParams(window.location.search).get('aluno_id') || this.currentAlunoId || this.alunoData?.aluno?.id;
+            const debitoRecMens = Boolean(document.getElementById('cc-debito-recorrente-mens')?.checked);
             const res = await fetch(`/api/aluno/faturas/${faturaId}/pagar-cartao`, {
                 method: 'POST',
                 headers: {
@@ -6824,13 +6850,14 @@ const PainelAlunoApp = {
                     ...(token ? { 'Authorization': `Bearer ${token}` } : {})
                 },
                 body: JSON.stringify({
-                    aluno_id: this.currentAlunoId,
+                    aluno_id: targetAlunoId,
                     numero_cartao: rawNum,
                     nome_impresso: holder,
                     mes_validade: expParts[0],
                     ano_validade: expParts[1],
                     cvv: rawCvv,
-                    cpf_titular: cpfInput ? cpfInput.value.replace(/\D/g, '') : null
+                    cpf_titular: cpfInput ? cpfInput.value.replace(/\D/g, '') : null,
+                    debito_recorrente: debitoRecMens
                 })
             });
 
@@ -7017,7 +7044,12 @@ const PainelAlunoApp = {
             }
 
             this.portalSelectedPlanoId = matAtual?.plano_id || planos[0].id;
-            this.portalSelectedFormaPagamento = matAtual?.forma_pagamento_preferida || 'pix';
+            const rawForma = matAtual?.forma_pagamento_preferida || 'pix';
+            this.portalSelectedFormaPagamento = rawForma === 'cartao_credito' ? 'cartao_credito' : 'pix';
+            const recCheck = document.getElementById('portal-plano-debito-recorrente');
+            if (recCheck) {
+                recCheck.checked = matAtual ? Boolean(matAtual.debito_recorrente) : true;
+            }
             if (diaSelect && matAtual?.dia_vencimento) {
                 diaSelect.value = String(matAtual.dia_vencimento);
             }
@@ -7064,17 +7096,23 @@ const PainelAlunoApp = {
     },
 
     selecionarFormaPagamentoModal(forma) {
-        this.portalSelectedFormaPagamento = forma || 'pix';
+        this.portalSelectedFormaPagamento = forma === 'cartao_credito' ? 'cartao_credito' : 'pix';
         const container = document.getElementById('portal-plano-forma-pagamento');
-        if (!container) return;
-        container.querySelectorAll('button[data-forma]').forEach((btn) => {
-            btn.classList.toggle('active', btn.dataset.forma === this.portalSelectedFormaPagamento);
-        });
+        if (container) {
+            container.querySelectorAll('button[data-forma]').forEach((btn) => {
+                btn.classList.toggle('active', btn.dataset.forma === this.portalSelectedFormaPagamento);
+            });
+        }
+        const recBox = document.getElementById('portal-plano-recorrente-box');
+        if (recBox) {
+            recBox.style.display = this.portalSelectedFormaPagamento === 'cartao_credito' ? 'block' : 'none';
+        }
     },
 
     async confirmarPlanoAluno() {
         const planoId = this.portalSelectedPlanoId;
         const forma = this.portalSelectedFormaPagamento || 'pix';
+        const debitoRecorrente = forma === 'cartao_credito' && Boolean(document.getElementById('portal-plano-debito-recorrente')?.checked);
         const diaVenc = parseInt(document.getElementById('portal-plano-dia-vencimento')?.value || String(new Date().getDate()), 10);
         const btn = document.getElementById('btn-confirmar-plano-aluno');
 
@@ -7101,6 +7139,7 @@ const PainelAlunoApp = {
                     aluno_id: targetAlunoId,
                     plano_id: planoId,
                     forma_pagamento: forma,
+                    debito_recorrente: debitoRecorrente,
                     dia_vencimento: diaVenc
                 })
             });
@@ -7118,9 +7157,8 @@ const PainelAlunoApp = {
             await this.carregarHistoricoFinanceiro();
 
             const faturaId = data.data?.fatura_id;
-            if (faturaId && (forma === 'pix' || forma === 'cartao_credito' || forma === 'boleto')) {
-                const tabMap = { pix: 'pix', cartao_credito: 'cartao', boleto: 'boleto' };
-                this.openModalPagamentoMensalidade(faturaId, tabMap[forma]);
+            if (faturaId && (forma === 'pix' || forma === 'cartao_credito')) {
+                this.openModalPagamentoMensalidade(faturaId, forma === 'cartao_credito' ? 'cartao' : 'pix');
             }
         } catch (err) {
             console.error('Erro ao confirmar plano do aluno:', err);

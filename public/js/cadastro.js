@@ -26,10 +26,19 @@ const AuthApp = {
 
     async loadPublicPlans() {
         const selectPlano = document.getElementById('cad-plano-id');
+        const selectForma = document.getElementById('cad-forma-pagamento');
+        const wrapRecorrente = document.getElementById('cad-debito-recorrente-wrap');
         const selectDia = document.getElementById('cad-dia-vencimento');
         const boxDetalhes = document.getElementById('cad-plano-detalhes-box');
         const resumoEl = document.getElementById('cad-plano-resumo');
         if (!selectPlano) return;
+
+        const updateRecorrenteVisibility = () => {
+            if (!wrapRecorrente || !selectForma) return;
+            wrapRecorrente.style.display = selectForma.value === 'cartao_credito' ? 'flex' : 'none';
+        };
+        selectForma?.addEventListener('change', updateRecorrenteVisibility);
+        updateRecorrenteVisibility();
 
         if (selectDia) {
             const hojeDia = new Date().getDate();
@@ -585,8 +594,10 @@ const AuthApp = {
         try {
             const planoIdEl = document.getElementById('cad-plano-id');
             const formaPagamentoEl = document.getElementById('cad-forma-pagamento');
+            const debitoRecEl = document.getElementById('cad-debito-recorrente');
             const diaVencEl = document.getElementById('cad-dia-vencimento');
             const selectedPlanoId = planoIdEl && planoIdEl.value ? planoIdEl.value : null;
+            const selectedForma = formaPagamentoEl ? formaPagamentoEl.value : 'pix';
 
             const payload = {
                 nome,
@@ -604,7 +615,8 @@ const AuthApp = {
                 responsavel_telefone: respTel,
                 ...(selectedPlanoId ? {
                     plano_id: Number(selectedPlanoId),
-                    forma_pagamento: formaPagamentoEl ? formaPagamentoEl.value : 'pix',
+                    forma_pagamento: selectedForma,
+                    debito_recorrente: selectedForma === 'cartao_credito' && Boolean(debitoRecEl?.checked),
                     dia_vencimento: diaVencEl ? Number(diaVencEl.value) : new Date().getDate()
                 } : {})
             };

@@ -5,6 +5,7 @@ const {
     calculateCompetenceInvoiceAmount,
     normalizePaymentMethod
 } = require('./domainRules');
+const asaasService = require('./asaasService');
 
 let paymentSchemaEnsured = false;
 
@@ -14,7 +15,7 @@ let paymentSchemaEnsured = false;
  */
 const MatriculaService = {
     /**
-     * Garante idempotentemente colunas de forma de pagamento e tipo de cobrança Asaas
+     * Garante idempotentemente colunas de forma de pagamento, débito recorrente e assinatura Asaas
      * em bancos que ainda não tenham rodado a migração completa.
      */
     async ensurePaymentSchema(connOrPool) {
@@ -25,11 +26,23 @@ const MatriculaService = {
             const [matCols] = await connOrPool.query(
                 `SELECT COLUMN_NAME
                  FROM INFORMATION_SCHEMA.COLUMNS
-                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'matriculas' AND COLUMN_NAME = 'forma_pagamento_preferida'`
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'matriculas'
+                   AND COLUMN_NAME IN ('forma_pagamento_preferida', 'debito_recorrente', 'asaas_subscription_id')`
             );
-            if (Array.isArray(matCols) && matCols.length === 0) {
+            const matSet = new Set(Array.isArray(matCols) ? matCols.map(c => c.COLUMN_NAME) : []);
+            if (!matSet.has('forma_pagamento_preferida')) {
                 await connOrPool.query(
                     `ALTER TABLE matriculas ADD COLUMN forma_pagamento_preferida VARCHAR(30) NULL DEFAULT 'pix' AFTER desconto_motivo`
+                ).catch(() => {});
+            }
+            if (!matSet.has('debito_recorrente')) {
+                await connOrPool.query(
+                    `ALTER TABLE matriculas ADD COLUMN debito_recorrente TINYINT(1) NOT NULL DEFAULT 0 AFTER forma_pagamento_preferida`
+                ).catch(() => {});
+            }
+            if (!matSet.has('asaas_subscription_id')) {
+                await connOrPool.query(
+                    `ALTER TABLE matriculas ADD COLUMN asaas_subscription_id VARCHAR(80) NULL AFTER debito_recorrente`
                 ).catch(() => {});
             }
 
@@ -87,24 +100,33 @@ const MatriculaService = {
             valorAcordado,
             descontoMotivo,
             formaPagamento,
+            debitoRecorrente = false,
             dueDateMode = 'keep_current_month'
         } = options;
 
         const payCheck = normalizePaymentMethod(formaPagamento, { defaultMethod: 'pix' });
         const formaFinal = payCheck.valid ? payCheck.value : 'pix';
+        const debitoRecFlag = (formaFinal === 'cartao_credito' && Boolean(debitoRecorrente)) ? 1 : 0;
 
-        // Se já tiver matrícula ativa, encerra a anterior e cancela suas faturas em aberto
+        // Se já tiver matrícula ativa, encerra a anterior, cancela eventual assinatura recorrente e faturas em aberto
         const [activeMats] = await conn.query(
-            `SELECT id FROM matriculas WHERE aluno_id = ? AND status = 'ativa'`,
+            `SELECT id, asaas_subscription_id FROM matriculas WHERE aluno_id = ? AND status = 'ativa'`,
             [alunoId]
         );
 
         if (activeMats.length > 0) {
             const activeIds = activeMats.map(m => m.id);
+            for (const m of activeMats) {
+                if (m.asaas_subscription_id) {
+                    await asaasService.cancelarAssinatura(m.asaas_subscription_id).catch(() => {});
+                }
+            }
             await conn.query(
                 `UPDATE matriculas SET
                     status = 'cancelada',
                     data_fim = CURDATE(),
+                    debito_recorrente = 0,
+                    asaas_subscription_id = NULL,
                     motivo_cancelamento_trancamento = COALESCE(motivo_cancelamento_trancamento, 'Substituída por nova matrícula')
                  WHERE aluno_id = ? AND status = 'ativa'`,
                 [alunoId]
@@ -133,9 +155,9 @@ const MatriculaService = {
         const diaVenc = normalizeDueDay(diaVencimento);
 
         const [matResult] = await conn.query(`
-            INSERT INTO matriculas (aluno_id, plano_id, data_inicio, dia_vencimento, valor_acordado, desconto_motivo, forma_pagamento_preferida, status)
-            VALUES (?, ?, CURDATE(), ?, ?, ?, ?, 'ativa')
-        `, [alunoId, planoId, diaVenc, valorFinal, descontoMotivo || null, formaFinal]);
+            INSERT INTO matriculas (aluno_id, plano_id, data_inicio, dia_vencimento, valor_acordado, desconto_motivo, forma_pagamento_preferida, debito_recorrente, status)
+            VALUES (?, ?, CURDATE(), ?, ?, ?, ?, ?, 'ativa')
+        `, [alunoId, planoId, diaVenc, valorFinal, descontoMotivo || null, formaFinal, debitoRecFlag]);
 
         const matriculaId = matResult.insertId;
 
@@ -154,7 +176,8 @@ const MatriculaService = {
             matriculaId,
             valorFinal,
             faturaId: invResult?.faturaId || null,
-            formaPagamento: formaFinal
+            formaPagamento: formaFinal,
+            debitoRecorrente: debitoRecFlag === 1
         };
     },
 
@@ -192,7 +215,7 @@ const MatriculaService = {
 
                 if (primeiraFaixaRows.length > 0) {
                     const primeiraFaixa = primeiraFaixaRows[0];
-                    
+
                     // Insere o aluno na primeira faixa como atual
                     await conn.query(`
                         INSERT INTO aluno_graduacoes (aluno_id, modalidade_id, graduacao_nivel_id, data_graduacao, atual)
@@ -207,7 +230,7 @@ const MatriculaService = {
                                 ? JSON.parse(primeiraFaixa.requisitos_lista_json)
                                 : primeiraFaixa.requisitos_lista_json;
                         }
-                    } catch {}
+                    } catch { }
                     if (!Array.isArray(reqList) || reqList.length === 0) {
                         reqList = ['Base e postura', 'Fundamentos técnicos', 'Aplicação prática', 'Defesa e bloqueio', 'Conduta marcial'];
                     }
@@ -244,7 +267,7 @@ const MatriculaService = {
             cancelarFaturasAbertas = true
         } = options;
 
-        const [mats] = await conn.query('SELECT id, aluno_id, status FROM matriculas WHERE id = ?', [matriculaId]);
+        const [mats] = await conn.query('SELECT id, aluno_id, status, asaas_subscription_id FROM matriculas WHERE id = ?', [matriculaId]);
         if (mats.length === 0) {
             return { error: 'Matrícula não encontrada.', statusCode: 404 };
         }
@@ -254,10 +277,16 @@ const MatriculaService = {
             return { error: 'Esta matrícula já se encontra trancada.', statusCode: 400 };
         }
 
+        if (mat.asaas_subscription_id) {
+            await asaasService.cancelarAssinatura(mat.asaas_subscription_id).catch(() => {});
+        }
+
         await conn.query(`
             UPDATE matriculas SET
                 status = 'trancada',
                 data_fim = CURDATE(),
+                debito_recorrente = 0,
+                asaas_subscription_id = NULL,
                 motivo_cancelamento_trancamento = ?,
                 data_retorno_prevista = ?
             WHERE id = ?
@@ -320,7 +349,7 @@ const MatriculaService = {
      * Cancela definitivamente uma matrícula e inativa o aluno
      */
     async cancelEnrollment(conn, { matriculaId, motivo, cancelarFaturasAbertas = true }) {
-        const [mats] = await conn.query('SELECT id, aluno_id, status FROM matriculas WHERE id = ?', [matriculaId]);
+        const [mats] = await conn.query('SELECT id, aluno_id, status, asaas_subscription_id FROM matriculas WHERE id = ?', [matriculaId]);
         if (mats.length === 0) {
             return { error: 'Matrícula não encontrada.', statusCode: 404 };
         }
@@ -330,10 +359,16 @@ const MatriculaService = {
             return { error: 'Esta matrícula já se encontra cancelada.', statusCode: 400 };
         }
 
+        if (mat.asaas_subscription_id) {
+            await asaasService.cancelarAssinatura(mat.asaas_subscription_id).catch(() => {});
+        }
+
         await conn.query(`
             UPDATE matriculas SET
                 status = 'cancelada',
                 data_fim = CURDATE(),
+                debito_recorrente = 0,
+                asaas_subscription_id = NULL,
                 motivo_cancelamento_trancamento = ?
             WHERE id = ?
         `, [motivo.trim(), matriculaId]);
@@ -355,7 +390,7 @@ const MatriculaService = {
     /**
      * Realiza Upgrade ou Downgrade de plano mantendo rastreabilidade histórica
      */
-    async switchEnrollmentPlan(conn, { matriculaId, novoPlanoId, novoValorAcordado, novoDiaVencimento, formaPagamento, motivo }) {
+    async switchEnrollmentPlan(conn, { matriculaId, novoPlanoId, novoValorAcordado, novoDiaVencimento, formaPagamento, debitoRecorrente, motivo }) {
         await this.ensurePaymentSchema(conn);
         const [mats] = await conn.query(`
             SELECT m.*, p.nome AS plano_atual_nome, p.valor_mensal AS plano_atual_valor
@@ -394,20 +429,30 @@ const MatriculaService = {
         const diaVenc = hasNovoDia ? normalizeDueDay(novoDiaVencimento) : normalizeDueDay(matAtual.dia_vencimento);
         const payCheck = normalizePaymentMethod(formaPagamento, { defaultMethod: matAtual.forma_pagamento_preferida || 'pix' });
         const formaFinal = payCheck.valid ? payCheck.value : (matAtual.forma_pagamento_preferida || 'pix');
+        const debitoRecBool = debitoRecorrente !== undefined
+            ? Boolean(debitoRecorrente)
+            : Boolean(matAtual.debito_recorrente);
+        const debitoRecFlag = (formaFinal === 'cartao_credito' && debitoRecBool) ? 1 : 0;
+
+        if (matAtual.asaas_subscription_id) {
+            await asaasService.cancelarAssinatura(matAtual.asaas_subscription_id).catch(() => {});
+        }
 
         const motivoTransicao = `Migração para plano ${novoPlano.nome} (${tipoTransicao.toUpperCase()})${motivo ? ' - ' + motivo.trim() : ''}`;
         await conn.query(`
             UPDATE matriculas SET
                 status = 'cancelada',
                 data_fim = CURDATE(),
+                debito_recorrente = 0,
+                asaas_subscription_id = NULL,
                 motivo_cancelamento_trancamento = ?
             WHERE id = ?
         `, [motivoTransicao, matriculaId]);
 
         const [resNovaMat] = await conn.query(`
-            INSERT INTO matriculas (aluno_id, plano_id, data_inicio, dia_vencimento, valor_acordado, desconto_motivo, forma_pagamento_preferida, status)
-            VALUES (?, ?, CURDATE(), ?, ?, ?, ?, 'ativa')
-        `, [matAtual.aluno_id, novoPlano.id, diaVenc, valorFinal, motivo ? `Migração: ${motivo}` : null, formaFinal]);
+            INSERT INTO matriculas (aluno_id, plano_id, data_inicio, dia_vencimento, valor_acordado, desconto_motivo, forma_pagamento_preferida, debito_recorrente, status)
+            VALUES (?, ?, CURDATE(), ?, ?, ?, ?, ?, 'ativa')
+        `, [matAtual.aluno_id, novoPlano.id, diaVenc, valorFinal, motivo ? `Migração: ${motivo}` : null, formaFinal, debitoRecFlag]);
 
         const novaMatriculaId = resNovaMat.insertId;
 
@@ -450,6 +495,7 @@ const MatriculaService = {
                 nova_matricula_id: novaMatriculaId,
                 fatura_id: faturaId,
                 forma_pagamento: formaFinal,
+                debito_recorrente: debitoRecFlag === 1,
                 tipo: tipoTransicao,
                 plano_anterior: matAtual.plano_atual_nome,
                 novo_plano: novoPlano.nome,

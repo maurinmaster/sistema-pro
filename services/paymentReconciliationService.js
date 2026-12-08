@@ -186,6 +186,68 @@ async function findTargetForAsaasPayment(payment) {
         }
     }
 
+    // 4. Fallback para cobranças automáticas oriundas de Assinatura Recorrente (payment.subscription)
+    if (payment.subscription) {
+        const subId = String(payment.subscription).trim();
+        const [mats] = await pool.query(
+            `SELECT id, aluno_id, valor_acordado
+             FROM matriculas
+             WHERE asaas_subscription_id = ? AND status = 'ativa'
+             ORDER BY id DESC LIMIT 1`,
+            [subId]
+        );
+        if (mats.length > 0) {
+            const mat = mats[0];
+            const dueStr = payment.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(payment.dueDate)
+                ? payment.dueDate
+                : new Date().toISOString().split('T')[0];
+            const comp = dueStr.slice(0, 7);
+
+            const [fatExist] = await pool.query(
+                `SELECT id, aluno_id, status, valor_original, asaas_payment_id, asaas_status
+                 FROM faturas
+                 WHERE matricula_id = ? AND competencia = ? AND status != 'cancelado'
+                 ORDER BY id DESC LIMIT 1`,
+                [mat.id, comp]
+            );
+            if (fatExist.length > 0) {
+                return { kind: 'fatura', row: fatExist[0] };
+            }
+
+            const valorRec = payment.value ? parseFloat(payment.value) : Number(mat.valor_acordado || 0);
+            const [insFat] = await pool.query(`
+                INSERT INTO faturas (
+                    matricula_id, aluno_id, competencia, valor_original, data_vencimento, status,
+                    asaas_customer_id, asaas_payment_id, asaas_invoice_url, asaas_billing_type, asaas_status
+                ) VALUES (?, ?, ?, ?, ?, 'pendente', ?, ?, ?, 'CREDIT_CARD', ?)
+            `, [
+                mat.id,
+                mat.aluno_id,
+                comp,
+                valorRec,
+                dueStr,
+                payment.customer || null,
+                paymentId,
+                payment.invoiceUrl || null,
+                String(payment.status || 'PENDING').toUpperCase()
+            ]);
+
+            if (insFat && insFat.insertId) {
+                return {
+                    kind: 'fatura',
+                    row: {
+                        id: insFat.insertId,
+                        aluno_id: mat.aluno_id,
+                        status: 'pendente',
+                        valor_original: valorRec,
+                        asaas_payment_id: paymentId,
+                        asaas_status: String(payment.status || 'PENDING').toUpperCase()
+                    }
+                };
+            }
+        }
+    }
+
     return null;
 }
 

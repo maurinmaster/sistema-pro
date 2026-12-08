@@ -868,7 +868,8 @@ router.post('/', authenticateToken, authorizeRoles('admin', 'recepcao'), async (
             graduacao_nivel_id,
             plano_id,
             dia_vencimento,
-            forma_pagamento
+            forma_pagamento,
+            debito_recorrente
         } = req.body;
 
         const parsedDueDay = parseDueDay(dia_vencimento);
@@ -1016,11 +1017,13 @@ router.post('/', authenticateToken, authorizeRoles('admin', 'recepcao'), async (
         // Se informou plano para matrícula imediata (usa MatriculaService centralizado)
         let enrollmentResult = null;
         if (plano_id) {
+            const debitoRec = (payCheck.value === 'cartao_credito' && Boolean(debito_recorrente));
             enrollmentResult = await MatriculaService.createEnrollmentWithInvoice(conn, {
                 alunoId,
                 planoId: plano_id,
                 diaVencimento: parsedDueDay.value,
                 formaPagamento: payCheck.value,
+                debitoRecorrente: debitoRec,
                 dueDateMode: 'next_month_if_past'
             });
         }
@@ -1048,7 +1051,8 @@ router.post('/', authenticateToken, authorizeRoles('admin', 'recepcao'), async (
             ...(enrollmentResult ? {
                 matricula_id: enrollmentResult.matriculaId,
                 fatura_id: enrollmentResult.faturaId || null,
-                forma_pagamento: enrollmentResult.formaPagamento
+                forma_pagamento: enrollmentResult.formaPagamento,
+                debito_recorrente: enrollmentResult.debitoRecorrente
             } : {})
         });
     } catch (err) {

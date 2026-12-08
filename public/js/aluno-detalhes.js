@@ -977,7 +977,7 @@ const AlunoDetalhesModule = {
                 <div class="dossier-contract-grid">
                     <div><span style="font-size: 11px; color: var(--text-muted); display: block;">Plano:</span><strong style="color: var(--text-main); font-size: 14px;">${matricula ? UI.escapeHtml(matricula.plano_nome) : 'Nenhum'}</strong></div>
                     <div><span style="font-size: 11px; color: var(--text-muted); display: block;">Valor Acordado:</span><strong style="color: #38bdf8; font-size: 14px;">${matricula ? UI.formatCurrency(matricula.valor_acordado) : '-'}</strong></div>
-                    <div><span style="font-size: 11px; color: var(--text-muted); display: block;">Forma de Pagamento:</span><strong>${matricula ? UI.escapeHtml(window.PlanosModule ? PlanosModule.formatFormaPagamentoLabel(matricula.forma_pagamento_preferida) : (matricula.forma_pagamento_preferida || 'PIX')) : '-'}</strong></div>
+                    <div><span style="font-size: 11px; color: var(--text-muted); display: block;">Forma de Pagamento:</span><strong>${matricula ? `${UI.escapeHtml(window.PlanosModule ? PlanosModule.formatFormaPagamentoLabel(matricula.forma_pagamento_preferida) : (matricula.forma_pagamento_preferida || 'PIX'))}${Number(matricula.debito_recorrente) === 1 ? ' (Débito Recorrente)' : ''}` : '-'}</strong></div>
                     <div><span style="font-size: 11px; color: var(--text-muted); display: block;">Vencimento:</span><strong>Dia ${matricula ? Number(matricula.dia_vencimento) : '-'}</strong></div>
                     <div><span style="font-size: 11px; color: var(--text-muted); display: block;">Início:</span><span>${matricula ? UI.formatDate(matricula.data_inicio) : '-'}</span></div>
                 </div>
@@ -1515,19 +1515,32 @@ const AlunoDetalhesModule = {
         if (!formBody || document.getElementById('troca-forma-pagamento')) return;
 
         const wrapper = document.createElement('div');
-        wrapper.className = 'form-group';
         wrapper.style.marginBottom = '14px';
         wrapper.innerHTML = `
-            <label for="troca-forma-pagamento">Forma de Pagamento Preferida</label>
-            <select id="troca-forma-pagamento" class="form-select">
-                <option value="pix">PIX Instantâneo</option>
-                <option value="cartao_credito">Cartão de Crédito</option>
-                <option value="boleto">Boleto Bancário</option>
-                <option value="dinheiro">Dinheiro (Presencial)</option>
-                <option value="cartao_debito">Cartão de Débito (Presencial)</option>
-            </select>
+            <div class="form-group" style="margin-bottom: 8px;">
+                <label for="troca-forma-pagamento">Forma de Pagamento Preferida</label>
+                <select id="troca-forma-pagamento" class="form-select">
+                    <option value="pix">PIX Instantâneo</option>
+                    <option value="cartao_credito">Cartão de Crédito</option>
+                    <option value="boleto">Boleto Bancário</option>
+                    <option value="dinheiro">Dinheiro (Presencial)</option>
+                    <option value="cartao_debito">Cartão de Débito (Presencial)</option>
+                </select>
+            </div>
+            <label id="troca-debito-recorrente-wrap" style="display: none; align-items: center; gap: 8px; font-size: 12.5px; color: #38bdf8; cursor: pointer;">
+                <input type="checkbox" id="troca-debito-recorrente">
+                <span>Ativar Débito Recorrente (cobrança mensal automática no cartão)</span>
+            </label>
         `;
         formBody.appendChild(wrapper);
+
+        const sel = document.getElementById('troca-forma-pagamento');
+        const wrapRec = document.getElementById('troca-debito-recorrente-wrap');
+        if (sel && wrapRec) {
+            sel.addEventListener('change', () => {
+                wrapRec.style.display = sel.value === 'cartao_credito' ? 'flex' : 'none';
+            });
+        }
     },
 
     // 3. Trocar Plano (Upgrade / Downgrade)
@@ -1551,8 +1564,14 @@ const AlunoDetalhesModule = {
             : UI.getCurrentDayOfMonth();
         UI.populateDueDaySelect(document.getElementById('troca-novo-vencimento'), diaPadrao);
         const trocaFormaEl = document.getElementById('troca-forma-pagamento');
+        const trocaRecWrap = document.getElementById('troca-debito-recorrente-wrap');
+        const trocaRecChk = document.getElementById('troca-debito-recorrente');
         if (trocaFormaEl) {
             trocaFormaEl.value = this.currentMatricula?.forma_pagamento_preferida || 'pix';
+            if (trocaRecWrap) trocaRecWrap.style.display = trocaFormaEl.value === 'cartao_credito' ? 'flex' : 'none';
+        }
+        if (trocaRecChk) {
+            trocaRecChk.checked = Number(this.currentMatricula?.debito_recorrente) === 1;
         }
         document.getElementById('troca-motivo').value = '';
         document.getElementById('troca-badge-tipo').style.display = 'none';
@@ -1598,6 +1617,7 @@ const AlunoDetalhesModule = {
         const novo_valor_acordado = parseFloat(document.getElementById('troca-novo-valor').value);
         const novo_dia_vencimento = parseInt(document.getElementById('troca-novo-vencimento').value, 10);
         const forma_pagamento = document.getElementById('troca-forma-pagamento')?.value || null;
+        const debito_recorrente = forma_pagamento === 'cartao_credito' && Boolean(document.getElementById('troca-debito-recorrente')?.checked);
         const motivo = document.getElementById('troca-motivo').value.trim();
 
         if (!novo_plano_id || isNaN(novo_valor_acordado) || novo_valor_acordado <= 0) {
@@ -1619,7 +1639,7 @@ const AlunoDetalhesModule = {
                 novo_plano_id,
                 novo_valor_acordado,
                 novo_dia_vencimento,
-                ...(forma_pagamento ? { forma_pagamento } : {}),
+                ...(forma_pagamento ? { forma_pagamento, debito_recorrente } : {}),
                 motivo
             });
 
@@ -1699,10 +1719,16 @@ const AlunoDetalhesModule = {
                     <option value="cartao_debito">Cartão de Débito (Presencial)</option>
                 </select>
             </div>
-            <label id="nova-mat-link-cartao-wrap" style="display: none; align-items: center; gap: 8px; font-size: 12.5px; color: #38bdf8; cursor: pointer;">
-                <input type="checkbox" id="nova-mat-gerar-link-cartao" checked>
-                <span>Abrir / enviar link de pagamento no cartão após efetivar</span>
-            </label>
+            <div id="nova-mat-link-cartao-wrap" style="display: none; flex-direction: column; gap: 6px;">
+                <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #34d399; cursor: pointer;">
+                    <input type="checkbox" id="nova-mat-debito-recorrente" checked>
+                    <span>Ativar Débito Recorrente (cobrança mensal automática no cartão)</span>
+                </label>
+                <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #38bdf8; cursor: pointer;">
+                    <input type="checkbox" id="nova-mat-gerar-link-cartao" checked>
+                    <span>Abrir / enviar link de pagamento no cartão após efetivar</span>
+                </label>
+            </div>
         `;
         formBody.appendChild(wrapper);
 
@@ -1730,9 +1756,11 @@ const AlunoDetalhesModule = {
         document.getElementById('nova-mat-desconto').value = '';
         const selForma = document.getElementById('nova-mat-forma-pagamento');
         const linkWrap = document.getElementById('nova-mat-link-cartao-wrap');
+        const chkRec = document.getElementById('nova-mat-debito-recorrente');
         const chkLink = document.getElementById('nova-mat-gerar-link-cartao');
         if (selForma) selForma.value = 'pix';
         if (linkWrap) linkWrap.style.display = 'none';
+        if (chkRec) chkRec.checked = true;
         if (chkLink) chkLink.checked = true;
         UI.openModal('modal-nova-matricula-aluno');
     },
@@ -1745,6 +1773,7 @@ const AlunoDetalhesModule = {
         const dia_vencimento = parseInt(document.getElementById('nova-mat-vencimento').value, 10);
         const desconto_motivo = document.getElementById('nova-mat-desconto').value.trim();
         const forma_pagamento = document.getElementById('nova-mat-forma-pagamento')?.value || 'pix';
+        const debito_recorrente = forma_pagamento === 'cartao_credito' && Boolean(document.getElementById('nova-mat-debito-recorrente')?.checked);
         const abrirLinkCartao = Boolean(document.getElementById('nova-mat-gerar-link-cartao')?.checked);
 
         if (!plano_id || isNaN(valor_acordado) || valor_acordado <= 0) {
@@ -1768,7 +1797,8 @@ const AlunoDetalhesModule = {
                 valor_acordado,
                 dia_vencimento,
                 desconto_motivo,
-                forma_pagamento
+                forma_pagamento,
+                debito_recorrente
             });
 
             UI.showToast(res.message, 'success');
@@ -1777,7 +1807,7 @@ const AlunoDetalhesModule = {
             if (window.AlunosModule) AlunosModule.loadAlunos();
             if (window.PlanosModule) PlanosModule.loadAll();
             if (forma_pagamento === 'cartao_credito' && abrirLinkCartao && res.fatura_id && window.PlanosModule) {
-                PlanosModule.abrirModalLinkCartao(res.fatura_id);
+                PlanosModule.abrirModalLinkCartao(res.fatura_id, { debitoRecorrente: debito_recorrente });
             }
         } catch (err) {
             UI.showToast(err.message || 'Erro ao efetivar matrícula.', 'error');

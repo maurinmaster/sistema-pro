@@ -858,9 +858,6 @@
                                     <select id="cad-forma-pagamento" class="form-input">
                                         <option value="pix">PIX Instantâneo</option>
                                         <option value="cartao_credito">Cartão de Crédito</option>
-                                        <option value="boleto">Boleto Bancário</option>
-                                        <option value="dinheiro">Dinheiro (Presencial na Academia)</option>
-                                        <option value="cartao_debito">Cartão de Débito (Presencial na Academia)</option>
                                     </select>
                                 </div>
                                 <div class="form-group" style="margin-bottom: 0;">
@@ -868,6 +865,10 @@
                                     <select id="cad-dia-vencimento" class="form-input"></select>
                                 </div>
                             </div>
+                            <label id="cad-debito-recorrente-wrap" style="display: none; align-items: center; gap: 8px; margin-top: 10px; font-size: 12.5px; font-weight: 600; color: var(--text-primary); cursor: pointer;">
+                                <input type="checkbox" id="cad-debito-recorrente" checked>
+                                <span>Ativar Débito Recorrente (cobrança automática todo mês no cartão)</span>
+                            </label>
                             <p id="cad-plano-resumo" style="margin: 10px 0 0 0; font-size: 12px; color: var(--text-secondary); line-height: 1.4;"></p>
                         </div>
                     </div>
@@ -1090,7 +1091,7 @@
     </div>
 
     <!-- Script de Gestão de Autenticação -->
-    <script src="/js/cadastro.js?v=4.8"></script>
+    <script src="/js/cadastro.js?v=4.9"></script>
 </body>
 
 </html>

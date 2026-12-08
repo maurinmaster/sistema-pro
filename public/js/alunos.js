@@ -824,10 +824,16 @@ const AlunosModule = {
                     <option value="cartao_debito">Cartão de Débito (Presencial)</option>
                 </select>
             </div>
-            <label id="aluno-link-cartao-wrap" style="display: none; align-items: center; gap: 8px; font-size: 12.5px; color: #38bdf8; cursor: pointer;">
-                <input type="checkbox" id="aluno-gerar-link-cartao" checked>
-                <span>Gerar / enviar link de pagamento no cartão após cadastrar</span>
-            </label>
+            <div id="aluno-link-cartao-wrap" style="display: none; flex-direction: column; gap: 6px;">
+                <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #34d399; cursor: pointer;">
+                    <input type="checkbox" id="aluno-debito-recorrente" checked>
+                    <span>Ativar Débito Recorrente (cobrança mensal automática no cartão)</span>
+                </label>
+                <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #38bdf8; cursor: pointer;">
+                    <input type="checkbox" id="aluno-gerar-link-cartao" checked>
+                    <span>Gerar / enviar link de pagamento no cartão após cadastrar</span>
+                </label>
+            </div>
         `;
         container.appendChild(wrapper);
 
@@ -886,9 +892,11 @@ const AlunosModule = {
         this.ensureNovoAlunoPaymentControls();
         const selForma = document.getElementById('aluno-forma-pagamento');
         const linkWrap = document.getElementById('aluno-link-cartao-wrap');
+        const chkRec = document.getElementById('aluno-debito-recorrente');
         const chkLink = document.getElementById('aluno-gerar-link-cartao');
         if (selForma) selForma.value = 'pix';
         if (linkWrap) linkWrap.style.display = 'none';
+        if (chkRec) chkRec.checked = true;
         if (chkLink) chkLink.checked = true;
         UI.openModal('modal-aluno');
     },
@@ -1038,7 +1046,8 @@ const AlunosModule = {
             graduacao_nivel_id: document.getElementById('aluno-graduacao-id')?.value || null,
             plano_id: document.getElementById('aluno-plano-id')?.value || null,
             dia_vencimento: parseInt(document.getElementById('aluno-vencimento')?.value || String(UI.getCurrentDayOfMonth()), 10),
-            forma_pagamento: document.getElementById('aluno-forma-pagamento')?.value || 'pix'
+            forma_pagamento: document.getElementById('aluno-forma-pagamento')?.value || 'pix',
+            debito_recorrente: (document.getElementById('aluno-forma-pagamento')?.value === 'cartao_credito') && Boolean(document.getElementById('aluno-debito-recorrente')?.checked)
         };
 
         try {
@@ -1052,7 +1061,7 @@ const AlunosModule = {
                 UI.closeModal('modal-aluno');
                 const abrirLinkCartao = Boolean(document.getElementById('aluno-gerar-link-cartao')?.checked);
                 if (body.plano_id && body.forma_pagamento === 'cartao_credito' && abrirLinkCartao && resCreate?.fatura_id && window.PlanosModule) {
-                    PlanosModule.abrirModalLinkCartao(resCreate.fatura_id);
+                    PlanosModule.abrirModalLinkCartao(resCreate.fatura_id, { debitoRecorrente: body.debito_recorrente });
                 }
             }
             await this.loadAlunos();

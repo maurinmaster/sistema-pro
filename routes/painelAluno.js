@@ -19,7 +19,7 @@ const conquistasService = require('../services/conquistasService');
 const { guiaInterativoConfigService, GUIA_INTERATIVO_URL } = require('../services/guiaInterativoConfigService');
 const { arenaCombatService, ARENA_URL } = require('../services/arenaCombatService');
 const { authenticateToken, createRateLimiter, isTokenRevoked } = require('../middlewares/auth');
-const { hasValidImageSignature, validatePhoneInput, parseDueDay, normalizePaymentMethod, PAYMENT_METHOD_LABELS } = require('../services/domainRules');
+const { hasValidImageSignature, validatePhoneInput, parseDueDay, normalizePaymentMethod, PAYMENT_METHOD_LABELS, STUDENT_PAYMENT_METHODS, mapPeriodicidadeToAsaasCycle } = require('../services/domainRules');
 const MatriculaService = require('../services/matriculaService');
 const { persistUploadedFile, removeUploadedFile, resolveOrRestoreUpload } = require('../services/uploadStorage');
 
@@ -290,7 +290,7 @@ router.get('/meu-painel', optionalAuth, async (req, res) => {
         await MatriculaService.ensurePaymentSchema(pool);
         const [matriculas] = await pool.query(`
             SELECT m.id AS matricula_id, m.status AS matricula_status, m.data_inicio, m.data_fim, m.valor_acordado,
-                   m.dia_vencimento, m.forma_pagamento_preferida,
+                   m.dia_vencimento, m.forma_pagamento_preferida, m.debito_recorrente, m.asaas_subscription_id,
                    p.id AS plano_id, p.nome AS plano_nome, p.descricao AS plano_descricao,
                    p.periodicidade_meses, p.limite_checkins_semana,
                    DATEDIFF(m.data_fim, CURDATE()) AS dias_restantes
@@ -1061,6 +1061,8 @@ router.get('/meu-painel', optionalAuth, async (req, res) => {
                 dia_vencimento: plano.dia_vencimento || null,
                 forma_pagamento_preferida: plano.forma_pagamento_preferida || 'pix',
                 forma_pagamento_label: PAYMENT_METHOD_LABELS[plano.forma_pagamento_preferida || 'pix'] || 'PIX',
+                debito_recorrente: Boolean(plano.debito_recorrente),
+                asaas_subscription_id: plano.asaas_subscription_id || null,
                 valor_mensal: Number(plano.valor_acordado),
                 limite_semana: plano.limite_checkins_semana ? `${plano.limite_checkins_semana}x/sem` : 'Livre',
                 status_financeiro: statusFinanceiro,
@@ -2056,6 +2058,7 @@ router.get('/planos-disponiveis', authenticateToken, async (req, res) => {
 
         const [mats] = await pool.query(`
             SELECT m.id, m.plano_id, m.status, m.dia_vencimento, m.valor_acordado, m.forma_pagamento_preferida,
+                   m.debito_recorrente, m.asaas_subscription_id,
                    p.nome AS plano_nome
             FROM matriculas m
             JOIN planos p ON p.id = m.plano_id
@@ -2082,7 +2085,8 @@ router.get('/planos-disponiveis', authenticateToken, async (req, res) => {
                 matricula_atual: mats.length > 0 ? {
                     ...mats[0],
                     valor_acordado: Number(mats[0].valor_acordado || 0),
-                    forma_pagamento_preferida: mats[0].forma_pagamento_preferida || 'pix'
+                    forma_pagamento_preferida: mats[0].forma_pagamento_preferida || 'pix',
+                    debito_recorrente: Boolean(mats[0].debito_recorrente)
                 } : null,
                 fatura_aberta_id: fats.length > 0 ? fats[0].id : null
             }
@@ -2106,16 +2110,21 @@ router.post('/contratar-plano', authenticateToken, async (req, res) => {
             return res.status(req.user ? 400 : 401).json({ success: false, error: 'Aluno não identificado.' });
         }
 
-        const { plano_id, forma_pagamento, dia_vencimento } = req.body || {};
+        const { plano_id, forma_pagamento, dia_vencimento, debito_recorrente } = req.body || {};
         const planoIdNum = parseInt(plano_id, 10);
         if (!Number.isInteger(planoIdNum) || planoIdNum <= 0) {
             return res.status(400).json({ success: false, error: 'Selecione um plano comercial válido.' });
         }
 
-        const payCheck = normalizePaymentMethod(forma_pagamento, { defaultMethod: 'pix' });
+        const payCheck = normalizePaymentMethod(forma_pagamento, {
+            defaultMethod: 'pix',
+            allowedMethods: STUDENT_PAYMENT_METHODS
+        });
         if (!payCheck.valid) {
             return res.status(400).json({ success: false, error: payCheck.error });
         }
+
+        const debitoRec = (payCheck.value === 'cartao_credito' && Boolean(debito_recorrente));
 
         const dueCheck = parseDueDay(dia_vencimento || new Date().getDate());
         if (!dueCheck.valid) {
@@ -2146,7 +2155,7 @@ router.post('/contratar-plano', authenticateToken, async (req, res) => {
         const plano = planRows[0];
 
         const [activeMats] = await conn.query(
-            `SELECT id, plano_id, dia_vencimento, valor_acordado
+            `SELECT id, plano_id, dia_vencimento, valor_acordado, asaas_subscription_id
              FROM matriculas
              WHERE aluno_id = ? AND status = 'ativa'
              ORDER BY id DESC LIMIT 1`,
@@ -2155,9 +2164,17 @@ router.post('/contratar-plano', authenticateToken, async (req, res) => {
 
         if (activeMats.length > 0 && Number(activeMats[0].plano_id) === Number(plano.id)) {
             const currentMat = activeMats[0];
+            if (!debitoRec && currentMat.asaas_subscription_id) {
+                await asaasService.cancelarAssinatura(currentMat.asaas_subscription_id).catch(() => {});
+            }
             await conn.query(
-                `UPDATE matriculas SET forma_pagamento_preferida = ?, dia_vencimento = ? WHERE id = ?`,
-                [payCheck.value, dueCheck.value, currentMat.id]
+                `UPDATE matriculas
+                 SET forma_pagamento_preferida = ?,
+                     debito_recorrente = ?,
+                     asaas_subscription_id = CASE WHEN ? = 1 THEN asaas_subscription_id ELSE NULL END,
+                     dia_vencimento = ?
+                 WHERE id = ?`,
+                [payCheck.value, debitoRec ? 1 : 0, debitoRec ? 1 : 0, dueCheck.value, currentMat.id]
             );
             const [openFats] = await conn.query(
                 `SELECT id FROM faturas WHERE aluno_id = ? AND status IN ('pendente', 'atrasado') ORDER BY id DESC LIMIT 1`,
@@ -2177,6 +2194,7 @@ router.post('/contratar-plano', authenticateToken, async (req, res) => {
                     dia_vencimento: dueCheck.value,
                     forma_pagamento: payCheck.value,
                     forma_pagamento_label: payCheck.label,
+                    debito_recorrente: debitoRec,
                     fatura_id: openFats.length > 0 ? openFats[0].id : null
                 }
             });
@@ -2188,6 +2206,7 @@ router.post('/contratar-plano', authenticateToken, async (req, res) => {
             diaVencimento: dueCheck.value,
             valorAcordado: null,
             formaPagamento: payCheck.value,
+            debitoRecorrente: debitoRec,
             dueDateMode: 'keep_current_month'
         });
 
@@ -2201,7 +2220,7 @@ router.post('/contratar-plano', authenticateToken, async (req, res) => {
                     variables: { dia_vencimento: String(dueCheck.value) },
                     detalhes: [
                         { label: 'Plano', value: plano.nome },
-                        { label: 'Forma de Pagamento', value: payCheck.label },
+                        { label: 'Forma de Pagamento', value: `${payCheck.label}${debitoRec ? ' (Débito Recorrente)' : ''}` },
                         { label: 'Dia de Vencimento', value: `Todo dia ${dueCheck.value}` }
                     ]
                 })
@@ -2221,6 +2240,7 @@ router.post('/contratar-plano', authenticateToken, async (req, res) => {
                 dia_vencimento: dueCheck.value,
                 forma_pagamento: payCheck.value,
                 forma_pagamento_label: payCheck.label,
+                debito_recorrente: Boolean(enrollResult.debitoRecorrente),
                 fatura_id: enrollResult.faturaId || null
             }
         });
@@ -2259,9 +2279,10 @@ router.post('/faturas/:id/gerar-asaas', optionalAuth, async (req, res) => {
 
         // Busca a fatura e valida propriedade estrita do aluno
         const [faturas] = await pool.query(`
-            SELECT f.id, f.aluno_id, f.competencia, f.valor_original, f.data_vencimento, f.status,
+            SELECT f.id, f.matricula_id, f.aluno_id, f.competencia, f.valor_original, f.data_vencimento, f.status,
                    f.asaas_customer_id, f.asaas_payment_id, f.asaas_invoice_url, f.asaas_pix_qrcode,
                    f.asaas_pix_copia_cola, f.asaas_billing_type, f.asaas_status,
+                   m.debito_recorrente AS matricula_debito_recorrente, m.asaas_subscription_id,
                    a.nome_completo, a.email, a.cpf, a.telefone_whatsapp,
                    p.nome AS plano_nome
             FROM faturas f
@@ -2281,14 +2302,84 @@ router.post('/faturas/:id/gerar-asaas', optionalAuth, async (req, res) => {
             return res.status(400).json({ success: false, error: 'Esta fatura já se encontra quitada.' });
         }
 
+        const asaasContext = {
+            alunoId: fat.aluno_id,
+            referenciaTipo: 'fatura',
+            referenciaId: fat.id,
+            origemRota: '/api/aluno/faturas/:id/gerar-asaas'
+        };
+
+        const cleanCpf = asaasService.cleanDigits(fat.cpf);
+        if (asaasService.isConfigured() && cleanCpf.length !== 11 && cleanCpf.length !== 14) {
+            return res.status(400).json({
+                success: false,
+                error: 'Complete seu CPF no cadastro para gerar o código PIX ou pagamento online.'
+            });
+        }
+
         const currentBilling = String(fat.asaas_billing_type || 'PIX').trim().toUpperCase();
+
+        // Se for PIX e já houver cobrança PIX no Asaas sem payload salvo localmente, tenta recuperar o QR Code/Copia e Cola antes de recriar
+        if (billingType === 'PIX' && fat.asaas_payment_id && (currentBilling === 'PIX' || currentBilling === 'UNDEFINED')) {
+            if (fat.asaas_pix_copia_cola) {
+                return res.json({
+                    success: true,
+                    message: 'Cobrança pronta para pagamento.',
+                    data: {
+                        fatura_id: fat.id,
+                        competencia: fat.competencia,
+                        plano_nome: fat.plano_nome,
+                        valor: Number(fat.valor_original),
+                        data_vencimento: fat.data_vencimento,
+                        asaas_payment_id: fat.asaas_payment_id,
+                        asaas_invoice_url: fat.asaas_invoice_url,
+                        asaas_pix_qrcode: fat.asaas_pix_qrcode,
+                        asaas_pix_copia_cola: fat.asaas_pix_copia_cola,
+                        asaas_billing_type: currentBilling,
+                        asaas_status: fat.asaas_status,
+                        debito_recorrente: Boolean(fat.matricula_debito_recorrente),
+                        asaas_subscription_id: fat.asaas_subscription_id || null,
+                        is_mock: String(fat.asaas_payment_id).startsWith('pay_mock_')
+                    }
+                });
+            }
+
+            const pixRecovered = await asaasService.obterPixQrCode(fat.asaas_payment_id, asaasContext).catch(() => null);
+            if (pixRecovered && pixRecovered.payload) {
+                const recQr = pixRecovered.encodedImage || null;
+                const recPayload = pixRecovered.payload;
+                await pool.query(
+                    `UPDATE faturas SET asaas_pix_qrcode = ?, asaas_pix_copia_cola = ?, asaas_billing_type = ? WHERE id = ?`,
+                    [recQr, recPayload, 'PIX', fat.id]
+                );
+                return res.json({
+                    success: true,
+                    message: 'Código PIX carregado com sucesso!',
+                    data: {
+                        fatura_id: fat.id,
+                        competencia: fat.competencia,
+                        plano_nome: fat.plano_nome,
+                        valor: Number(fat.valor_original),
+                        data_vencimento: fat.data_vencimento,
+                        asaas_payment_id: fat.asaas_payment_id,
+                        asaas_invoice_url: fat.asaas_invoice_url,
+                        asaas_pix_qrcode: recQr,
+                        asaas_pix_copia_cola: recPayload,
+                        asaas_billing_type: 'PIX',
+                        asaas_status: fat.asaas_status || 'PENDING',
+                        debito_recorrente: Boolean(fat.matricula_debito_recorrente),
+                        asaas_subscription_id: fat.asaas_subscription_id || null,
+                        is_mock: String(fat.asaas_payment_id).startsWith('pay_mock_')
+                    }
+                });
+            }
+        }
+
         const canReuseExisting = (
+            billingType !== 'PIX' &&
             fat.asaas_payment_id &&
             currentBilling === billingType &&
-            (
-                (billingType === 'PIX' && fat.asaas_pix_copia_cola) ||
-                (billingType !== 'PIX' && fat.asaas_invoice_url)
-            )
+            fat.asaas_invoice_url
         );
 
         // Se já possui cobrança ativa compatível com o método solicitado, retorna imediatamente
@@ -2308,22 +2399,16 @@ router.post('/faturas/:id/gerar-asaas', optionalAuth, async (req, res) => {
                     asaas_pix_copia_cola: fat.asaas_pix_copia_cola,
                     asaas_billing_type: currentBilling,
                     asaas_status: fat.asaas_status,
+                    debito_recorrente: Boolean(fat.matricula_debito_recorrente),
+                    asaas_subscription_id: fat.asaas_subscription_id || null,
                     is_mock: String(fat.asaas_payment_id).startsWith('pay_mock_')
                 }
             });
         }
 
-        // Cria ou busca cliente no Asaas
-        const asaasContext = {
-            alunoId: fat.aluno_id,
-            referenciaTipo: 'fatura',
-            referenciaId: fat.id,
-            origemRota: '/api/aluno/faturas/:id/gerar-asaas'
-        };
-
-        // Se havia uma cobrança anterior de outro método, cancela no Asaas antes de gerar a nova
-        if (fat.asaas_payment_id && currentBilling !== billingType) {
-            await asaasService.cancelarCobranca(fat.asaas_payment_id, { context: asaasContext }).catch(() => {});
+        // Se havia uma cobrança anterior expirada/incompatível, cancela no Asaas antes de gerar a nova
+        if (fat.asaas_payment_id) {
+            await asaasService.cancelarCobranca(fat.asaas_payment_id, asaasContext).catch(() => {});
         }
 
         const customer = await asaasService.criarOuBuscarCliente({
@@ -2395,6 +2480,8 @@ router.post('/faturas/:id/gerar-asaas', optionalAuth, async (req, res) => {
                 asaas_pix_copia_cola: pixPayload,
                 asaas_billing_type: billingType,
                 asaas_status: cobranca.status,
+                debito_recorrente: Boolean(fat.matricula_debito_recorrente),
+                asaas_subscription_id: fat.asaas_subscription_id || null,
                 is_mock: cobranca.is_mock
             }
         });
@@ -2529,7 +2616,8 @@ router.post('/faturas/:id/pagar-cartao', optionalAuth, async (req, res) => {
             cpf_titular,
             cep_titular,
             numero_endereco,
-            telefone_titular
+            telefone_titular,
+            debito_recorrente
         } = req.body;
 
         if (!numero_cartao || !nome_impresso || !mes_validade || !ano_validade || !cvv) {
@@ -2539,10 +2627,13 @@ router.post('/faturas/:id/pagar-cartao', optionalAuth, async (req, res) => {
             });
         }
 
+        await MatriculaService.ensurePaymentSchema(pool);
+
         const [faturas] = await pool.query(`
-            SELECT f.id, f.aluno_id, f.valor_original, f.status, f.asaas_payment_id, f.asaas_customer_id, f.competencia,
+            SELECT f.id, f.matricula_id, f.aluno_id, f.valor_original, f.status, f.asaas_payment_id, f.asaas_customer_id, f.competencia,
+                   m.debito_recorrente AS matricula_debito_recorrente, m.asaas_subscription_id,
                    a.nome_completo, a.email, a.cpf, a.telefone_whatsapp,
-                   p.nome AS plano_nome
+                   p.nome AS plano_nome, p.periodicidade_meses
             FROM faturas f
             JOIN alunos a ON f.aluno_id = a.id
             LEFT JOIN matriculas m ON f.matricula_id = m.id
@@ -2580,31 +2671,74 @@ router.post('/faturas/:id/pagar-cartao', optionalAuth, async (req, res) => {
             customerId = customer.id;
         }
 
-        // 2. Processa o pagamento via cartão de crédito
-        const cobranca = await asaasService.pagarComCartao({
-            paymentId: fat.asaas_payment_id,
-            customerId: customerId,
-            valor: Number(fat.valor_original),
-            descricao: `Mensalidade ${fat.competencia || ''} - ${fat.plano_nome || 'PRO COMBATE'}`,
-            externalReference: `fatura_${fat.id}_aluno_${fat.aluno_id}`,
-            creditCard: {
-                holderName: nome_impresso,
-                number: numero_cartao,
-                expiryMonth: mes_validade,
-                expiryYear: ano_validade,
-                ccv: cvv
-            },
-            creditCardHolderInfo: {
-                name: nome_impresso,
-                email: fat.email,
-                cpfCnpj: cpf_titular || fat.cpf,
-                postalCode: cep_titular || '01001000',
-                addressNumber: numero_endereco || 'S/N',
-                phone: telefone_titular || fat.telefone_whatsapp
-            },
-            remoteIp: req.ip,
-            context: asaasContext
-        });
+        const ativarRecorrente = debito_recorrente !== undefined
+            ? Boolean(debito_recorrente)
+            : Boolean(fat.matricula_debito_recorrente);
+
+        const cardInput = {
+            holderName: nome_impresso,
+            number: numero_cartao,
+            expiryMonth: mes_validade,
+            expiryYear: ano_validade,
+            ccv: cvv
+        };
+        const holderInfoInput = {
+            name: nome_impresso,
+            email: fat.email,
+            cpfCnpj: cpf_titular || fat.cpf,
+            postalCode: cep_titular || '01001000',
+            addressNumber: numero_endereco || 'S/N',
+            phone: telefone_titular || fat.telefone_whatsapp
+        };
+
+        let cobranca = null;
+        let subscriptionId = fat.asaas_subscription_id || null;
+
+        if (ativarRecorrente && fat.matricula_id) {
+            if (fat.asaas_payment_id) {
+                await asaasService.cancelarCobranca(fat.asaas_payment_id, asaasContext).catch(() => {});
+            }
+            if (subscriptionId) {
+                await asaasService.cancelarAssinatura(subscriptionId, asaasContext).catch(() => {});
+            }
+
+            const sub = await asaasService.criarAssinaturaRecorrente({
+                customerId,
+                valor: Number(fat.valor_original),
+                nextDueDate: new Date().toISOString().split('T')[0],
+                cycle: mapPeriodicidadeToAsaasCycle(fat.periodicidade_meses),
+                descricao: `Assinatura ${fat.plano_nome || 'PRO COMBATE'} - Mensalidade ${fat.competencia || ''}`.trim(),
+                externalReference: `matricula_${fat.matricula_id}_aluno_${fat.aluno_id}`,
+                creditCard: cardInput,
+                creditCardHolderInfo: holderInfoInput,
+                remoteIp: req.ip,
+                context: asaasContext
+            });
+
+            subscriptionId = sub.id;
+            cobranca = {
+                id: sub.firstPayment?.id || sub.id,
+                creditCard: sub.creditCard || sub.firstPayment?.creditCard || null
+            };
+
+            await pool.query(
+                `UPDATE matriculas SET forma_pagamento_preferida = 'cartao_credito', debito_recorrente = 1, asaas_subscription_id = ? WHERE id = ?`,
+                [subscriptionId, fat.matricula_id]
+            );
+        } else {
+            // 2. Processa o pagamento avulso via cartão de crédito
+            cobranca = await asaasService.pagarComCartao({
+                paymentId: fat.asaas_payment_id,
+                customerId: customerId,
+                valor: Number(fat.valor_original),
+                descricao: `Mensalidade ${fat.competencia || ''} - ${fat.plano_nome || 'PRO COMBATE'}`,
+                externalReference: `fatura_${fat.id}_aluno_${fat.aluno_id}`,
+                creditCard: cardInput,
+                creditCardHolderInfo: holderInfoInput,
+                remoteIp: req.ip,
+                context: asaasContext
+            });
+        }
 
         const cardBrand = cobranca.creditCard?.creditCardBrand || asaasService.detectCardBrand(numero_cartao);
         const last4 = cobranca.creditCard?.creditCardNumber || String(numero_cartao).replace(/\D/g, '').slice(-4);
@@ -2618,6 +2752,7 @@ router.post('/faturas/:id/pagar-cartao', optionalAuth, async (req, res) => {
                 valor_pago = valor_original,
                 asaas_customer_id = COALESCE(asaas_customer_id, ?),
                 asaas_payment_id = ?,
+                asaas_billing_type = 'CREDIT_CARD',
                 asaas_status = 'CONFIRMED'
             WHERE id = ?
         `, [
@@ -2629,22 +2764,28 @@ router.post('/faturas/:id/pagar-cartao', optionalAuth, async (req, res) => {
         const valorFmt = Number(fat.valor_original || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
         notificationConfigService.dispatchEvent('pagamento_mensalidade', {
             alunoId: fat.aluno_id,
-            variables: { valor: valorFmt, metodo: `Cartão (${cardBrand} final ${last4})` },
+            variables: { valor: valorFmt, metodo: `Cartão (${cardBrand} final ${last4})${ativarRecorrente ? ' - Recorrente' : ''}` },
             detalhes: [
                 { label: 'Valor', value: valorFmt },
-                { label: 'Forma de Pagamento', value: `Cartão (${cardBrand} •••• ${last4})` }
+                { label: 'Forma de Pagamento', value: `Cartão (${cardBrand} •••• ${last4})${ativarRecorrente ? ' • Débito Recorrente' : ''}` }
             ]
         });
 
         return res.json({
             success: true,
             pago: true,
-            message: 'Pagamento aprovado com sucesso no cartão de crédito!',
+            debito_recorrente: Boolean(ativarRecorrente),
+            asaas_subscription_id: subscriptionId || null,
+            message: ativarRecorrente
+                ? 'Pagamento aprovado e Débito Recorrente mensal ativado com sucesso!'
+                : 'Pagamento aprovado com sucesso no cartão de crédito!',
             detalhes: {
                 fatura_id: fat.id,
                 bandeira: cardBrand,
                 ultimos4: last4,
                 valor: Number(fat.valor_original),
+                debito_recorrente: Boolean(ativarRecorrente),
+                asaas_subscription_id: subscriptionId || null,
                 data_pagamento: new Date().toISOString()
             }
         });

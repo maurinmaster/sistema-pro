@@ -661,6 +661,8 @@ async function runMigrations() {
         await ensureColumn('faturas', 'asaas_billing_type', "VARCHAR(30) NULL DEFAULT 'PIX' AFTER asaas_pix_copia_cola");
         await ensureColumn('faturas', 'asaas_status', "VARCHAR(50) NULL DEFAULT 'PENDING' AFTER asaas_billing_type");
         await ensureColumn('matriculas', 'forma_pagamento_preferida', "VARCHAR(30) NULL DEFAULT 'pix' AFTER desconto_motivo");
+        await ensureColumn('matriculas', 'debito_recorrente', 'TINYINT(1) NOT NULL DEFAULT 0 AFTER forma_pagamento_preferida');
+        await ensureColumn('matriculas', 'asaas_subscription_id', 'VARCHAR(80) NULL AFTER debito_recorrente');
 
         // 18. Quesitos Técnicos do Professor (Clinch, Socos, Chutes, Postura de 0 a 10)
         await ensureColumn('aluno_avaliacoes_desempenho', 'nota_clinch', 'DECIMAL(4,1) NOT NULL DEFAULT 0.0 AFTER data_avaliacao');

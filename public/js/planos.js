@@ -874,7 +874,7 @@ const PlanosModule = {
         return modal;
     },
 
-    async abrirModalLinkCartao(faturaId, { autoSendWhatsapp = false, renovarLink = false } = {}) {
+    async abrirModalLinkCartao(faturaId, { autoSendWhatsapp = false, renovarLink = false, debitoRecorrente = undefined } = {}) {
         const safeFatId = Number(faturaId);
         if (!safeFatId) return;
 
@@ -895,6 +895,7 @@ const PlanosModule = {
             const payload = {
                 enviar_whatsapp: Boolean(autoSendWhatsapp),
                 renovar_link: Boolean(renovarLink),
+                ...(debitoRecorrente !== undefined ? { debito_recorrente: Boolean(debitoRecorrente) } : {}),
                 ...(autoSendWhatsapp && customMsgEl && customMsgEl.value.trim() ? { mensagem_personalizada: customMsgEl.value.trim() } : {})
             };
 
@@ -904,6 +905,7 @@ const PlanosModule = {
             const safeWhatsappUrl = UI.sanitizeUrl(info.whatsapp_url);
             const valorFmt = UI.formatCurrency(info.valor || 0);
             const vencFmt = info.data_vencimento ? UI.formatDate(info.data_vencimento) : '-';
+            const isRecorrente = Boolean(info.debito_recorrente);
 
             if (autoSendWhatsapp) {
                 if (info.whatsapp_enviado) {
@@ -916,7 +918,12 @@ const PlanosModule = {
             if (bodyEl) {
                 bodyEl.innerHTML = `
                     <div style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.28); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px;">
-                        <div style="font-weight: 700; color: var(--text-main); font-size: 14px;">${UI.escapeHtml(info.aluno_nome || 'Aluno')}</div>
+                        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+                            <div style="font-weight: 700; color: var(--text-main); font-size: 14px;">${UI.escapeHtml(info.aluno_nome || 'Aluno')}</div>
+                            <span style="font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: ${isRecorrente ? 'rgba(16, 185, 129, 0.16)' : 'rgba(148, 163, 184, 0.16)'}; color: ${isRecorrente ? '#34d399' : '#cbd5e1'};">
+                                ${isRecorrente ? 'Débito Recorrente Mensal' : 'Cobrança Avulsa no Cartão'}
+                            </span>
+                        </div>
                         <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">
                             ${UI.escapeHtml(info.plano_nome || 'Mensalidade')} • Comp.: <strong>${UI.escapeHtml(info.competencia || '')}</strong> • Venc.: <strong>${UI.escapeHtml(vencFmt)}</strong>
                         </div>
@@ -952,9 +959,14 @@ const PlanosModule = {
                                 </a>
                             ` : ''}
                         </div>
-                        <button type="button" class="btn btn-secondary btn-sm" onclick="PlanosModule.abrirModalLinkCartao(${safeFatId}, { renovarLink: true })">
-                            Novo Link
-                        </button>
+                        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="PlanosModule.abrirModalLinkCartao(${safeFatId}, { renovarLink: true, debitoRecorrente: ${!isRecorrente} })">
+                                ${isRecorrente ? 'Mudar p/ Avulso' : 'Ativar Recorrente'}
+                            </button>
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="PlanosModule.abrirModalLinkCartao(${safeFatId}, { renovarLink: true, debitoRecorrente: ${isRecorrente} })">
+                                Novo Link
+                            </button>
+                        </div>
                     </div>
                 `;
             }

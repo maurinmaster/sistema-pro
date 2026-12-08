@@ -7,6 +7,7 @@ const PaymentLogService = require('../services/paymentLogService');
 const notificationConfigService = require('../services/notificationConfigService');
 const paymentReconciliationService = require('../services/paymentReconciliationService');
 const whatsappService = require('../services/whatsappService');
+const { mapPeriodicidadeToAsaasCycle } = require('../services/domainRules');
 const { authenticateToken, authorizeRoles } = require('../middlewares/auth');
 
 // GET /api/faturas - Listagem geral de faturas com filtros (admin e recepcao)
@@ -460,7 +461,8 @@ router.post('/:id/link-cartao', authenticateToken, authorizeRoles('admin', 'rece
         const {
             enviar_whatsapp = false,
             mensagem_personalizada = null,
-            renovar_link = false
+            renovar_link = false,
+            debito_recorrente
         } = req.body || {};
 
         await MatriculaService.ensurePaymentSchema(pool);
@@ -468,8 +470,9 @@ router.post('/:id/link-cartao', authenticateToken, authorizeRoles('admin', 'rece
         const [faturas] = await pool.query(`
             SELECT f.id, f.matricula_id, f.aluno_id, f.competencia, f.valor_original, f.data_vencimento, f.status,
                    f.asaas_customer_id, f.asaas_payment_id, f.asaas_invoice_url, f.asaas_billing_type, f.asaas_status,
+                   m.debito_recorrente AS matricula_debito_recorrente, m.asaas_subscription_id,
                    a.nome_completo AS aluno_nome, a.email, a.cpf, a.telefone_whatsapp,
-                   p.nome AS plano_nome
+                   p.nome AS plano_nome, p.periodicidade_meses
             FROM faturas f
             JOIN alunos a ON a.id = f.aluno_id
             JOIN matriculas m ON m.id = f.matricula_id
@@ -513,13 +516,23 @@ router.post('/:id/link-cartao', authenticateToken, authorizeRoles('admin', 'rece
             dueDate = prox.toISOString().split('T')[0];
         }
 
+        const usarDebitoRecorrente = debito_recorrente !== undefined
+            ? Boolean(debito_recorrente)
+            : Boolean(fat.matricula_debito_recorrente);
+
         let paymentId = fat.asaas_payment_id || null;
         let invoiceUrl = fat.asaas_invoice_url || null;
         let asaasStatus = fat.asaas_status || 'PENDING';
+        let subscriptionId = fat.asaas_subscription_id || null;
         let isMock = paymentId ? String(paymentId).startsWith('pay_mock_') : false;
+
+        const modeMatches = usarDebitoRecorrente
+            ? Boolean(subscriptionId)
+            : !subscriptionId;
 
         const canReuseCardLink = (
             !renovar_link &&
+            modeMatches &&
             paymentId &&
             invoiceUrl &&
             String(fat.asaas_billing_type || '').toUpperCase() === 'CREDIT_CARD'
@@ -527,7 +540,11 @@ router.post('/:id/link-cartao', authenticateToken, authorizeRoles('admin', 'rece
 
         if (!canReuseCardLink) {
             if (paymentId) {
-                await asaasService.cancelarCobranca(paymentId, { context: asaasContext }).catch(() => {});
+                await asaasService.cancelarCobranca(paymentId, asaasContext).catch(() => {});
+            }
+            if (subscriptionId) {
+                await asaasService.cancelarAssinatura(subscriptionId, asaasContext).catch(() => {});
+                subscriptionId = null;
             }
 
             const customer = await asaasService.criarOuBuscarCliente({
@@ -539,20 +556,48 @@ router.post('/:id/link-cartao', authenticateToken, authorizeRoles('admin', 'rece
                 context: asaasContext
             });
 
-            const cobranca = await asaasService.criarCobranca({
-                customerId: customer.id,
-                valor: Number(fat.valor_original),
-                vencimento: dueDate,
-                descricao: `Mensalidade ${fat.competencia} - ${fat.plano_nome} (PRO COMBATE)`,
-                externalReference: `fatura_${fat.id}_aluno_${fat.aluno_id}`,
-                billingType: 'CREDIT_CARD',
-                context: asaasContext
-            });
+            if (usarDebitoRecorrente) {
+                const sub = await asaasService.criarAssinaturaRecorrente({
+                    customerId: customer.id,
+                    valor: Number(fat.valor_original),
+                    nextDueDate: dueDate,
+                    cycle: mapPeriodicidadeToAsaasCycle(fat.periodicidade_meses),
+                    descricao: `Assinatura ${fat.plano_nome} - ${fat.competencia} (PRO COMBATE)`,
+                    externalReference: `matricula_${fat.matricula_id}_aluno_${fat.aluno_id}`,
+                    context: asaasContext
+                });
 
-            paymentId = cobranca.id;
-            invoiceUrl = cobranca.invoiceUrl;
-            asaasStatus = cobranca.status || 'PENDING';
-            isMock = Boolean(cobranca.is_mock);
+                subscriptionId = sub.id;
+                paymentId = sub.firstPayment?.id || sub.id;
+                invoiceUrl = sub.firstPayment?.invoiceUrl || sub.invoiceUrl || null;
+                asaasStatus = sub.firstPayment?.status || 'PENDING';
+                isMock = Boolean(sub.is_mock);
+
+                await pool.query(
+                    `UPDATE matriculas SET forma_pagamento_preferida = 'cartao_credito', debito_recorrente = 1, asaas_subscription_id = ? WHERE id = ?`,
+                    [subscriptionId, fat.matricula_id]
+                );
+            } else {
+                const cobranca = await asaasService.criarCobranca({
+                    customerId: customer.id,
+                    valor: Number(fat.valor_original),
+                    vencimento: dueDate,
+                    descricao: `Mensalidade ${fat.competencia} - ${fat.plano_nome} (PRO COMBATE)`,
+                    externalReference: `fatura_${fat.id}_aluno_${fat.aluno_id}`,
+                    billingType: 'CREDIT_CARD',
+                    context: asaasContext
+                });
+
+                paymentId = cobranca.id;
+                invoiceUrl = cobranca.invoiceUrl;
+                asaasStatus = cobranca.status || 'PENDING';
+                isMock = Boolean(cobranca.is_mock);
+
+                await pool.query(
+                    `UPDATE matriculas SET debito_recorrente = 0, asaas_subscription_id = NULL WHERE id = ?`,
+                    [fat.matricula_id]
+                );
+            }
 
             await pool.query(`
                 UPDATE faturas SET
@@ -576,7 +621,8 @@ router.post('/:id/link-cartao', authenticateToken, authorizeRoles('admin', 'rece
                 competencia: fat.competencia,
                 valor: Number(fat.valor_original),
                 dataVencimento: dueDate,
-                invoiceUrl
+                invoiceUrl,
+                debitoRecorrente: usarDebitoRecorrente
             });
 
         const whatsappUrl = asaasService.buildWhatsAppShareUrl(fat.telefone_whatsapp, mensagemFinal);
@@ -624,6 +670,8 @@ router.post('/:id/link-cartao', authenticateToken, authorizeRoles('admin', 'rece
                 asaas_invoice_url: invoiceUrl,
                 asaas_billing_type: 'CREDIT_CARD',
                 asaas_status: asaasStatus,
+                debito_recorrente: usarDebitoRecorrente,
+                asaas_subscription_id: subscriptionId || null,
                 mensagem_whatsapp: mensagemFinal,
                 whatsapp_url: whatsappUrl,
                 whatsapp_enviado: whatsappEnviado,

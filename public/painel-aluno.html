@@ -2005,22 +2005,19 @@
                     <label style="display: block; font-size: 12px; font-weight: 700; color: #cbd5e1; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.4px;">
                         2. Escolha a Forma de Pagamento
                     </label>
-                    <div id="portal-plano-forma-pagamento" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px;">
+                    <div id="portal-plano-forma-pagamento" style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
                         <button type="button" class="btn-pay-tab active" data-forma="pix" onclick="PainelAlunoApp.selecionarFormaPagamentoModal('pix')">
                             <span>PIX Instantâneo</span>
                         </button>
-                        <button type="button" class="btn-pay-tab" data-forma="cartao_credito" onclick="PainelAlunoApp.selecionarFormaPagamentoModal('cartao_credito')">
+                        <button type="button" class="btn-pay-tab tab-card" data-forma="cartao_credito" onclick="PainelAlunoApp.selecionarFormaPagamentoModal('cartao_credito')">
                             <span>Cartão de Crédito</span>
                         </button>
-                        <button type="button" class="btn-pay-tab" data-forma="boleto" onclick="PainelAlunoApp.selecionarFormaPagamentoModal('boleto')">
-                            <span>Boleto Bancário</span>
-                        </button>
-                        <button type="button" class="btn-pay-tab" data-forma="dinheiro" onclick="PainelAlunoApp.selecionarFormaPagamentoModal('dinheiro')">
-                            <span>Dinheiro (Balcão)</span>
-                        </button>
-                        <button type="button" class="btn-pay-tab" data-forma="cartao_debito" onclick="PainelAlunoApp.selecionarFormaPagamentoModal('cartao_debito')">
-                            <span>Débito (Balcão)</span>
-                        </button>
+                    </div>
+                    <div id="portal-plano-recorrente-box" style="display: none; margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.3);">
+                        <label style="display: flex; align-items: center; gap: 9px; font-size: 12.5px; font-weight: 600; color: #e2e8f0; cursor: pointer;">
+                            <input type="checkbox" id="portal-plano-debito-recorrente" checked>
+                            <span>Ativar Débito Recorrente (cobrança automática mensal no cartão)</span>
+                        </label>
                     </div>
                 </div>
 
@@ -2314,7 +2311,7 @@
 
     <!-- Script Principal do Painel -->
     <script src="/js/rpg-avaliacao.js?v=2.4"></script>
-    <script src="/js/painel-aluno.js?v=7.7"></script>
+    <script src="/js/painel-aluno.js?v=7.8"></script>
 </body>
 
 </html>

@@ -251,13 +251,21 @@ class AsaasService {
                 throw this.buildAsaasError(res.status, data, 'Erro ao gerar cobrança no Asaas', 'criar_cobranca');
             }
 
-            // Se a cobrança for Pix ou indefinida, busca o QR Code Pix imediatamente
+            // Se a cobrança for Pix ou indefinida, busca o QR Code Pix imediatamente (com 1 retry breve)
             let pixData = null;
             if (bType === 'PIX' || bType === 'UNDEFINED') {
                 try {
                     pixData = await this.obterPixQrCode(data.id, context);
                 } catch (pixErr) {
                     console.warn('[AsaasService] Não foi possível carregar QR Code Pix imediato:', pixErr.message);
+                }
+                if (!pixData || !pixData.payload) {
+                    await new Promise((resolve) => setTimeout(resolve, 600));
+                    try {
+                        pixData = await this.obterPixQrCode(data.id, context);
+                    } catch (retryErr) {
+                        console.warn('[AsaasService] Retry de QR Code Pix também falhou:', retryErr.message);
+                    }
                 }
             }
 
@@ -559,9 +567,237 @@ class AsaasService {
     }
 
     /**
+     * Cria uma assinatura de débito recorrente no cartão de crédito via Asaas (/subscriptions).
+     */
+    async criarAssinaturaRecorrente({
+        customerId,
+        valor,
+        nextDueDate,
+        cycle = 'MONTHLY',
+        descricao,
+        externalReference,
+        creditCard = null,
+        creditCardHolderInfo = null,
+        remoteIp = null,
+        context = {}
+    }) {
+        const valNum = parseFloat(valor);
+        if (isNaN(valNum) || valNum <= 0) {
+            throw new Error('Valor da assinatura recorrente deve ser maior que zero.');
+        }
+
+        const validCycles = new Set(['MONTHLY', 'QUARTERLY', 'SEMIANNUALLY', 'YEARLY']);
+        const finalCycle = validCycles.has(String(cycle || '').toUpperCase())
+            ? String(cycle).toUpperCase()
+            : 'MONTHLY';
+
+        const hojeIso = new Date().toISOString().split('T')[0];
+        let dueDate = nextDueDate && /^\d{4}-\d{2}-\d{2}$/.test(nextDueDate) ? nextDueDate : hojeIso;
+        if (dueDate < hojeIso) dueDate = hojeIso;
+
+        let cardPayload = null;
+        let holderPayload = null;
+        let cardBrand = null;
+        let last4 = null;
+
+        if (creditCard) {
+            if (!creditCard.number || !creditCard.holderName || !creditCard.expiryMonth || !creditCard.expiryYear || !creditCard.ccv) {
+                throw new Error('Todos os dados do cartão de crédito são obrigatórios (número, titular, validade e CVV).');
+            }
+            const cleanCardNumber = this.cleanDigits(creditCard.number);
+            if (cleanCardNumber.length < 13 || cleanCardNumber.length > 19) {
+                throw new Error('Número de cartão de crédito inválido.');
+            }
+            const cleanCcv = this.cleanDigits(creditCard.ccv);
+            if (cleanCcv.length < 3 || cleanCcv.length > 4) {
+                throw new Error('Código de segurança (CVV) inválido.');
+            }
+            const expMonth = String(creditCard.expiryMonth).padStart(2, '0');
+            let expYear = String(creditCard.expiryYear);
+            if (expYear.length === 2) expYear = '20' + expYear;
+
+            cardBrand = this.detectCardBrand(cleanCardNumber);
+            last4 = cleanCardNumber.slice(-4);
+
+            cardPayload = {
+                holderName: creditCard.holderName.trim().toUpperCase(),
+                number: cleanCardNumber,
+                expiryMonth: expMonth,
+                expiryYear: expYear,
+                ccv: cleanCcv
+            };
+
+            holderPayload = {
+                name: (creditCardHolderInfo?.name || creditCard.holderName).trim(),
+                email: creditCardHolderInfo?.email || 'financeiro@aluno.com',
+                cpfCnpj: this.cleanDigits(creditCardHolderInfo?.cpfCnpj || '00000000000'),
+                postalCode: this.cleanDigits(creditCardHolderInfo?.postalCode || '01001000'),
+                addressNumber: creditCardHolderInfo?.addressNumber || 'S/N',
+                addressComplement: creditCardHolderInfo?.addressComplement || null,
+                phone: this.cleanBrazilianPhone(creditCardHolderInfo?.phone || '11999999999'),
+                mobilePhone: this.cleanBrazilianPhone(creditCardHolderInfo?.phone || '11999999999')
+            };
+        }
+
+        if (!this.isConfigured()) {
+            const mockSubId = `sub_mock_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+            const mockFirstPayId = `pay_mock_sub_${Date.now()}`;
+            return {
+                id: mockSubId,
+                customer: customerId,
+                billingType: 'CREDIT_CARD',
+                value: valNum,
+                nextDueDate: dueDate,
+                cycle: finalCycle,
+                status: 'ACTIVE',
+                description: descricao || 'Assinatura Mensal Recorrente - PRO COMBATE',
+                invoiceUrl: `https://sandbox.asaas.com/i/${mockFirstPayId}`,
+                firstPayment: {
+                    id: mockFirstPayId,
+                    status: cardPayload ? 'CONFIRMED' : 'PENDING',
+                    billingType: 'CREDIT_CARD',
+                    dueDate,
+                    invoiceUrl: `https://sandbox.asaas.com/i/${mockFirstPayId}`,
+                    is_mock: true
+                },
+                ...(cardPayload ? {
+                    creditCard: {
+                        creditCardNumber: last4,
+                        creditCardBrand: cardBrand !== 'DESCONHECIDA' ? cardBrand : 'MASTERCARD'
+                    }
+                } : {}),
+                is_mock: true
+            };
+        }
+
+        try {
+            const payload = {
+                customer: customerId,
+                billingType: 'CREDIT_CARD',
+                value: valNum,
+                nextDueDate: dueDate,
+                cycle: finalCycle,
+                description: descricao || 'Assinatura Mensal Recorrente - PRO COMBATE',
+                externalReference: externalReference || undefined
+            };
+
+            if (cardPayload) {
+                payload.creditCard = cardPayload;
+                payload.creditCardHolderInfo = holderPayload;
+                if (remoteIp) payload.remoteIp = remoteIp;
+            }
+
+            const res = await fetch(`${this.baseUrl}/subscriptions`, {
+                method: 'POST',
+                headers: this.getHeaders(),
+                body: JSON.stringify(payload)
+            });
+
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                throw this.buildAsaasError(res.status, data, 'Erro ao criar assinatura recorrente no Asaas', 'criar_assinatura_recorrente');
+            }
+
+            let firstPayment = null;
+            try {
+                firstPayment = await this.obterPrimeiraCobrancaAssinatura(data.id, context);
+            } catch (firstErr) {
+                console.warn('[AsaasService] Aviso ao buscar 1a cobrança da assinatura:', firstErr.message);
+            }
+
+            return {
+                ...data,
+                firstPayment,
+                invoiceUrl: firstPayment?.invoiceUrl || data.invoiceUrl || null,
+                is_mock: false
+            };
+        } catch (err) {
+            console.error('[AsaasService] Falha ao criar assinatura recorrente:', err.message);
+            await this.logServiceFailure('criar_assinatura_recorrente', err, context);
+            throw err;
+        }
+    }
+
+    /**
+     * Busca a primeira cobrança gerada para uma assinatura recorrente no Asaas.
+     */
+    async obterPrimeiraCobrancaAssinatura(subscriptionId, context = {}) {
+        if (!subscriptionId) return null;
+
+        if (!this.isConfigured() || String(subscriptionId).startsWith('sub_mock_')) {
+            const mockPayId = `pay_mock_sub_${Date.now()}`;
+            return {
+                id: mockPayId,
+                status: 'PENDING',
+                billingType: 'CREDIT_CARD',
+                invoiceUrl: `https://sandbox.asaas.com/i/${mockPayId}`,
+                is_mock: true
+            };
+        }
+
+        try {
+            const fetchPayments = async () => {
+                const res = await fetch(`${this.baseUrl}/subscriptions/${encodeURIComponent(subscriptionId)}/payments?limit=1`, {
+                    method: 'GET',
+                    headers: this.getHeaders()
+                });
+                const json = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    throw this.buildAsaasError(res.status, json, 'Falha ao consultar cobranças da assinatura no Asaas', 'obter_cobranca_assinatura');
+                }
+                return Array.isArray(json.data) && json.data.length > 0 ? json.data[0] : null;
+            };
+
+            let payment = await fetchPayments();
+            if (!payment) {
+                await new Promise((resolve) => setTimeout(resolve, 500));
+                payment = await fetchPayments();
+            }
+            return payment;
+        } catch (err) {
+            console.error('[AsaasService] Erro ao obter 1a cobrança da assinatura:', err.message);
+            await this.logServiceFailure('obter_cobranca_assinatura', err, context);
+            throw err;
+        }
+    }
+
+    /**
+     * Cancela uma assinatura recorrente ativa no Asaas.
+     */
+    async cancelarAssinatura(subscriptionId, context = {}) {
+        if (!subscriptionId) return null;
+
+        if (!this.isConfigured() || String(subscriptionId).startsWith('sub_mock_')) {
+            return {
+                id: subscriptionId,
+                deleted: true,
+                is_mock: true
+            };
+        }
+
+        try {
+            const res = await fetch(`${this.baseUrl}/subscriptions/${encodeURIComponent(subscriptionId)}`, {
+                method: 'DELETE',
+                headers: this.getHeaders()
+            });
+
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                throw this.buildAsaasError(res.status, data, 'Falha ao cancelar assinatura no Asaas', 'cancelar_assinatura');
+            }
+
+            return data;
+        } catch (err) {
+            console.error('[AsaasService] Erro ao cancelar assinatura:', err.message);
+            await this.logServiceFailure('cancelar_assinatura', err, context);
+            throw err;
+        }
+    }
+
+    /**
      * Monta mensagem padronizada de envio do link de pagamento no cartão (Asaas).
      */
-    buildWhatsAppPaymentLinkMessage({ alunoNome, planoNome, competencia, valor, dataVencimento, invoiceUrl }) {
+    buildWhatsAppPaymentLinkMessage({ alunoNome, planoNome, competencia, valor, dataVencimento, invoiceUrl, debitoRecorrente = false }) {
         const primeiroNome = String(alunoNome || 'Atleta').trim().split(/\s+/)[0] || 'Atleta';
         const valorNum = Number(valor || 0);
         const valorFmt = valorNum.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -580,13 +816,20 @@ class AsaasService {
             }
         }
 
+        const formaTexto = debitoRecorrente
+            ? '*Cartão de Crédito (Débito Recorrente)*'
+            : '*Cartão de Crédito*';
+
         const linhas = [
             `Olá, ${primeiroNome}!`,
-            `Segue o link seguro para pagamento no *Cartão de Crédito* referente ao plano *${planoNome || 'PRO COMBATE'}*${compFmt ? ` (${compFmt})` : ''}:`,
+            `Segue o link seguro para pagamento no ${formaTexto} referente ao plano *${planoNome || 'PRO COMBATE'}*${compFmt ? ` (${compFmt})` : ''}:`,
             `• Valor: *${valorFmt}*`
         ];
         if (vencFmt) {
             linhas.push(`• Vencimento: *${vencFmt}*`);
+        }
+        if (debitoRecorrente) {
+            linhas.push('• Modalidade: *Débito Recorrente automático no cartão todo mês*');
         }
         linhas.push('', `Acesse o link para concluir:`, String(invoiceUrl || '').trim(), '', 'Qualquer dúvida, conte com a equipe PRO COMBATE!');
         return linhas.join('\n');
