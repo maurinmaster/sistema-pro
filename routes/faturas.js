@@ -685,6 +685,306 @@ router.post('/:id/link-cartao', authenticateToken, authorizeRoles('admin', 'rece
     }
 });
 
+// POST /api/faturas/:id/pagar-cartao - Processa cobrança direta no cartão via Asaas (avulsa ou recorrente) pela equipe (admin e recepcao)
+router.post('/:id/pagar-cartao', authenticateToken, authorizeRoles('admin', 'recepcao'), async (req, res) => {
+    try {
+        const faturaId = parseInt(req.params.id, 10);
+        if (!Number.isInteger(faturaId) || faturaId <= 0) {
+            return res.status(400).json({ success: false, error: 'ID da fatura inválido.' });
+        }
+
+        const {
+            numero_cartao,
+            nome_impresso,
+            mes_validade,
+            ano_validade,
+            cvv,
+            cpf_titular,
+            cep_titular,
+            numero_endereco,
+            telefone_titular,
+            debito_recorrente
+        } = req.body || {};
+
+        if (!numero_cartao || !nome_impresso || !mes_validade || !ano_validade || !cvv) {
+            return res.status(400).json({
+                success: false,
+                error: 'Informe todos os dados do cartão de crédito (número, nome impresso, validade e CVV).'
+            });
+        }
+
+        const cleanCardDigits = asaasService.cleanDigits(numero_cartao);
+        const cleanCvv = asaasService.cleanDigits(cvv);
+        const expMonthNum = parseInt(String(mes_validade).trim(), 10);
+        let expYearStr = asaasService.cleanDigits(ano_validade);
+        if (expYearStr.length === 2) expYearStr = `20${expYearStr}`;
+
+        if (cleanCardDigits.length < 13 || cleanCardDigits.length > 19) {
+            return res.status(400).json({ success: false, error: 'Número do cartão de crédito inválido.' });
+        }
+        if (!Number.isInteger(expMonthNum) || expMonthNum < 1 || expMonthNum > 12) {
+            return res.status(400).json({ success: false, error: 'Mês de validade do cartão inválido (01 a 12).' });
+        }
+        if (expYearStr.length !== 4) {
+            return res.status(400).json({ success: false, error: 'Ano de validade do cartão inválido (4 dígitos).' });
+        }
+        if (cleanCvv.length < 3 || cleanCvv.length > 4) {
+            return res.status(400).json({ success: false, error: 'Código de segurança (CVV) inválido.' });
+        }
+
+        await MatriculaService.ensurePaymentSchema(pool);
+
+        const [faturas] = await pool.query(`
+            SELECT f.id, f.matricula_id, f.aluno_id, f.valor_original, f.status,
+                   f.asaas_payment_id, f.asaas_customer_id, f.competencia,
+                   m.debito_recorrente AS matricula_debito_recorrente, m.asaas_subscription_id,
+                   a.nome_completo, a.email, a.cpf, a.telefone_whatsapp,
+                   p.nome AS plano_nome, p.periodicidade_meses
+            FROM faturas f
+            JOIN alunos a ON f.aluno_id = a.id
+            LEFT JOIN matriculas m ON f.matricula_id = m.id
+            LEFT JOIN planos p ON m.plano_id = p.id
+            WHERE f.id = ?
+            LIMIT 1
+        `, [faturaId]);
+
+        if (faturas.length === 0) {
+            return res.status(404).json({ success: false, error: 'Fatura não encontrada.' });
+        }
+
+        const fat = faturas[0];
+        if (fat.status === 'pago') {
+            return res.status(400).json({ success: false, error: 'Esta fatura já se encontra quitada.' });
+        }
+        if (fat.status === 'cancelado') {
+            return res.status(400).json({ success: false, error: 'Esta fatura está cancelada.' });
+        }
+
+        const holderCpfDigits = asaasService.cleanDigits(cpf_titular || fat.cpf);
+        if (asaasService.isConfigured() && holderCpfDigits.length !== 11 && holderCpfDigits.length !== 14) {
+            return res.status(400).json({
+                success: false,
+                error: 'Informe o CPF válido do titular do cartão ou cadastre o CPF do aluno antes de cobrar no Asaas.'
+            });
+        }
+
+        const asaasContext = {
+            alunoId: fat.aluno_id,
+            referenciaTipo: 'fatura',
+            referenciaId: fat.id,
+            origemRota: '/api/faturas/:id/pagar-cartao'
+        };
+
+        let customerId = fat.asaas_customer_id;
+        if (!customerId) {
+            const customer = await asaasService.criarOuBuscarCliente({
+                nome: fat.nome_completo,
+                email: fat.email,
+                cpfCnpj: fat.cpf || holderCpfDigits,
+                telefone: fat.telefone_whatsapp,
+                alunoId: fat.aluno_id,
+                context: asaasContext
+            });
+            customerId = customer.id;
+        }
+
+        const ativarRecorrente = debito_recorrente !== undefined
+            ? Boolean(debito_recorrente)
+            : Boolean(fat.matricula_debito_recorrente);
+
+        const cardInput = {
+            holderName: String(nome_impresso).trim(),
+            number: cleanCardDigits,
+            expiryMonth: String(expMonthNum).padStart(2, '0'),
+            expiryYear: expYearStr,
+            ccv: cleanCvv
+        };
+        const holderInfoInput = {
+            name: String(nome_impresso).trim(),
+            email: fat.email,
+            cpfCnpj: holderCpfDigits || fat.cpf,
+            postalCode: cep_titular || '01001000',
+            addressNumber: numero_endereco || 'S/N',
+            phone: telefone_titular || fat.telefone_whatsapp
+        };
+
+        let cobranca = null;
+        let subscriptionId = fat.asaas_subscription_id || null;
+
+        if (ativarRecorrente && fat.matricula_id) {
+            if (fat.asaas_payment_id) {
+                await asaasService.cancelarCobranca(fat.asaas_payment_id, asaasContext).catch(() => {});
+            }
+            if (subscriptionId) {
+                await asaasService.cancelarAssinatura(subscriptionId, asaasContext).catch(() => {});
+            }
+
+            const sub = await asaasService.criarAssinaturaRecorrente({
+                customerId,
+                valor: Number(fat.valor_original),
+                nextDueDate: new Date().toISOString().split('T')[0],
+                cycle: mapPeriodicidadeToAsaasCycle(fat.periodicidade_meses),
+                descricao: `Assinatura ${fat.plano_nome || 'PRO COMBATE'} - Mensalidade ${fat.competencia || ''}`.trim(),
+                externalReference: `matricula_${fat.matricula_id}_aluno_${fat.aluno_id}`,
+                creditCard: cardInput,
+                creditCardHolderInfo: holderInfoInput,
+                remoteIp: req.ip,
+                context: asaasContext
+            });
+
+            subscriptionId = sub.id;
+            cobranca = {
+                id: sub.firstPayment?.id || sub.id,
+                creditCard: sub.creditCard || sub.firstPayment?.creditCard || null
+            };
+
+            await pool.query(
+                `UPDATE matriculas SET forma_pagamento_preferida = 'cartao_credito', debito_recorrente = 1, asaas_subscription_id = ? WHERE id = ?`,
+                [subscriptionId, fat.matricula_id]
+            );
+        } else {
+            cobranca = await asaasService.pagarComCartao({
+                paymentId: fat.asaas_payment_id,
+                customerId,
+                valor: Number(fat.valor_original),
+                descricao: `Mensalidade ${fat.competencia || ''} - ${fat.plano_nome || 'PRO COMBATE'}`,
+                externalReference: `fatura_${fat.id}_aluno_${fat.aluno_id}`,
+                creditCard: cardInput,
+                creditCardHolderInfo: holderInfoInput,
+                remoteIp: req.ip,
+                context: asaasContext
+            });
+
+            if (fat.matricula_id && debito_recorrente === false) {
+                await pool.query(
+                    `UPDATE matriculas SET debito_recorrente = 0 WHERE id = ?`,
+                    [fat.matricula_id]
+                );
+            }
+        }
+
+        const cardBrand = cobranca.creditCard?.creditCardBrand || asaasService.detectCardBrand(cleanCardDigits);
+        const last4 = cobranca.creditCard?.creditCardNumber || cleanCardDigits.slice(-4);
+
+        await pool.query(`
+            UPDATE faturas SET
+                status = 'pago',
+                data_pagamento = NOW(),
+                metodo_pagamento = 'cartao_credito',
+                valor_pago = valor_original,
+                asaas_customer_id = COALESCE(asaas_customer_id, ?),
+                asaas_payment_id = ?,
+                asaas_billing_type = 'CREDIT_CARD',
+                asaas_status = 'CONFIRMED',
+                asaas_pix_qrcode = NULL,
+                asaas_pix_copia_cola = NULL
+            WHERE id = ?
+        `, [
+            customerId,
+            cobranca.id || fat.asaas_payment_id,
+            fat.id
+        ]);
+
+        const valorFmt = Number(fat.valor_original || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+        notificationConfigService.dispatchEvent('pagamento_mensalidade', {
+            alunoId: fat.aluno_id,
+            variables: { valor: valorFmt, metodo: `Cartão (${cardBrand} final ${last4})${ativarRecorrente ? ' - Recorrente' : ''}` },
+            detalhes: [
+                { label: 'Valor', value: valorFmt },
+                { label: 'Forma de Pagamento', value: `Cartão (${cardBrand} •••• ${last4})${ativarRecorrente ? ' • Débito Recorrente' : ''}` }
+            ]
+        });
+
+        return res.json({
+            success: true,
+            pago: true,
+            origem_pagamento: 'online',
+            debito_recorrente: Boolean(ativarRecorrente),
+            asaas_subscription_id: subscriptionId || null,
+            message: ativarRecorrente
+                ? 'Pagamento aprovado no Asaas e Débito Recorrente mensal ativado!'
+                : 'Pagamento aprovado com sucesso no cartão via Asaas!',
+            detalhes: {
+                fatura_id: fat.id,
+                bandeira: cardBrand,
+                ultimos4: last4,
+                valor: Number(fat.valor_original),
+                debito_recorrente: Boolean(ativarRecorrente),
+                asaas_subscription_id: subscriptionId || null,
+                data_pagamento: new Date().toISOString()
+            }
+        });
+    } catch (err) {
+        console.error('Erro ao cobrar cartão na fatura:', err.message);
+        if (err.isAsaasError || err.asaasStatus || err.asaasOperation || err.status === 400 || err.statusCode === 400) {
+            return res.status(400).json({
+                success: false,
+                error: err.userMessage || err.message || 'Pagamento recusado pela operadora do cartão.'
+            });
+        }
+        return res.status(500).json({
+            success: false,
+            error: 'Erro interno ao processar pagamento com cartão no Asaas.'
+        });
+    }
+});
+
+// PATCH /api/faturas/:id/reabrir - Desfaz baixa manual e reabre fatura para cobrança (admin)
+router.patch('/:id/reabrir', authenticateToken, authorizeRoles('admin'), async (req, res) => {
+    try {
+        const faturaId = parseInt(req.params.id, 10);
+        if (!Number.isInteger(faturaId) || faturaId <= 0) {
+            return res.status(400).json({ success: false, error: 'ID da fatura inválido.' });
+        }
+
+        await MatriculaService.ensurePaymentSchema(pool);
+
+        const [faturas] = await pool.query(
+            'SELECT id, status, data_vencimento, asaas_payment_id, asaas_status FROM faturas WHERE id = ? LIMIT 1',
+            [faturaId]
+        );
+        if (faturas.length === 0) {
+            return res.status(404).json({ success: false, error: 'Fatura não encontrada.' });
+        }
+
+        const fat = faturas[0];
+        if (fat.status !== 'pago') {
+            return res.status(400).json({ success: false, error: 'Apenas faturas quitadas podem ser reabertas.' });
+        }
+
+        const isOnlineAsaas = Boolean(fat.asaas_payment_id) && ['RECEIVED', 'CONFIRMED'].includes(String(fat.asaas_status || '').toUpperCase());
+        if (isOnlineAsaas) {
+            return res.status(400).json({
+                success: false,
+                error: 'Fatura quitada online pelo gateway Asaas não pode ser reaberta manualmente.'
+            });
+        }
+
+        const hojeIso = new Date().toISOString().split('T')[0];
+        const vencIso = fat.data_vencimento ? new Date(fat.data_vencimento).toISOString().split('T')[0] : null;
+        const nextStatus = vencIso && vencIso < hojeIso ? 'atrasado' : 'pendente';
+
+        await pool.query(`
+            UPDATE faturas SET
+                status = ?,
+                data_pagamento = NULL,
+                valor_pago = NULL,
+                metodo_pagamento = NULL,
+                asaas_status = CASE WHEN asaas_status = 'RECEIVED_MANUALLY' THEN NULL ELSE asaas_status END
+            WHERE id = ?
+        `, [nextStatus, faturaId]);
+
+        return res.json({
+            success: true,
+            status: nextStatus,
+            message: 'Baixa manual desfeita! Fatura reaberta para nova cobrança.'
+        });
+    } catch (err) {
+        console.error('Erro ao reabrir fatura:', err.message);
+        return res.status(500).json({ success: false, error: 'Erro interno ao reabrir fatura.' });
+    }
+});
+
 // DELETE /api/faturas/logs-falhas/limpar-resolvidos - Remove logs já resolvidos (admin)
 router.delete('/logs-falhas/limpar-resolvidos', authenticateToken, authorizeRoles('admin'), async (req, res) => {
     try {

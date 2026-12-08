@@ -920,9 +920,16 @@ const AlunoDetalhesModule = {
                                             ${f.asaas_payment_id ? `<span class="fatura-gateway-pending" title="Cobrança aberta no gateway Asaas">Asaas</span>` : ''}
                                         </div>
                                     ` : (f.status === 'pago' ? `
-                                        <span class="fatura-origem-badge ${f.origem_pagamento === 'online' ? 'origem-online' : 'origem-manual'}">
-                                            ${f.origem_pagamento === 'online' ? 'Gateway' : 'Manual'} • ${UI.escapeHtml(String(f.metodo_pagamento || 'Pago').replace(/_/g, ' '))}
-                                        </span>
+                                        <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                                            <span class="fatura-origem-badge ${f.origem_pagamento === 'online' ? 'origem-online' : 'origem-manual'}">
+                                                ${f.origem_pagamento === 'online' ? 'Gateway' : 'Manual'} • ${UI.escapeHtml(String(f.metodo_pagamento || 'Pago').replace(/_/g, ' '))}
+                                            </span>
+                                            ${f.origem_pagamento !== 'online' && String(window.AuthModule?.currentUser?.cargo || '').toLowerCase() === 'admin' ? `
+                                                <button type="button" class="btn btn-secondary" style="padding: 3px 8px; font-size: 11px;" onclick="PlanosModule.reabrirFaturaManual(${Number(f.id)})" title="Desfazer baixa manual e reabrir cobrança">
+                                                    Reabrir
+                                                </button>
+                                            ` : ''}
+                                        </div>
                                     ` : `
                                         <span style="font-size: 11px; color: var(--text-muted);">Cancelada</span>
                                     `)}
@@ -955,10 +962,15 @@ const AlunoDetalhesModule = {
                                 </button>
                             </div>
                         ` : (f.status === 'pago' ? `
-                            <div style="font-size: 11.5px;">
+                            <div style="font-size: 11.5px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
                                 <span class="fatura-origem-badge ${f.origem_pagamento === 'online' ? 'origem-online' : 'origem-manual'}">
                                     ${f.origem_pagamento === 'online' ? 'Gateway' : 'Manual'} • ${UI.escapeHtml(String(f.metodo_pagamento || 'Pago').replace(/_/g, ' '))}
                                 </span>
+                                ${f.origem_pagamento !== 'online' && String(window.AuthModule?.currentUser?.cargo || '').toLowerCase() === 'admin' ? `
+                                    <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 10px; font-size: 11px;" onclick="PlanosModule.reabrirFaturaManual(${Number(f.id)})">
+                                        Reabrir
+                                    </button>
+                                ` : ''}
                             </div>
                         ` : `
                             <div style="font-size: 11.5px; color: var(--text-muted);">Forma: Cancelada</div>
@@ -1826,7 +1838,8 @@ const AlunoDetalhesModule = {
                 Number(fat.id),
                 Number(fat.valor_original) || 0,
                 this.currentData.aluno.nome_completo || 'Aluno',
-                fat.competencia || ''
+                fat.competencia || '',
+                { debitoRecorrente: Boolean(this.currentMatricula?.debito_recorrente) }
             );
             return;
         }

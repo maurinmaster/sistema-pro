@@ -76,8 +76,8 @@ app.use(cors({
 app.use(express.json({ limit: '100kb' }));
 app.use(express.urlencoded({ extended: true, limit: '100kb' }));
 
-// Cache-Control no-cache para manifest, service worker, favicon e ícones PWA (evita cache antigo no CDN/navegador)
-app.use(['/manifest.json', '/sw.js', '/favicon.ico', '/assets/icons'], (req, res, next) => {
+// Cache-Control no-cache para scripts, estilos, manifest, service worker, favicon e ícones PWA (evita cache antigo no CDN/navegador)
+app.use(['/manifest.json', '/sw.js', '/favicon.ico', '/assets/icons', '/js', '/css'], (req, res, next) => {
     res.setHeader('Cache-Control', 'no-cache, must-revalidate');
     next();
 });
@@ -258,21 +258,25 @@ app.get('/api/health', (req, res) => {
 
 // Rota principal e rotas amigáveis de Autenticação (Login na raiz /, Cadastro, Reset de Senha)
 app.get(['/', '/login', '/cadastro', '/esqueci-senha', '/reset-senha'], (req, res) => {
+    res.setHeader('Cache-Control', 'no-cache, must-revalidate');
     res.sendFile(path.join(__dirname, 'public', 'cadastro.html'));
 });
 
 // Rota do Painel Administrativo (Gestão)
 app.get(['/admin', '/dashboard', '/gestao'], (req, res) => {
+    res.setHeader('Cache-Control', 'no-cache, must-revalidate');
     res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
 // Rota amigável para o Painel do Aluno
 app.get(['/painel', '/painel-aluno'], (req, res) => {
+    res.setHeader('Cache-Control', 'no-cache, must-revalidate');
     res.sendFile(path.join(__dirname, 'public', 'painel-aluno.html'));
 });
 
 // Rota amigável para a Wiki de Técnicas e Golpes do Aluno (Página Separada)
 app.get(['/painel/wiki', '/wiki-aluno'], (req, res) => {
+    res.setHeader('Cache-Control', 'no-cache, must-revalidate');
     res.sendFile(path.join(__dirname, 'public', 'wiki-aluno.html'));
 });
 

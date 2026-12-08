@@ -5982,6 +5982,240 @@ test('Regras de Domínio / Planos e Pagamentos: Aluno e Admin contratam plano co
     }
 });
 
+test('Regras de Domínio & Segurança da API: Dossiê 360 cartão Asaas direto, reabertura manual e no-cache JS', async () => {
+    const jwt = require('jsonwebtoken');
+    const pool = require('../db/connection');
+    const MatriculaService = require('../services/matriculaService');
+    const asaasService = require('../services/asaasService');
+    const notificationConfigService = require('../services/notificationConfigService');
+
+    const origPoolQuery = pool.query;
+    const origEnsureSchema = MatriculaService.ensurePaymentSchema;
+    const origCriarCliente = asaasService.criarOuBuscarCliente;
+    const origPagarComCartao = asaasService.pagarComCartao;
+    const origCriarAssinatura = asaasService.criarAssinaturaRecorrente;
+    const origCancelarCobranca = asaasService.cancelarCobranca;
+    const origCancelarAssinatura = asaasService.cancelarAssinatura;
+    const origDispatchEvent = notificationConfigService.dispatchEvent;
+
+    const faturaUpdates = [];
+    const matriculaUpdates = [];
+    let fatura90 = {
+        id: 90,
+        matricula_id: 22,
+        aluno_id: 80,
+        competencia: '2026-12',
+        valor_original: 220,
+        data_vencimento: '2026-12-28',
+        status: 'pendente',
+        asaas_customer_id: 'cus_admin_test',
+        asaas_payment_id: null,
+        asaas_status: null,
+        matricula_debito_recorrente: 0,
+        asaas_subscription_id: null,
+        nome_completo: 'Anna Cardoso',
+        email: 'anna@test.com',
+        cpf: '12345678909',
+        telefone_whatsapp: '(11) 99999-8888',
+        plano_nome: 'Muay Thai Full',
+        periodicidade_meses: 1
+    };
+
+    const fatura91Manual = {
+        id: 91,
+        status: 'pago',
+        data_vencimento: '2099-01-15',
+        asaas_payment_id: null,
+        asaas_status: 'RECEIVED_MANUALLY'
+    };
+
+    const fatura92Online = {
+        id: 92,
+        status: 'pago',
+        data_vencimento: '2026-12-15',
+        asaas_payment_id: 'pay_real_asaas_92',
+        asaas_status: 'CONFIRMED'
+    };
+
+    MatriculaService.ensurePaymentSchema = async () => {};
+    notificationConfigService.dispatchEvent = () => Promise.resolve({ ok: true });
+    asaasService.criarOuBuscarCliente = async () => ({ id: 'cus_admin_test' });
+    asaasService.cancelarCobranca = async () => ({ deleted: true });
+    asaasService.cancelarAssinatura = async () => ({ deleted: true });
+    asaasService.pagarComCartao = async () => ({
+        id: 'pay_card_admin_90',
+        status: 'CONFIRMED',
+        creditCard: { creditCardBrand: 'MASTERCARD', creditCardNumber: '4242' }
+    });
+    asaasService.criarAssinaturaRecorrente = async () => ({
+        id: 'sub_admin_90',
+        status: 'ACTIVE',
+        firstPayment: { id: 'pay_sub_admin_90', status: 'CONFIRMED' },
+        creditCard: { creditCardBrand: 'VISA', creditCardNumber: '1111' }
+    });
+
+    pool.query = async (sql, params = []) => {
+        const upper = String(sql).toUpperCase();
+        if (upper.includes('FROM FATURAS F') && upper.includes('WHERE F.ID = ?')) {
+            return [[{ ...fatura90 }]];
+        }
+        if (upper.includes('SELECT ID, STATUS, DATA_VENCIMENTO, ASAAS_PAYMENT_ID, ASAAS_STATUS FROM FATURAS WHERE ID = ?')) {
+            const target = Number(params[0]);
+            if (target === 91) return [[{ ...fatura91Manual }]];
+            if (target === 92) return [[{ ...fatura92Online }]];
+            return [[]];
+        }
+        if (upper.includes('UPDATE FATURAS SET') && upper.includes("ASAAS_STATUS = 'CONFIRMED'")) {
+            faturaUpdates.push({ sql, params });
+            fatura90.status = 'pago';
+            fatura90.asaas_status = 'CONFIRMED';
+            fatura90.asaas_payment_id = params[1];
+            return [{ affectedRows: 1 }];
+        }
+        if (upper.includes('UPDATE FATURAS SET') && upper.includes('DATA_PAGAMENTO = NULL')) {
+            fatura91Manual.status = params[0];
+            fatura91Manual.asaas_status = null;
+            return [{ affectedRows: 1 }];
+        }
+        if (upper.includes('UPDATE MATRICULAS SET')) {
+            matriculaUpdates.push({ sql, params });
+            return [{ affectedRows: 1 }];
+        }
+        return [[]];
+    };
+
+    const secret = process.env.JWT_SECRET || 'test_secret';
+    const adminToken = jwt.sign({ id: 1, cargo: 'admin', nome: 'Admin' }, secret, { expiresIn: '1h' });
+    const recepToken = jwt.sign({ id: 2, cargo: 'recepcao', nome: 'Recepcao' }, secret, { expiresIn: '1h' });
+    const profToken = jwt.sign({ id: 3, cargo: 'professor', nome: 'Prof' }, secret, { expiresIn: '1h' });
+    const alunoToken = jwt.sign({ id: 80, aluno_id: 80, cargo: 'aluno', nome: 'Anna' }, secret, { expiresIn: '1h' });
+
+    const server = app.listen(0);
+    const { port } = server.address();
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+        // 1. RBAC de cobrança direta no cartão pelo Admin/Recepção
+        assert.equal((await fetch(`${baseUrl}/api/faturas/90/pagar-cartao`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 401);
+        assert.equal((await fetch(`${baseUrl}/api/faturas/90/pagar-cartao`, { method: 'POST', headers: { Authorization: `Bearer ${profToken}`, 'Content-Type': 'application/json' }, body: '{}' })).status, 403);
+        assert.equal((await fetch(`${baseUrl}/api/faturas/90/pagar-cartao`, { method: 'POST', headers: { Authorization: `Bearer ${alunoToken}`, 'Content-Type': 'application/json' }, body: '{}' })).status, 403);
+
+        // 2. Validação de dados obrigatórios do cartão
+        const invalidCardRes = await fetch(`${baseUrl}/api/faturas/90/pagar-cartao`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ nome_impresso: 'ANNA CARDOSO', numero_cartao: '123', mes_validade: '13', ano_validade: '2030', cvv: '123' })
+        });
+        assert.equal(invalidCardRes.status, 400);
+
+        // 3. Pagamento avulso aprovado via Asaas pela equipe (recepcao ou admin)
+        const payAvulsoRes = await fetch(`${baseUrl}/api/faturas/90/pagar-cartao`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${recepToken}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                nome_impresso: 'ANNA CARDOSO',
+                numero_cartao: '5555444433334242',
+                mes_validade: '08',
+                ano_validade: '2030',
+                cvv: '321',
+                debito_recorrente: false
+            })
+        });
+        assert.equal(payAvulsoRes.status, 200);
+        const payAvulsoBody = await payAvulsoRes.json();
+        assert.equal(payAvulsoBody.success, true);
+        assert.equal(payAvulsoBody.pago, true);
+        assert.equal(payAvulsoBody.origem_pagamento, 'online');
+        assert.equal(payAvulsoBody.debito_recorrente, false);
+        assert.equal(payAvulsoBody.detalhes.ultimos4, '4242');
+
+        // 4. Pagamento com ativação de Débito Recorrente (assinatura mensal)
+        fatura90.status = 'pendente';
+        fatura90.asaas_status = null;
+        fatura90.asaas_payment_id = null;
+        const payRecRes = await fetch(`${baseUrl}/api/faturas/90/pagar-cartao`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                nome_impresso: 'ANNA CARDOSO',
+                numero_cartao: '4111111111111111',
+                mes_validade: '09',
+                ano_validade: '2031',
+                cvv: '999',
+                debito_recorrente: true
+            })
+        });
+        assert.equal(payRecRes.status, 200);
+        const payRecBody = await payRecRes.json();
+        assert.equal(payRecBody.success, true);
+        assert.equal(payRecBody.debito_recorrente, true);
+        assert.equal(payRecBody.asaas_subscription_id, 'sub_admin_90');
+        assert.ok(matriculaUpdates.some((u) => String(u.sql).includes('debito_recorrente = 1')));
+
+        // 5. Reabertura de baixa manual: RBAC admin-only + proteção contra reabertura de pagamento online
+        assert.equal((await fetch(`${baseUrl}/api/faturas/91/reabrir`, { method: 'PATCH' })).status, 401);
+        assert.equal((await fetch(`${baseUrl}/api/faturas/91/reabrir`, { method: 'PATCH', headers: { Authorization: `Bearer ${recepToken}` } })).status, 403);
+        assert.equal((await fetch(`${baseUrl}/api/faturas/91/reabrir`, { method: 'PATCH', headers: { Authorization: `Bearer ${alunoToken}` } })).status, 403);
+
+        const blockOnlineRes = await fetch(`${baseUrl}/api/faturas/92/reabrir`, {
+            method: 'PATCH',
+            headers: { Authorization: `Bearer ${adminToken}` }
+        });
+        assert.equal(blockOnlineRes.status, 400);
+
+        const reabrirOkRes = await fetch(`${baseUrl}/api/faturas/91/reabrir`, {
+            method: 'PATCH',
+            headers: { Authorization: `Bearer ${adminToken}` }
+        });
+        assert.equal(reabrirOkRes.status, 200);
+        const reabrirOkBody = await reabrirOkRes.json();
+        assert.equal(reabrirOkBody.success, true);
+        assert.equal(reabrirOkBody.status, 'pendente');
+
+        // 6. Cache-Control no-cache para /js e /admin
+        const jsRes = await fetch(`${baseUrl}/js/planos.js`);
+        assert.equal(jsRes.status, 200);
+        assert.ok(String(jsRes.headers.get('cache-control') || '').includes('no-cache'));
+
+        const adminHtmlRes = await fetch(`${baseUrl}/admin`);
+        assert.equal(adminHtmlRes.status, 200);
+        assert.ok(String(adminHtmlRes.headers.get('cache-control') || '').includes('no-cache'));
+    } finally {
+        server.close();
+        pool.query = origPoolQuery;
+        MatriculaService.ensurePaymentSchema = origEnsureSchema;
+        asaasService.criarOuBuscarCliente = origCriarCliente;
+        asaasService.pagarComCartao = origPagarComCartao;
+        asaasService.criarAssinaturaRecorrente = origCriarAssinatura;
+        asaasService.cancelarCobranca = origCancelarCobranca;
+        asaasService.cancelarAssinatura = origCancelarAssinatura;
+        notificationConfigService.dispatchEvent = origDispatchEvent;
+    }
+
+    // 7. Contratos frontend (Dossiê 360° e Modal de Baixa abrem Asaas no Cartão de Crédito + cache-busting)
+    const planosJs = fs.readFileSync(path.join(__dirname, '../public/js/planos.js'), 'utf8');
+    const alunoDetJs = fs.readFileSync(path.join(__dirname, '../public/js/aluno-detalhes.js'), 'utf8');
+    const indexHtml = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+    const serverJs = fs.readFileSync(path.join(__dirname, '../server.js'), 'utf8');
+
+    assert.ok(planosJs.includes('baixa-cartao-asaas-box'));
+    assert.ok(planosJs.includes('asaas_cobranca'));
+    assert.ok(planosJs.includes('manual_maquininha'));
+    assert.ok(planosJs.includes("metodo_pagamento === 'cartao_credito' && modoCartao !== 'manual_maquininha'"));
+    assert.ok(planosJs.includes('submitCobrancaCartaoDireto'));
+    assert.ok(planosJs.includes('/pagar-cartao'));
+    assert.ok(planosJs.includes('reabrirFaturaManual'));
+    assert.ok(planosJs.includes('/reabrir'));
+    assert.ok(alunoDetJs.includes('PlanosModule.reabrirFaturaManual'));
+    assert.ok(alunoDetJs.includes('debitoRecorrente: Boolean(this.currentMatricula?.debito_recorrente)'));
+    assert.ok(indexHtml.includes('/js/aluno-detalhes.js?v=3.2'));
+    assert.ok(indexHtml.includes('/js/alunos.js?v=6.2'));
+    assert.ok(indexHtml.includes('/js/planos.js?v=5.2'));
+    assert.ok(serverJs.includes("'/js', '/css'"));
+    assert.doesNotThrow(() => new Function(planosJs), 'planos.js deve compilar sem erros de sintaxe');
+    assert.doesNotThrow(() => new Function(alunoDetJs), 'aluno-detalhes.js deve compilar sem erros de sintaxe');
+});
+
 test.after(async () => {
     try {
         await pool.end();

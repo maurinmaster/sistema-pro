@@ -549,7 +549,11 @@ const PlanosModule = {
                                     const tooltip = isGateway
                                         ? 'Pagamento confirmado automaticamente pelo Gateway Asaas'
                                         : 'Baixa manual registrada pela equipe';
-                                    return `<span class="fatura-origem-badge ${origemClass}" title="${tooltip}">${origemNome} • ${UI.escapeHtml(metodoLabel)}</span>`;
+                                    const isAdmin = String(window.AuthModule?.currentUser?.cargo || '').toLowerCase() === 'admin';
+                                    const reabrirBtn = (!isGateway && isAdmin)
+                                        ? `<button type="button" class="btn btn-secondary btn-sm" style="margin-left: 6px; padding: 3px 8px; font-size: 11px;" onclick="PlanosModule.reabrirFaturaManual(${safeFatId})" title="Desfazer baixa manual e reabrir cobrança">Reabrir</button>`
+                                        : '';
+                                    return `<span class="fatura-origem-badge ${origemClass}" title="${tooltip}">${origemNome} • ${UI.escapeHtml(metodoLabel)}</span>${reabrirBtn}`;
                                 })()}
                             `)}
                         </div>
@@ -575,11 +579,112 @@ const PlanosModule = {
         this.renderFaturas(filtered);
     },
 
+    ensureModalBaixaCardControls() {
+        const form = document.getElementById('form-fatura-baixa');
+        const metodoSelect = document.getElementById('baixa-metodo');
+        if (!form || !metodoSelect) return;
+
+        if (!document.getElementById('baixa-cartao-asaas-box')) {
+            const box = document.createElement('div');
+            box.id = 'baixa-cartao-asaas-box';
+            box.style.display = 'none';
+            box.style.marginBottom = '14px';
+            box.style.padding = '12px 14px';
+            box.style.borderRadius = '10px';
+            box.style.background = 'rgba(56, 189, 248, 0.08)';
+            box.style.border = '1px solid rgba(56, 189, 248, 0.35)';
+            box.innerHTML = `
+                <div style="font-size: 12px; font-weight: 800; color: #38bdf8; text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 8px;">
+                    Como deseja processar o Cartão de Crédito?
+                </div>
+                <label style="display: flex; align-items: flex-start; gap: 8px; cursor: pointer; margin-bottom: 10px;">
+                    <input type="radio" name="baixa-cartao-modo" value="asaas_cobranca" checked style="margin-top: 3px;">
+                    <div>
+                        <div style="font-size: 13px; font-weight: 700; color: var(--text-main);">Cobrar pelo Asaas (Link de pagamento ou Passar Cartão agora)</div>
+                        <div style="font-size: 11.5px; color: var(--text-muted);">Não marca como pago manualmente. Abre a cobrança oficial do Asaas.</div>
+                        <label style="display: flex; align-items: center; gap: 6px; margin-top: 7px; font-size: 12px; color: #34d399; font-weight: 600; cursor: pointer;">
+                            <input type="checkbox" id="baixa-cartao-debito-recorrente">
+                            <span>Ativar Débito Recorrente (assinatura mensal automática)</span>
+                        </label>
+                    </div>
+                </label>
+                <label style="display: flex; align-items: flex-start; gap: 8px; cursor: pointer; padding-top: 8px; border-top: 1px dashed rgba(148, 163, 184, 0.25);">
+                    <input type="radio" name="baixa-cartao-modo" value="manual_maquininha" style="margin-top: 3px;">
+                    <div>
+                        <div style="font-size: 12.5px; font-weight: 600; color: var(--text-main);">Já pago na maquininha física (Apenas registrar baixa manual)</div>
+                        <div style="font-size: 11px; color: var(--text-muted);">Use somente se o pagamento já foi aprovado fora do Asaas.</div>
+                    </div>
+                </label>
+            `;
+
+            const metodoGroup = metodoSelect.closest('.form-group');
+            if (metodoGroup && metodoGroup.parentNode) {
+                metodoGroup.insertAdjacentElement('afterend', box);
+            } else {
+                form.querySelector('.modal-body')?.appendChild(box);
+            }
+
+            if (!metodoSelect.dataset.baixaCardBound) {
+                metodoSelect.addEventListener('change', () => this.syncModalBaixaMode());
+                metodoSelect.dataset.baixaCardBound = '1';
+            }
+            box.querySelectorAll('input[name="baixa-cartao-modo"]').forEach((radio) => {
+                radio.addEventListener('change', () => this.syncModalBaixaMode());
+            });
+        }
+    },
+
+    syncModalBaixaMode() {
+        const metodo = document.getElementById('baixa-metodo')?.value || 'pix';
+        const box = document.getElementById('baixa-cartao-asaas-box');
+        const modo = document.querySelector('input[name="baixa-cartao-modo"]:checked')?.value || 'asaas_cobranca';
+        const valorInput = document.getElementById('baixa-valor-pago');
+        const obsInput = document.getElementById('baixa-obs');
+        const btn = document.getElementById('btn-confirmar-baixa');
+
+        const isCartao = metodo === 'cartao_credito';
+        const isAsaasFlow = isCartao && modo !== 'manual_maquininha';
+
+        if (box) box.style.display = isCartao ? 'block' : 'none';
+
+        if (valorInput) {
+            if (isAsaasFlow && this.selectedFaturaMeta?.valorOriginal !== undefined) {
+                valorInput.value = parseFloat(this.selectedFaturaMeta.valorOriginal).toFixed(2);
+            }
+            valorInput.disabled = isAsaasFlow;
+            const valorGroup = valorInput.closest('.form-group');
+            if (valorGroup) valorGroup.style.display = isAsaasFlow ? 'none' : '';
+        }
+
+        if (obsInput) {
+            const obsGroup = obsInput.closest('.form-group');
+            if (obsGroup) obsGroup.style.display = isAsaasFlow ? 'none' : '';
+        }
+
+        if (btn && !btn.disabled) {
+            if (isAsaasFlow) {
+                btn.textContent = 'Abrir Cobrança no Cartão (Asaas)';
+            } else if (isCartao) {
+                btn.textContent = 'Confirmar Baixa Manual';
+            } else {
+                btn.textContent = 'Confirmar Recebimento';
+            }
+        }
+    },
+
     // Modal de Baixa de Pagamento
-    openModalBaixa(faturaId, valorOriginal, alunoNome, competencia) {
+    openModalBaixa(faturaId, valorOriginal, alunoNome, competencia, options = {}) {
         this.selectedFaturaId = faturaId;
+        this.selectedFaturaMeta = {
+            valorOriginal: Number(valorOriginal) || 0,
+            alunoNome: alunoNome || 'Aluno',
+            competencia: competencia || '',
+            debitoRecorrente: Boolean(options?.debitoRecorrente)
+        };
         const modal = document.getElementById('modal-fatura-baixa');
         if (!modal) return;
+
+        this.ensureModalBaixaCardControls();
 
         document.getElementById('baixa-aluno-nome').textContent = alunoNome;
         document.getElementById('baixa-competencia').textContent = competencia;
@@ -588,6 +693,12 @@ const PlanosModule = {
         document.getElementById('baixa-metodo').value = 'pix';
         document.getElementById('baixa-obs').value = '';
 
+        const radioAsaas = document.querySelector('input[name="baixa-cartao-modo"][value="asaas_cobranca"]');
+        if (radioAsaas) radioAsaas.checked = true;
+        const chkRec = document.getElementById('baixa-cartao-debito-recorrente');
+        if (chkRec) chkRec.checked = Boolean(options?.debitoRecorrente);
+
+        this.syncModalBaixaMode();
         UI.openModal('modal-fatura-baixa');
     },
 
@@ -596,6 +707,15 @@ const PlanosModule = {
         if (!this.selectedFaturaId) return;
 
         const metodo_pagamento = document.getElementById('baixa-metodo').value;
+        const modoCartao = document.querySelector('input[name="baixa-cartao-modo"]:checked')?.value || 'asaas_cobranca';
+        if (metodo_pagamento === 'cartao_credito' && modoCartao !== 'manual_maquininha') {
+            const debitoRecorrente = Boolean(document.getElementById('baixa-cartao-debito-recorrente')?.checked);
+            const targetFaturaId = this.selectedFaturaId;
+            UI.closeModal('modal-fatura-baixa');
+            await this.abrirModalLinkCartao(targetFaturaId, { debitoRecorrente });
+            return;
+        }
+
         const valor_pago = parseFloat(document.getElementById('baixa-valor-pago').value);
         const observacoes = document.getElementById('baixa-obs').value.trim();
 
@@ -625,8 +745,8 @@ const PlanosModule = {
         } finally {
             if (btn) {
                 btn.disabled = false;
-                btn.textContent = 'Confirmar Recebimento';
             }
+            this.syncModalBaixaMode();
         }
     },
 
@@ -860,13 +980,13 @@ const PlanosModule = {
         modal.className = 'modal-overlay';
         modal.id = 'modal-link-cartao-asaas';
         modal.innerHTML = `
-            <div class="modal-box" style="max-width: 540px;">
+            <div class="modal-box" style="max-width: 560px;">
                 <div class="modal-header">
-                    <h3>Link de Pagamento no Cartão (Asaas)</h3>
+                    <h3>Cobrança no Cartão de Crédito (Asaas)</h3>
                     <button type="button" class="modal-close" onclick="UI.closeModal('modal-link-cartao-asaas')">&times;</button>
                 </div>
                 <div class="modal-body" id="modal-link-cartao-body">
-                    <div style="text-align: center; padding: 30px;"><div class="spinner"></div> Gerando link de pagamento...</div>
+                    <div style="text-align: center; padding: 30px;"><div class="spinner"></div> Preparando cobrança no Asaas...</div>
                 </div>
             </div>
         `;
@@ -874,7 +994,29 @@ const PlanosModule = {
         return modal;
     },
 
-    async abrirModalLinkCartao(faturaId, { autoSendWhatsapp = false, renovarLink = false, debitoRecorrente = undefined } = {}) {
+    switchModalCartaoTab(tab) {
+        const isDireto = tab === 'direto';
+        const btnLink = document.getElementById('btn-cartao-tab-link');
+        const btnDireto = document.getElementById('btn-cartao-tab-direto');
+        const paneLink = document.getElementById('cartao-asaas-pane-link');
+        const paneDireto = document.getElementById('cartao-asaas-pane-direto');
+
+        if (paneLink) paneLink.style.display = isDireto ? 'none' : 'block';
+        if (paneDireto) paneDireto.style.display = isDireto ? 'block' : 'none';
+
+        if (btnLink) {
+            btnLink.style.background = isDireto ? 'rgba(255,255,255,0.04)' : 'rgba(56, 189, 248, 0.18)';
+            btnLink.style.borderColor = isDireto ? 'var(--border-color)' : 'rgba(56, 189, 248, 0.5)';
+            btnLink.style.color = isDireto ? 'var(--text-muted)' : '#38bdf8';
+        }
+        if (btnDireto) {
+            btnDireto.style.background = isDireto ? 'rgba(16, 185, 129, 0.18)' : 'rgba(255,255,255,0.04)';
+            btnDireto.style.borderColor = isDireto ? 'rgba(16, 185, 129, 0.5)' : 'var(--border-color)';
+            btnDireto.style.color = isDireto ? '#34d399' : 'var(--text-muted)';
+        }
+    },
+
+    async abrirModalLinkCartao(faturaId, { autoSendWhatsapp = false, renovarLink = false, debitoRecorrente = undefined, initialTab = 'link' } = {}) {
         const safeFatId = Number(faturaId);
         if (!safeFatId) return;
 
@@ -884,7 +1026,7 @@ const PlanosModule = {
             bodyEl.innerHTML = `
                 <div style="text-align: center; padding: 28px 16px; color: var(--text-muted);">
                     <div class="spinner" style="margin: 0 auto 12px;"></div>
-                    <div>Gerando link seguro de pagamento no cartão (Asaas)...</div>
+                    <div>Gerando cobrança segura no cartão (Asaas)...</div>
                 </div>
             `;
         }
@@ -917,7 +1059,7 @@ const PlanosModule = {
 
             if (bodyEl) {
                 bodyEl.innerHTML = `
-                    <div style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.28); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px;">
+                    <div style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.28); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px;">
                         <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
                             <div style="font-weight: 700; color: var(--text-main); font-size: 14px;">${UI.escapeHtml(info.aluno_nome || 'Aluno')}</div>
                             <span style="font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: ${isRecorrente ? 'rgba(16, 185, 129, 0.16)' : 'rgba(148, 163, 184, 0.16)'}; color: ${isRecorrente ? '#34d399' : '#cbd5e1'};">
@@ -930,45 +1072,108 @@ const PlanosModule = {
                         <div style="font-size: 16px; font-weight: 800; color: #38bdf8; margin-top: 6px;">${valorFmt}</div>
                     </div>
 
-                    <div class="form-group" style="margin-bottom: 12px;">
-                        <label style="font-size: 12px; font-weight: 700;">Link de Pagamento no Cartão</label>
-                        <div style="display: flex; gap: 8px; align-items: center;">
-                            <input type="text" id="link-cartao-url-input" class="form-input" readonly value="${UI.escapeHtml(safeInvoiceUrl || info.asaas_invoice_url || '')}" style="flex: 1;">
-                            <button type="button" class="btn btn-secondary btn-sm" onclick="PlanosModule.copiarLinkCartao()">Copiar Link</button>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px;">
+                        <button type="button" id="btn-cartao-tab-link" class="btn btn-sm" style="justify-content: center; font-weight: 700; border: 1px solid rgba(56, 189, 248, 0.5);" onclick="PlanosModule.switchModalCartaoTab('link')">
+                            Enviar Link / Checkout (Asaas)
+                        </button>
+                        <button type="button" id="btn-cartao-tab-direto" class="btn btn-sm" style="justify-content: center; font-weight: 700; border: 1px solid var(--border-color);" onclick="PlanosModule.switchModalCartaoTab('direto')">
+                            Passar Cartão Agora (Asaas)
+                        </button>
+                    </div>
+
+                    <div id="cartao-asaas-pane-link">
+                        <div class="form-group" style="margin-bottom: 12px;">
+                            <label style="font-size: 12px; font-weight: 700;">Link de Pagamento no Cartão</label>
+                            <div style="display: flex; gap: 8px; align-items: center;">
+                                <input type="text" id="link-cartao-url-input" class="form-input" readonly value="${UI.escapeHtml(safeInvoiceUrl || info.asaas_invoice_url || '')}" style="flex: 1;">
+                                <button type="button" class="btn btn-secondary btn-sm" onclick="PlanosModule.copiarLinkCartao()">Copiar Link</button>
+                            </div>
+                        </div>
+
+                        <div class="form-group" style="margin-bottom: 14px;">
+                            <label for="link-cartao-mensagem-input" style="font-size: 12px; font-weight: 700;">Mensagem para o Aluno (WhatsApp)</label>
+                            <textarea id="link-cartao-mensagem-input" class="form-input" rows="4" style="resize: vertical; font-size: 12.5px;">${UI.escapeHtml(info.mensagem_whatsapp || '')}</textarea>
+                        </div>
+
+                        <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: space-between; align-items: center;">
+                            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                                <button type="button" class="btn btn-success btn-sm" id="btn-enviar-link-cartao-wa" onclick="PlanosModule.enviarLinkCartaoWhatsapp(${safeFatId})">
+                                    Enviar via WhatsApp
+                                </button>
+                                ${safeWhatsappUrl ? `
+                                    <a href="${safeWhatsappUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" style="text-decoration: none;">
+                                        Abrir WhatsApp Web
+                                    </a>
+                                ` : ''}
+                                ${safeInvoiceUrl ? `
+                                    <a href="${safeInvoiceUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" style="text-decoration: none;">
+                                        Abrir Checkout
+                                    </a>
+                                ` : ''}
+                            </div>
+                            <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                                <button type="button" class="btn btn-secondary btn-sm" onclick="PlanosModule.abrirModalLinkCartao(${safeFatId}, { renovarLink: true, debitoRecorrente: ${!isRecorrente} })">
+                                    ${isRecorrente ? 'Mudar p/ Avulso' : 'Ativar Recorrente'}
+                                </button>
+                                <button type="button" class="btn btn-secondary btn-sm" onclick="PlanosModule.abrirModalLinkCartao(${safeFatId}, { renovarLink: true, debitoRecorrente: ${isRecorrente} })">
+                                    Novo Link
+                                </button>
+                            </div>
                         </div>
                     </div>
 
-                    <div class="form-group" style="margin-bottom: 14px;">
-                        <label for="link-cartao-mensagem-input" style="font-size: 12px; font-weight: 700;">Mensagem para o Aluno (WhatsApp)</label>
-                        <textarea id="link-cartao-mensagem-input" class="form-input" rows="5" style="resize: vertical; font-size: 12.5px;">${UI.escapeHtml(info.mensagem_whatsapp || '')}</textarea>
-                    </div>
-
-                    <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: space-between; align-items: center;">
-                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                            <button type="button" class="btn btn-success btn-sm" id="btn-enviar-link-cartao-wa" onclick="PlanosModule.enviarLinkCartaoWhatsapp(${safeFatId})">
-                                Enviar via WhatsApp
-                            </button>
-                            ${safeWhatsappUrl ? `
-                                <a href="${safeWhatsappUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" style="text-decoration: none;">
-                                    Abrir WhatsApp Web
-                                </a>
-                            ` : ''}
-                            ${safeInvoiceUrl ? `
-                                <a href="${safeInvoiceUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" style="text-decoration: none;">
-                                    Abrir Checkout
-                                </a>
-                            ` : ''}
-                        </div>
-                        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                            <button type="button" class="btn btn-secondary btn-sm" onclick="PlanosModule.abrirModalLinkCartao(${safeFatId}, { renovarLink: true, debitoRecorrente: ${!isRecorrente} })">
-                                ${isRecorrente ? 'Mudar p/ Avulso' : 'Ativar Recorrente'}
-                            </button>
-                            <button type="button" class="btn btn-secondary btn-sm" onclick="PlanosModule.abrirModalLinkCartao(${safeFatId}, { renovarLink: true, debitoRecorrente: ${isRecorrente} })">
-                                Novo Link
-                            </button>
-                        </div>
+                    <div id="cartao-asaas-pane-direto" style="display: none;">
+                        <form id="form-admin-cartao-asaas" onsubmit="PlanosModule.submitCobrancaCartaoDireto(event, ${safeFatId})">
+                            <div class="form-group" style="margin-bottom: 10px;">
+                                <label for="admin-card-nome" style="font-size: 12px; font-weight: 700;">Nome Impresso no Cartão <span class="required">*</span></label>
+                                <input type="text" id="admin-card-nome" class="form-input" placeholder="Como está no cartão" autocomplete="off" required>
+                            </div>
+                            <div class="form-group" style="margin-bottom: 10px;">
+                                <label for="admin-card-numero" style="font-size: 12px; font-weight: 700;">Número do Cartão <span class="required">*</span></label>
+                                <input type="text" id="admin-card-numero" class="form-input" inputmode="numeric" maxlength="23" placeholder="0000 0000 0000 0000" autocomplete="off" required>
+                            </div>
+                            <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 10px;">
+                                <div class="form-group" style="margin: 0;">
+                                    <label for="admin-card-mes" style="font-size: 12px; font-weight: 700;">Mês (MM) <span class="required">*</span></label>
+                                    <input type="text" id="admin-card-mes" class="form-input" inputmode="numeric" maxlength="2" placeholder="08" autocomplete="off" required>
+                                </div>
+                                <div class="form-group" style="margin: 0;">
+                                    <label for="admin-card-ano" style="font-size: 12px; font-weight: 700;">Ano (AAAA) <span class="required">*</span></label>
+                                    <input type="text" id="admin-card-ano" class="form-input" inputmode="numeric" maxlength="4" placeholder="2030" autocomplete="off" required>
+                                </div>
+                                <div class="form-group" style="margin: 0;">
+                                    <label for="admin-card-cvv" style="font-size: 12px; font-weight: 700;">CVV <span class="required">*</span></label>
+                                    <input type="password" id="admin-card-cvv" class="form-input" inputmode="numeric" maxlength="4" placeholder="123" autocomplete="off" required>
+                                </div>
+                            </div>
+                            <div style="display: grid; grid-template-columns: 1.4fr 1fr 0.7fr; gap: 8px; margin-bottom: 10px;">
+                                <div class="form-group" style="margin: 0;">
+                                    <label for="admin-card-cpf" style="font-size: 11.5px; font-weight: 700;">CPF do Titular (Opcional)</label>
+                                    <input type="text" id="admin-card-cpf" class="form-input" inputmode="numeric" maxlength="18" placeholder="Usa o do aluno se vazio" autocomplete="off">
+                                </div>
+                                <div class="form-group" style="margin: 0;">
+                                    <label for="admin-card-cep" style="font-size: 11.5px; font-weight: 700;">CEP (Opcional)</label>
+                                    <input type="text" id="admin-card-cep" class="form-input" inputmode="numeric" maxlength="10" placeholder="01001-000" autocomplete="off">
+                                </div>
+                                <div class="form-group" style="margin: 0;">
+                                    <label for="admin-card-num-end" style="font-size: 11.5px; font-weight: 700;">Nº (Opc.)</label>
+                                    <input type="text" id="admin-card-num-end" class="form-input" maxlength="12" placeholder="S/N" autocomplete="off">
+                                </div>
+                            </div>
+                            <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #34d399; font-weight: 600; cursor: pointer; margin-bottom: 14px;">
+                                <input type="checkbox" id="admin-card-recorrente" ${isRecorrente ? 'checked' : ''}>
+                                <span>Ativar Débito Recorrente (assinatura mensal automática no cartão)</span>
+                            </label>
+                            <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                                <button type="button" class="btn btn-secondary btn-sm" onclick="UI.closeModal('modal-link-cartao-asaas')">Cancelar</button>
+                                <button type="submit" id="btn-admin-cobrar-cartao" class="btn btn-success btn-sm">
+                                    Cobrar ${valorFmt} no Cartão via Asaas
+                                </button>
+                            </div>
+                        </form>
                     </div>
                 `;
+                this.switchModalCartaoTab(initialTab);
             }
 
             await this.loadFaturas();
@@ -976,15 +1181,99 @@ const PlanosModule = {
                 AlunoDetalhesModule.openDossier(AlunoDetalhesModule.currentAlunoId);
             }
         } catch (err) {
-            UI.showToast(err.message || 'Erro ao gerar link de pagamento no cartão.', 'error');
+            UI.showToast(err.message || 'Erro ao gerar cobrança no cartão.', 'error');
             if (bodyEl) {
                 bodyEl.innerHTML = `
                     <div style="text-align: center; padding: 20px; color: #fca5a5;">
-                        <p style="margin-bottom: 14px;">${UI.escapeHtml(err.message || 'Falha ao gerar link no cartão.')}</p>
+                        <p style="margin-bottom: 14px;">${UI.escapeHtml(err.message || 'Falha ao gerar cobrança no cartão.')}</p>
                         <button type="button" class="btn btn-primary btn-sm" onclick="PlanosModule.abrirModalLinkCartao(${safeFatId})">Tentar Novamente</button>
                     </div>
                 `;
             }
+        }
+    },
+
+    async submitCobrancaCartaoDireto(e, faturaId) {
+        e.preventDefault();
+        const safeFatId = Number(faturaId);
+        if (!safeFatId) return;
+
+        const nome_impresso = (document.getElementById('admin-card-nome')?.value || '').trim();
+        const numero_cartao = (document.getElementById('admin-card-numero')?.value || '').replace(/\D/g, '');
+        const mes_validade = (document.getElementById('admin-card-mes')?.value || '').replace(/\D/g, '');
+        const ano_validade = (document.getElementById('admin-card-ano')?.value || '').replace(/\D/g, '');
+        const cvv = (document.getElementById('admin-card-cvv')?.value || '').replace(/\D/g, '');
+        const cpf_titular = (document.getElementById('admin-card-cpf')?.value || '').replace(/\D/g, '');
+        const cep_titular = (document.getElementById('admin-card-cep')?.value || '').replace(/\D/g, '');
+        const numero_endereco = (document.getElementById('admin-card-num-end')?.value || '').trim();
+        const debito_recorrente = Boolean(document.getElementById('admin-card-recorrente')?.checked);
+
+        if (!nome_impresso || numero_cartao.length < 13 || numero_cartao.length > 19) {
+            UI.showToast('Informe o nome impresso e um número de cartão válido.', 'warning');
+            return;
+        }
+        const mesNum = parseInt(mes_validade, 10);
+        if (!mesNum || mesNum < 1 || mesNum > 12 || (ano_validade.length !== 2 && ano_validade.length !== 4)) {
+            UI.showToast('Informe a validade do cartão corretamente (MM / AAAA).', 'warning');
+            return;
+        }
+        if (cvv.length < 3 || cvv.length > 4) {
+            UI.showToast('Informe o CVV do cartão (3 ou 4 dígitos).', 'warning');
+            return;
+        }
+
+        const btn = document.getElementById('btn-admin-cobrar-cartao');
+        const originalText = btn ? btn.textContent : 'Cobrar no Cartão via Asaas';
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = `<div class="spinner"></div> Processando no Asaas...`;
+        }
+
+        try {
+            const res = await API.post(`/faturas/${safeFatId}/pagar-cartao`, {
+                nome_impresso,
+                numero_cartao,
+                mes_validade: String(mesNum).padStart(2, '0'),
+                ano_validade: ano_validade.length === 2 ? `20${ano_validade}` : ano_validade,
+                cvv,
+                ...(cpf_titular ? { cpf_titular } : {}),
+                ...(cep_titular ? { cep_titular } : {}),
+                ...(numero_endereco ? { numero_endereco } : {}),
+                debito_recorrente
+            });
+
+            UI.showToast(res.message || 'Pagamento aprovado no Asaas!', 'success');
+            UI.closeModal('modal-link-cartao-asaas');
+            await this.loadFaturas();
+            if (window.AlunoDetalhesModule && AlunoDetalhesModule.currentAlunoId) {
+                AlunoDetalhesModule.openDossier(AlunoDetalhesModule.currentAlunoId);
+            }
+        } catch (err) {
+            UI.showToast(err.message || 'Pagamento recusado no cartão.', 'error');
+        } finally {
+            if (btn) {
+                btn.disabled = false;
+                btn.textContent = originalText;
+            }
+        }
+    },
+
+    async reabrirFaturaManual(faturaId) {
+        const safeFatId = Number(faturaId);
+        if (!safeFatId) return;
+        if (!confirm('Deseja desfazer esta baixa manual e reabrir a fatura para cobrança?')) {
+            return;
+        }
+
+        try {
+            const res = await API.patch(`/faturas/${safeFatId}/reabrir`, {});
+            UI.showToast(res.message || 'Fatura reaberta para cobrança!', 'success');
+            await this.loadFaturas();
+            if (window.AlunoDetalhesModule && AlunoDetalhesModule.currentAlunoId) {
+                AlunoDetalhesModule.openDossier(AlunoDetalhesModule.currentAlunoId);
+            }
+        } catch (err) {
+            UI.showToast(err.message || 'Erro ao reabrir fatura.', 'error');
         }
     },
 
