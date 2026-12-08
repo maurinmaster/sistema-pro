@@ -19,7 +19,8 @@ const conquistasService = require('../services/conquistasService');
 const { guiaInterativoConfigService, GUIA_INTERATIVO_URL } = require('../services/guiaInterativoConfigService');
 const { arenaCombatService, ARENA_URL } = require('../services/arenaCombatService');
 const { authenticateToken, createRateLimiter, isTokenRevoked } = require('../middlewares/auth');
-const { hasValidImageSignature, validatePhoneInput } = require('../services/domainRules');
+const { hasValidImageSignature, validatePhoneInput, parseDueDay, normalizePaymentMethod, PAYMENT_METHOD_LABELS } = require('../services/domainRules');
+const MatriculaService = require('../services/matriculaService');
 const { persistUploadedFile, removeUploadedFile, resolveOrRestoreUpload } = require('../services/uploadStorage');
 
 /**
@@ -286,8 +287,10 @@ router.get('/meu-painel', optionalAuth, async (req, res) => {
         }
 
         // 2. Plano Contratado e Matrícula Ativa
+        await MatriculaService.ensurePaymentSchema(pool);
         const [matriculas] = await pool.query(`
             SELECT m.id AS matricula_id, m.status AS matricula_status, m.data_inicio, m.data_fim, m.valor_acordado,
+                   m.dia_vencimento, m.forma_pagamento_preferida,
                    p.id AS plano_id, p.nome AS plano_nome, p.descricao AS plano_descricao,
                    p.periodicidade_meses, p.limite_checkins_semana,
                    DATEDIFF(m.data_fim, CURDATE()) AS dias_restantes
@@ -304,7 +307,7 @@ router.get('/meu-painel', optionalAuth, async (req, res) => {
         const [faturasAluno] = await pool.query(`
             SELECT f.id, f.matricula_id, f.aluno_id, f.competencia, f.valor_original, f.valor_desconto, f.valor_pago,
                    f.data_vencimento, f.data_pagamento, f.metodo_pagamento, f.status,
-                   f.asaas_payment_id, f.asaas_invoice_url, f.asaas_pix_qrcode, f.asaas_pix_copia_cola, f.asaas_status,
+                   f.asaas_payment_id, f.asaas_invoice_url, f.asaas_pix_qrcode, f.asaas_pix_copia_cola, f.asaas_billing_type, f.asaas_status,
                    p.nome AS plano_nome,
                    CASE 
                        WHEN f.status = 'atrasado' OR (f.status = 'pendente' AND f.data_vencimento < CURDATE()) THEN 1 
@@ -1048,12 +1051,16 @@ router.get('/meu-painel', optionalAuth, async (req, res) => {
             },
             plano: plano ? {
                 matricula_id: plano.matricula_id,
+                plano_id: plano.plano_id,
                 nome: plano.plano_nome,
                 descricao: plano.plano_descricao,
                 status: plano.matricula_status,
                 data_inicio: plano.data_inicio,
                 data_fim: plano.data_fim,
                 dias_restantes: plano.dias_restantes,
+                dia_vencimento: plano.dia_vencimento || null,
+                forma_pagamento_preferida: plano.forma_pagamento_preferida || 'pix',
+                forma_pagamento_label: PAYMENT_METHOD_LABELS[plano.forma_pagamento_preferida || 'pix'] || 'PIX',
                 valor_mensal: Number(plano.valor_acordado),
                 limite_semana: plano.limite_checkins_semana ? `${plano.limite_checkins_semana}x/sem` : 'Livre',
                 status_financeiro: statusFinanceiro,
@@ -1072,6 +1079,7 @@ router.get('/meu-painel', optionalAuth, async (req, res) => {
                     asaas_invoice_url: faturaAberta.asaas_invoice_url,
                     asaas_pix_qrcode: faturaAberta.asaas_pix_qrcode,
                     asaas_pix_copia_cola: faturaAberta.asaas_pix_copia_cola,
+                    asaas_billing_type: faturaAberta.asaas_billing_type || null,
                     asaas_status: faturaAberta.asaas_status
                 } : null,
                 faturas: faturasAluno.map(f => ({
@@ -1087,7 +1095,8 @@ router.get('/meu-painel', optionalAuth, async (req, res) => {
                     em_atraso: Boolean(f.em_atraso),
                     dias_atraso: Math.max(0, f.dias_atraso || 0),
                     asaas_invoice_url: f.asaas_invoice_url,
-                    asaas_pix_copia_cola: f.asaas_pix_copia_cola
+                    asaas_pix_copia_cola: f.asaas_pix_copia_cola,
+                    asaas_billing_type: f.asaas_billing_type || null
                 }))
             } : null,
             frequencia: {
@@ -1855,11 +1864,14 @@ router.get('/historico-financeiro', optionalAuth, async (req, res) => {
             return res.status(req.user ? 400 : 401).json({ success: false, error: 'Aluno não identificado.' });
         }
 
+        await MatriculaService.ensurePaymentSchema(pool);
+
         // 1. Faturas de Mensalidades
         const [faturas] = await pool.query(`
             SELECT f.id, f.matricula_id, f.aluno_id, f.competencia, f.valor_original, f.valor_desconto, f.valor_pago,
                    f.data_vencimento, f.data_pagamento, f.metodo_pagamento, f.status,
-                   f.asaas_payment_id, f.asaas_invoice_url, f.asaas_pix_qrcode, f.asaas_pix_copia_cola, f.asaas_status,
+                   f.asaas_payment_id, f.asaas_invoice_url, f.asaas_pix_qrcode, f.asaas_pix_copia_cola, f.asaas_billing_type, f.asaas_status,
+                   m.forma_pagamento_preferida,
                    p.nome AS plano_nome,
                    CASE 
                        WHEN f.status = 'atrasado' OR (f.status = 'pendente' AND f.data_vencimento < CURDATE()) THEN 1 
@@ -1931,7 +1943,9 @@ router.get('/historico-financeiro', optionalAuth, async (req, res) => {
                 asaas_payment_id: f.asaas_payment_id,
                 asaas_invoice_url: f.asaas_invoice_url,
                 asaas_pix_qrcode: f.asaas_pix_qrcode,
-                asaas_pix_copia_cola: f.asaas_pix_copia_cola
+                asaas_pix_copia_cola: f.asaas_pix_copia_cola,
+                asaas_billing_type: f.asaas_billing_type || null,
+                forma_pagamento_preferida: f.forma_pagamento_preferida || null
             });
         }
 
@@ -2015,6 +2029,213 @@ router.get('/historico-financeiro', optionalAuth, async (req, res) => {
 });
 
 /**
+ * GET /api/aluno/planos-disponiveis
+ * Lista os planos comerciais ativos e a matrícula/fatura atual do aluno autenticado
+ */
+router.get('/planos-disponiveis', authenticateToken, async (req, res) => {
+    try {
+        const alunoId = resolvePortalAlunoId(req);
+        if (!alunoId) {
+            return res.status(req.user ? 400 : 401).json({ success: false, error: 'Aluno não identificado.' });
+        }
+
+        await MatriculaService.ensurePaymentSchema(pool);
+
+        const [planos] = await pool.query(`
+            SELECT
+                p.id, p.nome, p.descricao, p.valor_mensal, p.periodicidade_meses,
+                p.limite_checkins_semana, p.tolerancia_inadimplencia_dias,
+                GROUP_CONCAT(DISTINCT m.nome ORDER BY m.nome SEPARATOR ', ') AS modalidades_nomes
+            FROM planos p
+            LEFT JOIN planos_modalidades pm ON pm.plano_id = p.id
+            LEFT JOIN modalidades m ON m.id = pm.modalidade_id
+            WHERE p.ativo = 1
+            GROUP BY p.id
+            ORDER BY p.valor_mensal ASC, p.id ASC
+        `);
+
+        const [mats] = await pool.query(`
+            SELECT m.id, m.plano_id, m.status, m.dia_vencimento, m.valor_acordado, m.forma_pagamento_preferida,
+                   p.nome AS plano_nome
+            FROM matriculas m
+            JOIN planos p ON p.id = m.plano_id
+            WHERE m.aluno_id = ? AND m.status IN ('ativa', 'trancada')
+            ORDER BY (m.status = 'ativa') DESC, m.id DESC
+            LIMIT 1
+        `, [alunoId]);
+
+        const [fats] = await pool.query(`
+            SELECT id, status, valor_original
+            FROM faturas
+            WHERE aluno_id = ? AND status IN ('pendente', 'atrasado')
+            ORDER BY id DESC
+            LIMIT 1
+        `, [alunoId]);
+
+        res.json({
+            success: true,
+            data: {
+                planos: planos.map((p) => ({
+                    ...p,
+                    valor_mensal: Number(p.valor_mensal || 0)
+                })),
+                matricula_atual: mats.length > 0 ? {
+                    ...mats[0],
+                    valor_acordado: Number(mats[0].valor_acordado || 0),
+                    forma_pagamento_preferida: mats[0].forma_pagamento_preferida || 'pix'
+                } : null,
+                fatura_aberta_id: fats.length > 0 ? fats[0].id : null
+            }
+        });
+    } catch (err) {
+        console.error('Erro ao listar planos disponíveis para o aluno:', err);
+        res.status(500).json({ success: false, error: 'Erro interno ao consultar planos disponíveis.' });
+    }
+});
+
+/**
+ * POST /api/aluno/contratar-plano
+ * Permite que o próprio aluno contrate/altere plano comercial e escolha sua forma de pagamento
+ */
+router.post('/contratar-plano', authenticateToken, async (req, res) => {
+    const conn = await pool.getConnection();
+    let committed = false;
+    try {
+        const alunoId = resolvePortalAlunoId(req);
+        if (!alunoId) {
+            return res.status(req.user ? 400 : 401).json({ success: false, error: 'Aluno não identificado.' });
+        }
+
+        const { plano_id, forma_pagamento, dia_vencimento } = req.body || {};
+        const planoIdNum = parseInt(plano_id, 10);
+        if (!Number.isInteger(planoIdNum) || planoIdNum <= 0) {
+            return res.status(400).json({ success: false, error: 'Selecione um plano comercial válido.' });
+        }
+
+        const payCheck = normalizePaymentMethod(forma_pagamento, { defaultMethod: 'pix' });
+        if (!payCheck.valid) {
+            return res.status(400).json({ success: false, error: payCheck.error });
+        }
+
+        const dueCheck = parseDueDay(dia_vencimento || new Date().getDate());
+        if (!dueCheck.valid) {
+            return res.status(400).json({ success: false, error: dueCheck.error });
+        }
+
+        await conn.beginTransaction();
+        await MatriculaService.ensurePaymentSchema(conn);
+
+        const [alunosRows] = await conn.query(
+            `SELECT id, nome_completo FROM alunos WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+            [alunoId]
+        );
+        if (alunosRows.length === 0) {
+            await conn.rollback();
+            return res.status(404).json({ success: false, error: 'Aluno não encontrado.' });
+        }
+
+        // Preço e elegibilidade sempre vêm do banco (nunca confia em valor_acordado do cliente)
+        const [planRows] = await conn.query(
+            `SELECT id, nome, valor_mensal FROM planos WHERE id = ? AND ativo = 1 LIMIT 1`,
+            [planoIdNum]
+        );
+        if (planRows.length === 0) {
+            await conn.rollback();
+            return res.status(404).json({ success: false, error: 'Plano selecionado não encontrado ou inativo.' });
+        }
+        const plano = planRows[0];
+
+        const [activeMats] = await conn.query(
+            `SELECT id, plano_id, dia_vencimento, valor_acordado
+             FROM matriculas
+             WHERE aluno_id = ? AND status = 'ativa'
+             ORDER BY id DESC LIMIT 1`,
+            [alunoId]
+        );
+
+        if (activeMats.length > 0 && Number(activeMats[0].plano_id) === Number(plano.id)) {
+            const currentMat = activeMats[0];
+            await conn.query(
+                `UPDATE matriculas SET forma_pagamento_preferida = ?, dia_vencimento = ? WHERE id = ?`,
+                [payCheck.value, dueCheck.value, currentMat.id]
+            );
+            const [openFats] = await conn.query(
+                `SELECT id FROM faturas WHERE aluno_id = ? AND status IN ('pendente', 'atrasado') ORDER BY id DESC LIMIT 1`,
+                [alunoId]
+            );
+            await conn.commit();
+            committed = true;
+
+            return res.json({
+                success: true,
+                message: 'Forma de pagamento do plano atualizada com sucesso!',
+                data: {
+                    matricula_id: currentMat.id,
+                    plano_id: plano.id,
+                    plano_nome: plano.nome,
+                    valor_mensal: Number(currentMat.valor_acordado || plano.valor_mensal),
+                    dia_vencimento: dueCheck.value,
+                    forma_pagamento: payCheck.value,
+                    forma_pagamento_label: payCheck.label,
+                    fatura_id: openFats.length > 0 ? openFats[0].id : null
+                }
+            });
+        }
+
+        const enrollResult = await MatriculaService.createEnrollmentWithInvoice(conn, {
+            alunoId,
+            planoId: plano.id,
+            diaVencimento: dueCheck.value,
+            valorAcordado: null,
+            formaPagamento: payCheck.value,
+            dueDateMode: 'keep_current_month'
+        });
+
+        await conn.commit();
+        committed = true;
+
+        try {
+            Promise.resolve(
+                notificationConfigService.dispatchEvent('matricula_confirmada', {
+                    alunoId: Number(alunoId),
+                    variables: { dia_vencimento: String(dueCheck.value) },
+                    detalhes: [
+                        { label: 'Plano', value: plano.nome },
+                        { label: 'Forma de Pagamento', value: payCheck.label },
+                        { label: 'Dia de Vencimento', value: `Todo dia ${dueCheck.value}` }
+                    ]
+                })
+            ).catch(() => {});
+        } catch {
+            // ignore notification errors post-commit
+        }
+
+        res.status(201).json({
+            success: true,
+            message: `Plano "${plano.nome}" contratado com sucesso!`,
+            data: {
+                matricula_id: enrollResult.matriculaId,
+                plano_id: plano.id,
+                plano_nome: plano.nome,
+                valor_mensal: Number(plano.valor_mensal),
+                dia_vencimento: dueCheck.value,
+                forma_pagamento: payCheck.value,
+                forma_pagamento_label: payCheck.label,
+                fatura_id: enrollResult.faturaId || null
+            }
+        });
+    } catch (err) {
+        if (!committed) {
+            await conn.rollback().catch(() => {});
+        }
+        console.error('Erro ao contratar plano pelo portal do aluno:', err);
+        res.status(500).json({ success: false, error: 'Erro interno ao registrar contratação do plano.' });
+    } finally {
+        conn.release();
+    }
+});
+
+/**
  * POST /api/aluno/faturas/:id/gerar-asaas
  * Gera ou recupera cobrança PIX/Boleto/Cartão no Asaas para uma fatura de mensalidade
  */
@@ -2030,11 +2251,17 @@ router.post('/faturas/:id/gerar-asaas', optionalAuth, async (req, res) => {
             return res.status(400).json({ success: false, error: 'ID da fatura inválido.' });
         }
 
+        await MatriculaService.ensurePaymentSchema(pool);
+
+        const rawBilling = String(req.body?.billing_type || 'PIX').trim().toUpperCase();
+        const allowedBilling = new Set(['PIX', 'BOLETO', 'CREDIT_CARD', 'UNDEFINED']);
+        const billingType = allowedBilling.has(rawBilling) ? rawBilling : 'PIX';
+
         // Busca a fatura e valida propriedade estrita do aluno
         const [faturas] = await pool.query(`
             SELECT f.id, f.aluno_id, f.competencia, f.valor_original, f.data_vencimento, f.status,
                    f.asaas_customer_id, f.asaas_payment_id, f.asaas_invoice_url, f.asaas_pix_qrcode,
-                   f.asaas_pix_copia_cola, f.asaas_status,
+                   f.asaas_pix_copia_cola, f.asaas_billing_type, f.asaas_status,
                    a.nome_completo, a.email, a.cpf, a.telefone_whatsapp,
                    p.nome AS plano_nome
             FROM faturas f
@@ -2054,8 +2281,18 @@ router.post('/faturas/:id/gerar-asaas', optionalAuth, async (req, res) => {
             return res.status(400).json({ success: false, error: 'Esta fatura já se encontra quitada.' });
         }
 
-        // Se já possui cobrança ativa e QR Code gerado, retorna imediatamente
-        if (fat.asaas_payment_id && fat.asaas_pix_copia_cola) {
+        const currentBilling = String(fat.asaas_billing_type || 'PIX').trim().toUpperCase();
+        const canReuseExisting = (
+            fat.asaas_payment_id &&
+            currentBilling === billingType &&
+            (
+                (billingType === 'PIX' && fat.asaas_pix_copia_cola) ||
+                (billingType !== 'PIX' && fat.asaas_invoice_url)
+            )
+        );
+
+        // Se já possui cobrança ativa compatível com o método solicitado, retorna imediatamente
+        if (canReuseExisting) {
             return res.json({
                 success: true,
                 message: 'Cobrança pronta para pagamento.',
@@ -2069,6 +2306,7 @@ router.post('/faturas/:id/gerar-asaas', optionalAuth, async (req, res) => {
                     asaas_invoice_url: fat.asaas_invoice_url,
                     asaas_pix_qrcode: fat.asaas_pix_qrcode,
                     asaas_pix_copia_cola: fat.asaas_pix_copia_cola,
+                    asaas_billing_type: currentBilling,
                     asaas_status: fat.asaas_status,
                     is_mock: String(fat.asaas_payment_id).startsWith('pay_mock_')
                 }
@@ -2082,6 +2320,12 @@ router.post('/faturas/:id/gerar-asaas', optionalAuth, async (req, res) => {
             referenciaId: fat.id,
             origemRota: '/api/aluno/faturas/:id/gerar-asaas'
         };
+
+        // Se havia uma cobrança anterior de outro método, cancela no Asaas antes de gerar a nova
+        if (fat.asaas_payment_id && currentBilling !== billingType) {
+            await asaasService.cancelarCobranca(fat.asaas_payment_id, { context: asaasContext }).catch(() => {});
+        }
+
         const customer = await asaasService.criarOuBuscarCliente({
             nome: fat.nome_completo,
             email: fat.email,
@@ -2100,14 +2344,14 @@ router.post('/faturas/:id/gerar-asaas', optionalAuth, async (req, res) => {
             dueDate = prox.toISOString().split('T')[0];
         }
 
-        // Gera a cobrança Pix no Asaas
+        // Gera a cobrança no Asaas conforme o tipo solicitado
         const cobranca = await asaasService.criarCobranca({
             customerId: customer.id,
             valor: Number(fat.valor_original),
             vencimento: dueDate,
             descricao: `Mensalidade ${fat.competencia} - ${fat.plano_nome} (PRO COMBATE)`,
             externalReference: `fatura_${fat.id}_aluno_${fat.aluno_id}`,
-            billingType: 'PIX',
+            billingType,
             context: asaasContext
         });
 
@@ -2122,6 +2366,7 @@ router.post('/faturas/:id/gerar-asaas', optionalAuth, async (req, res) => {
                 asaas_invoice_url = ?,
                 asaas_pix_qrcode = ?,
                 asaas_pix_copia_cola = ?,
+                asaas_billing_type = ?,
                 asaas_status = ?
             WHERE id = ?
         `, [
@@ -2130,6 +2375,7 @@ router.post('/faturas/:id/gerar-asaas', optionalAuth, async (req, res) => {
             cobranca.invoiceUrl,
             pixQr,
             pixPayload,
+            billingType,
             cobranca.status || 'PENDING',
             fat.id
         ]);
@@ -2147,6 +2393,7 @@ router.post('/faturas/:id/gerar-asaas', optionalAuth, async (req, res) => {
                 asaas_invoice_url: cobranca.invoiceUrl,
                 asaas_pix_qrcode: pixQr,
                 asaas_pix_copia_cola: pixPayload,
+                asaas_billing_type: billingType,
                 asaas_status: cobranca.status,
                 is_mock: cobranca.is_mock
             }

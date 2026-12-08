@@ -7,7 +7,7 @@ const bcrypt = require('bcryptjs');
 const multer = require('multer');
 const pool = require('../db/connection');
 const { authenticateToken, authorizeRoles, revokeUserSessions } = require('../middlewares/auth');
-const { validateMinorGuardian, hasValidImageSignature, parseDueDay, formatPhoneFlexible } = require('../services/domainRules');
+const { validateMinorGuardian, hasValidImageSignature, parseDueDay, formatPhoneFlexible, normalizePaymentMethod } = require('../services/domainRules');
 const { persistUploadedFile, removeUploadedFile, detectImageMimeFromFile } = require('../services/uploadStorage');
 const MatriculaService = require('../services/matriculaService');
 const emailService = require('../services/emailService');
@@ -535,6 +535,7 @@ router.delete('/conquistas-modelos/:modeloId', authenticateToken, authorizeRoles
 router.get('/:id', authenticateToken, authorizeRoles('admin', 'professor', 'recepcao'), async (req, res) => {
     try {
         const { id } = req.params;
+        await MatriculaService.ensurePaymentSchema(pool);
 
         // 1. Dados cadastrais do aluno
         const [alunos] = await pool.query(`
@@ -729,6 +730,7 @@ router.get('/:id', authenticateToken, authorizeRoles('admin', 'professor', 'rece
                 f.status,
                 f.asaas_payment_id,
                 f.asaas_status,
+                f.asaas_billing_type,
                 f.asaas_invoice_url,
                 f.observacoes
             FROM faturas f
@@ -865,7 +867,8 @@ router.post('/', authenticateToken, authorizeRoles('admin', 'recepcao'), async (
             modalidade_id,
             graduacao_nivel_id,
             plano_id,
-            dia_vencimento
+            dia_vencimento,
+            forma_pagamento
         } = req.body;
 
         const parsedDueDay = parseDueDay(dia_vencimento);
@@ -873,6 +876,14 @@ router.post('/', authenticateToken, authorizeRoles('admin', 'recepcao'), async (
             return res.status(400).json({
                 success: false,
                 error: parsedDueDay.error
+            });
+        }
+
+        const payCheck = normalizePaymentMethod(forma_pagamento, { defaultMethod: 'pix' });
+        if (plano_id && !payCheck.valid) {
+            return res.status(400).json({
+                success: false,
+                error: payCheck.error
             });
         }
 
@@ -1003,11 +1014,13 @@ router.post('/', authenticateToken, authorizeRoles('admin', 'recepcao'), async (
         }
 
         // Se informou plano para matrícula imediata (usa MatriculaService centralizado)
+        let enrollmentResult = null;
         if (plano_id) {
-            await MatriculaService.createEnrollmentWithInvoice(conn, {
+            enrollmentResult = await MatriculaService.createEnrollmentWithInvoice(conn, {
                 alunoId,
                 planoId: plano_id,
                 diaVencimento: parsedDueDay.value,
+                formaPagamento: payCheck.value,
                 dueDateMode: 'next_month_if_past'
             });
         }
@@ -1028,7 +1041,16 @@ router.post('/', authenticateToken, authorizeRoles('admin', 'recepcao'), async (
             ]
         });
 
-        res.status(201).json({ success: true, message: 'Aluno cadastrado com sucesso!', id: alunoId });
+        res.status(201).json({
+            success: true,
+            message: 'Aluno cadastrado com sucesso!',
+            id: alunoId,
+            ...(enrollmentResult ? {
+                matricula_id: enrollmentResult.matriculaId,
+                fatura_id: enrollmentResult.faturaId || null,
+                forma_pagamento: enrollmentResult.formaPagamento
+            } : {})
+        });
     } catch (err) {
         if (conn) await conn.rollback().catch(() => { });
         console.error('Erro ao cadastrar aluno:', err);

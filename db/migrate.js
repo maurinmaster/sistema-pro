@@ -652,13 +652,15 @@ async function runMigrations() {
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
         `);
 
-        // 17. Colunas de integração do Gateway Asaas em faturas de mensalidade
+        // 17. Colunas de integração do Gateway Asaas em faturas de mensalidade e preferência de pagamento na matrícula
         await ensureColumn('faturas', 'asaas_customer_id', 'VARCHAR(80) NULL AFTER gateway_id_externo');
         await ensureColumn('faturas', 'asaas_payment_id', 'VARCHAR(80) NULL AFTER asaas_customer_id');
         await ensureColumn('faturas', 'asaas_invoice_url', 'VARCHAR(255) NULL AFTER asaas_payment_id');
         await ensureColumn('faturas', 'asaas_pix_qrcode', 'TEXT NULL AFTER asaas_invoice_url');
         await ensureColumn('faturas', 'asaas_pix_copia_cola', 'TEXT NULL AFTER asaas_pix_qrcode');
-        await ensureColumn('faturas', 'asaas_status', "VARCHAR(50) NULL DEFAULT 'PENDING' AFTER asaas_pix_copia_cola");
+        await ensureColumn('faturas', 'asaas_billing_type', "VARCHAR(30) NULL DEFAULT 'PIX' AFTER asaas_pix_copia_cola");
+        await ensureColumn('faturas', 'asaas_status', "VARCHAR(50) NULL DEFAULT 'PENDING' AFTER asaas_billing_type");
+        await ensureColumn('matriculas', 'forma_pagamento_preferida', "VARCHAR(30) NULL DEFAULT 'pix' AFTER desconto_motivo");
 
         // 18. Quesitos Técnicos do Professor (Clinch, Socos, Chutes, Postura de 0 a 10)
         await ensureColumn('aluno_avaliacoes_desempenho', 'nota_clinch', 'DECIMAL(4,1) NOT NULL DEFAULT 0.0 AFTER data_avaliacao');

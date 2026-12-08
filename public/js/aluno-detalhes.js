@@ -914,6 +914,9 @@ const AlunoDetalhesModule = {
                                             <button class="btn btn-success" style="padding: 6px 12px; font-size: 11px;" onclick="AlunoDetalhesModule.darBaixaFatura(${Number(f.id)})">
                                                 Confirmar Pagamento
                                             </button>
+                                            <button class="btn btn-secondary" style="padding: 6px 10px; font-size: 11px; color: #38bdf8; border-color: rgba(56, 189, 248, 0.35);" onclick="PlanosModule.abrirModalLinkCartao(${Number(f.id)})" title="Gerar e enviar link de pagamento no cartão">
+                                                Link Cartão
+                                            </button>
                                             ${f.asaas_payment_id ? `<span class="fatura-gateway-pending" title="Cobrança aberta no gateway Asaas">Asaas</span>` : ''}
                                         </div>
                                     ` : (f.status === 'pago' ? `
@@ -943,9 +946,14 @@ const AlunoDetalhesModule = {
                             <strong style="font-size: 16px; color: #38bdf8;">${UI.formatCurrency(f.valor_original)}</strong>
                         </div>
                         ${f.status !== 'pago' && f.status !== 'cancelado' ? `
-                            <button class="btn btn-success btn-sm" style="width: 100%; min-height: 40px; justify-content: center;" onclick="AlunoDetalhesModule.darBaixaFatura(${Number(f.id)})">
-                                Confirmar Pagamento${f.asaas_payment_id ? ' (Asaas aberto)' : ''}
-                            </button>
+                            <div style="display: flex; flex-direction: column; gap: 6px;">
+                                <button class="btn btn-success btn-sm" style="width: 100%; min-height: 40px; justify-content: center;" onclick="AlunoDetalhesModule.darBaixaFatura(${Number(f.id)})">
+                                    Confirmar Pagamento${f.asaas_payment_id ? ' (Asaas aberto)' : ''}
+                                </button>
+                                <button class="btn btn-secondary btn-sm" style="width: 100%; min-height: 36px; justify-content: center; color: #38bdf8; border-color: rgba(56, 189, 248, 0.35);" onclick="PlanosModule.abrirModalLinkCartao(${Number(f.id)})">
+                                    Enviar Link Cartão
+                                </button>
+                            </div>
                         ` : (f.status === 'pago' ? `
                             <div style="font-size: 11.5px;">
                                 <span class="fatura-origem-badge ${f.origem_pagamento === 'online' ? 'origem-online' : 'origem-manual'}">
@@ -969,6 +977,7 @@ const AlunoDetalhesModule = {
                 <div class="dossier-contract-grid">
                     <div><span style="font-size: 11px; color: var(--text-muted); display: block;">Plano:</span><strong style="color: var(--text-main); font-size: 14px;">${matricula ? UI.escapeHtml(matricula.plano_nome) : 'Nenhum'}</strong></div>
                     <div><span style="font-size: 11px; color: var(--text-muted); display: block;">Valor Acordado:</span><strong style="color: #38bdf8; font-size: 14px;">${matricula ? UI.formatCurrency(matricula.valor_acordado) : '-'}</strong></div>
+                    <div><span style="font-size: 11px; color: var(--text-muted); display: block;">Forma de Pagamento:</span><strong>${matricula ? UI.escapeHtml(window.PlanosModule ? PlanosModule.formatFormaPagamentoLabel(matricula.forma_pagamento_preferida) : (matricula.forma_pagamento_preferida || 'PIX')) : '-'}</strong></div>
                     <div><span style="font-size: 11px; color: var(--text-muted); display: block;">Vencimento:</span><strong>Dia ${matricula ? Number(matricula.dia_vencimento) : '-'}</strong></div>
                     <div><span style="font-size: 11px; color: var(--text-muted); display: block;">Início:</span><span>${matricula ? UI.formatDate(matricula.data_inicio) : '-'}</span></div>
                 </div>
@@ -1501,8 +1510,29 @@ const AlunoDetalhesModule = {
         }
     },
 
+    ensureTrocaPlanoPaymentControl() {
+        const formBody = document.querySelector('#form-trocar-plano .modal-body');
+        if (!formBody || document.getElementById('troca-forma-pagamento')) return;
+
+        const wrapper = document.createElement('div');
+        wrapper.className = 'form-group';
+        wrapper.style.marginBottom = '14px';
+        wrapper.innerHTML = `
+            <label for="troca-forma-pagamento">Forma de Pagamento Preferida</label>
+            <select id="troca-forma-pagamento" class="form-select">
+                <option value="pix">PIX Instantâneo</option>
+                <option value="cartao_credito">Cartão de Crédito</option>
+                <option value="boleto">Boleto Bancário</option>
+                <option value="dinheiro">Dinheiro (Presencial)</option>
+                <option value="cartao_debito">Cartão de Débito (Presencial)</option>
+            </select>
+        `;
+        formBody.appendChild(wrapper);
+    },
+
     // 3. Trocar Plano (Upgrade / Downgrade)
     openModalTrocarPlano(matriculaId, planoAtualId, planoAtualNome, valorAtual) {
+        this.ensureTrocaPlanoPaymentControl();
         document.getElementById('troca-matricula-id').value = matriculaId;
         document.getElementById('troca-plano-atual-nome').textContent = planoAtualNome;
         document.getElementById('troca-plano-atual-valor').textContent = `${UI.formatCurrency(valorAtual)} / mês`;
@@ -1520,6 +1550,10 @@ const AlunoDetalhesModule = {
             ? Number(this.currentMatricula.dia_vencimento)
             : UI.getCurrentDayOfMonth();
         UI.populateDueDaySelect(document.getElementById('troca-novo-vencimento'), diaPadrao);
+        const trocaFormaEl = document.getElementById('troca-forma-pagamento');
+        if (trocaFormaEl) {
+            trocaFormaEl.value = this.currentMatricula?.forma_pagamento_preferida || 'pix';
+        }
         document.getElementById('troca-motivo').value = '';
         document.getElementById('troca-badge-tipo').style.display = 'none';
 
@@ -1563,6 +1597,7 @@ const AlunoDetalhesModule = {
         const novo_plano_id = document.getElementById('troca-novo-plano-id').value;
         const novo_valor_acordado = parseFloat(document.getElementById('troca-novo-valor').value);
         const novo_dia_vencimento = parseInt(document.getElementById('troca-novo-vencimento').value, 10);
+        const forma_pagamento = document.getElementById('troca-forma-pagamento')?.value || null;
         const motivo = document.getElementById('troca-motivo').value.trim();
 
         if (!novo_plano_id || isNaN(novo_valor_acordado) || novo_valor_acordado <= 0) {
@@ -1584,6 +1619,7 @@ const AlunoDetalhesModule = {
                 novo_plano_id,
                 novo_valor_acordado,
                 novo_dia_vencimento,
+                ...(forma_pagamento ? { forma_pagamento } : {}),
                 motivo
             });
 
@@ -1646,8 +1682,42 @@ const AlunoDetalhesModule = {
         }
     },
 
+    ensureNovaMatriculaPaymentControls() {
+        const formBody = document.querySelector('#form-nova-matricula-aluno .modal-body');
+        if (!formBody || document.getElementById('nova-mat-forma-pagamento')) return;
+
+        const wrapper = document.createElement('div');
+        wrapper.style.marginBottom = '14px';
+        wrapper.innerHTML = `
+            <div class="form-group" style="margin-bottom: 10px;">
+                <label for="nova-mat-forma-pagamento">Forma de Pagamento <span class="required">*</span></label>
+                <select id="nova-mat-forma-pagamento" class="form-select">
+                    <option value="pix">PIX Instantâneo</option>
+                    <option value="cartao_credito">Cartão de Crédito (Link / Checkout)</option>
+                    <option value="boleto">Boleto Bancário</option>
+                    <option value="dinheiro">Dinheiro (Presencial)</option>
+                    <option value="cartao_debito">Cartão de Débito (Presencial)</option>
+                </select>
+            </div>
+            <label id="nova-mat-link-cartao-wrap" style="display: none; align-items: center; gap: 8px; font-size: 12.5px; color: #38bdf8; cursor: pointer;">
+                <input type="checkbox" id="nova-mat-gerar-link-cartao" checked>
+                <span>Abrir / enviar link de pagamento no cartão após efetivar</span>
+            </label>
+        `;
+        formBody.appendChild(wrapper);
+
+        const sel = document.getElementById('nova-mat-forma-pagamento');
+        const wrap = document.getElementById('nova-mat-link-cartao-wrap');
+        if (sel && wrap) {
+            sel.addEventListener('change', () => {
+                wrap.style.display = sel.value === 'cartao_credito' ? 'flex' : 'none';
+            });
+        }
+    },
+
     // 5. Nova Matrícula para Aluno no Dossiê
     openModalNovaMatricula(alunoId) {
+        this.ensureNovaMatriculaPaymentControls();
         document.getElementById('nova-mat-aluno-id').value = alunoId;
         const select = document.getElementById('nova-mat-plano-id');
         select.innerHTML = '<option value="">Selecione um plano comercial...</option>' + 
@@ -1658,6 +1728,12 @@ const AlunoDetalhesModule = {
         document.getElementById('nova-mat-valor').value = '';
         UI.populateDueDaySelect(document.getElementById('nova-mat-vencimento'), UI.getCurrentDayOfMonth());
         document.getElementById('nova-mat-desconto').value = '';
+        const selForma = document.getElementById('nova-mat-forma-pagamento');
+        const linkWrap = document.getElementById('nova-mat-link-cartao-wrap');
+        const chkLink = document.getElementById('nova-mat-gerar-link-cartao');
+        if (selForma) selForma.value = 'pix';
+        if (linkWrap) linkWrap.style.display = 'none';
+        if (chkLink) chkLink.checked = true;
         UI.openModal('modal-nova-matricula-aluno');
     },
 
@@ -1668,6 +1744,8 @@ const AlunoDetalhesModule = {
         const valor_acordado = parseFloat(document.getElementById('nova-mat-valor').value);
         const dia_vencimento = parseInt(document.getElementById('nova-mat-vencimento').value, 10);
         const desconto_motivo = document.getElementById('nova-mat-desconto').value.trim();
+        const forma_pagamento = document.getElementById('nova-mat-forma-pagamento')?.value || 'pix';
+        const abrirLinkCartao = Boolean(document.getElementById('nova-mat-gerar-link-cartao')?.checked);
 
         if (!plano_id || isNaN(valor_acordado) || valor_acordado <= 0) {
             UI.showToast('Selecione o plano e confirme o valor mensal.', 'warning');
@@ -1689,7 +1767,8 @@ const AlunoDetalhesModule = {
                 plano_id,
                 valor_acordado,
                 dia_vencimento,
-                desconto_motivo
+                desconto_motivo,
+                forma_pagamento
             });
 
             UI.showToast(res.message, 'success');
@@ -1697,6 +1776,9 @@ const AlunoDetalhesModule = {
             await this.openDossier(this.currentAlunoId);
             if (window.AlunosModule) AlunosModule.loadAlunos();
             if (window.PlanosModule) PlanosModule.loadAll();
+            if (forma_pagamento === 'cartao_credito' && abrirLinkCartao && res.fatura_id && window.PlanosModule) {
+                PlanosModule.abrirModalLinkCartao(res.fatura_id);
+            }
         } catch (err) {
             UI.showToast(err.message || 'Erro ao efetivar matrícula.', 'error');
         } finally {

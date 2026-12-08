@@ -557,6 +557,52 @@ class AsaasService {
             throw err;
         }
     }
+
+    /**
+     * Monta mensagem padronizada de envio do link de pagamento no cartão (Asaas).
+     */
+    buildWhatsAppPaymentLinkMessage({ alunoNome, planoNome, competencia, valor, dataVencimento, invoiceUrl }) {
+        const primeiroNome = String(alunoNome || 'Atleta').trim().split(/\s+/)[0] || 'Atleta';
+        const valorNum = Number(valor || 0);
+        const valorFmt = valorNum.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+        let compFmt = competencia || '';
+        if (/^\d{4}-\d{2}$/.test(compFmt)) {
+            const [ano, mes] = compFmt.split('-');
+            compFmt = `${mes}/${ano}`;
+        }
+
+        let vencFmt = '';
+        if (dataVencimento) {
+            const dt = new Date(dataVencimento);
+            if (!isNaN(dt.getTime())) {
+                vencFmt = dt.toLocaleDateString('pt-BR', { timeZone: 'UTC' });
+            }
+        }
+
+        const linhas = [
+            `Olá, ${primeiroNome}!`,
+            `Segue o link seguro para pagamento no *Cartão de Crédito* referente ao plano *${planoNome || 'PRO COMBATE'}*${compFmt ? ` (${compFmt})` : ''}:`,
+            `• Valor: *${valorFmt}*`
+        ];
+        if (vencFmt) {
+            linhas.push(`• Vencimento: *${vencFmt}*`);
+        }
+        linhas.push('', `Acesse o link para concluir:`, String(invoiceUrl || '').trim(), '', 'Qualquer dúvida, conte com a equipe PRO COMBATE!');
+        return linhas.join('\n');
+    }
+
+    /**
+     * Gera URL oficial wa.me com a mensagem pré-preenchida para envio via WhatsApp.
+     */
+    buildWhatsAppShareUrl(telefone, mensagem) {
+        let digits = this.cleanDigits(telefone);
+        if (!digits || digits.length < 10) return null;
+        if ((digits.length === 10 || digits.length === 11) && !digits.startsWith('55')) {
+            digits = `55${digits}`;
+        }
+        return `https://wa.me/${digits}?text=${encodeURIComponent(String(mensagem || '').trim())}`;
+    }
 }
 
 module.exports = new AsaasService();

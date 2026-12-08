@@ -755,7 +755,13 @@ const PainelAlunoApp = {
         // Card 2: Plano
         const planoNome = document.getElementById('stat-plano-nome');
         const planoStatus = document.getElementById('stat-plano-status');
+        const planoPagamento = document.getElementById('stat-plano-pagamento');
         if (planoNome) planoNome.textContent = plano ? plano.nome : 'Sem Plano Ativo';
+        if (planoPagamento) {
+            planoPagamento.textContent = plano
+                ? `Pagamento: ${plano.forma_pagamento_label || 'PIX'} • Gerenciar plano →`
+                : 'Toque aqui para escolher seu plano →';
+        }
         if (planoStatus) {
             if (plano && plano.dias_restantes > 0) {
                 planoStatus.textContent = `Ativo • ${plano.dias_restantes} dias`;
@@ -6041,7 +6047,7 @@ const PainelAlunoApp = {
     /**
      * Abre a Área de Pagamento da Mensalidade com integração ao Gateway Asaas
      */
-    async openModalPagamentoMensalidade(faturaId = null) {
+    async openModalPagamentoMensalidade(faturaId = null, initialTab = null) {
         const modal = document.getElementById('modal-pagamento-mensalidade');
         if (!modal) return;
 
@@ -6057,23 +6063,29 @@ const PainelAlunoApp = {
         const box = document.getElementById('modal-pagamento-conteudo');
         if (!box) return;
 
+        const requestedBilling = initialTab === 'boleto' ? 'BOLETO' : (initialTab === 'cartao' ? 'CREDIT_CARD' : 'PIX');
+
         box.innerHTML = `
             <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 40px 16px; text-align: center;">
                 <div class="spinner" style="width: 32px; height: 32px; margin-bottom: 14px;"></div>
                 <strong style="color: #ffffff; font-size: 15px;">Conectando ao sistema de pagamento...</strong>
-                <span style="color: #94a3b8; font-size: 12px; margin-top: 4px;">Gerando seu QR Code PIX dinâmico</span>
+                <span style="color: #94a3b8; font-size: 12px; margin-top: 4px;">Preparando cobrança segura</span>
             </div>
         `;
 
         try {
             const token = this.getAuthToken();
+            const targetAlunoId = new URLSearchParams(window.location.search).get('aluno_id') || this.currentAlunoId || this.alunoData?.aluno?.id;
             const res = await fetch(`/api/aluno/faturas/${targetFatId}/gerar-asaas`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                     ...(token ? { 'Authorization': `Bearer ${token}` } : {})
                 },
-                body: JSON.stringify({ aluno_id: this.currentAlunoId })
+                body: JSON.stringify({
+                    aluno_id: targetAlunoId,
+                    billing_type: requestedBilling
+                })
             });
 
             const data = await res.json();
@@ -6232,6 +6244,10 @@ const PainelAlunoApp = {
                     </form>
                 </div>
             `;
+
+            if (initialTab === 'cartao') {
+                this.alternarMetodoPagamento('cartao', 'mens');
+            }
         } catch (err) {
             console.error('Erro ao abrir pagamento:', err);
             box.innerHTML = `
@@ -6457,8 +6473,20 @@ const PainelAlunoApp = {
         const listContainer = document.getElementById('faturas-cards-list');
         if (!listContainer) return;
 
+        const ctaSemPlanoHtml = !this.alunoData?.plano ? `
+            <div style="background: rgba(244, 63, 94, 0.1); border: 1px solid rgba(244, 63, 94, 0.35); border-radius: 16px; padding: 18px; margin-bottom: 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+                <div>
+                    <div style="font-size: 14px; font-weight: 800; color: #ffffff;">Escolha seu Plano de Treino</div>
+                    <div style="font-size: 12px; color: #cbd5e1; margin-top: 2px;">Você ainda não possui um plano ativo. Escolha seu plano e a forma de pagamento agora.</div>
+                </div>
+                <button type="button" class="btn-card-pay" onclick="PainelAlunoApp.abrirModalEscolherPlano()">
+                    <span>Contratar Plano</span>
+                </button>
+            </div>
+        ` : '';
+
         if (filtrados.length === 0) {
-            listContainer.innerHTML = `
+            listContainer.innerHTML = ctaSemPlanoHtml + `
                 <div style="background: rgba(14, 19, 31, 0.6); border: 1px dashed rgba(255, 255, 255, 0.08); border-radius: 16px; padding: 48px 24px; text-align: center; color: #64748b;">
                     <div style="width: 48px; height: 48px; border-radius: 50%; background: rgba(255, 255, 255, 0.04); display: flex; align-items: center; justify-content: center; margin: 0 auto 14px auto;">
                         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -6473,7 +6501,7 @@ const PainelAlunoApp = {
             return;
         }
 
-        listContainer.innerHTML = filtrados.map(item => {
+        listContainer.innerHTML = ctaSemPlanoHtml + filtrados.map(item => {
             const isPago = item.status === 'pago';
             const isAtrasado = item.status === 'atrasado';
             const isManual = item.origem_pagamento === 'manual';
@@ -6531,12 +6559,15 @@ const PainelAlunoApp = {
                 `;
             } else if (item.status !== 'cancelado') {
                 if (item.tipo === 'mensalidade') {
+                    const isCardLink = String(item.asaas_billing_type || '').toUpperCase() === 'CREDIT_CARD' || item.forma_pagamento_preferida === 'cartao_credito';
+                    const initialPayTab = isCardLink ? 'cartao' : (item.forma_pagamento_preferida === 'boleto' ? 'boleto' : 'pix');
+                    const btnPayLabel = isCardLink ? 'Pagar no Cartão' : 'Pagar Agora';
                     botaoAcaoHtml = `
-                        <button type="button" class="btn-card-pay" onclick="PainelAlunoApp.openModalPagamentoMensalidade(${item.fatura_id})">
+                        <button type="button" class="btn-card-pay" onclick="PainelAlunoApp.openModalPagamentoMensalidade(${item.fatura_id}, '${initialPayTab}')">
                             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
                                 <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
                             </svg>
-                            <span>Pagar PIX</span>
+                            <span>${btnPayLabel}</span>
                         </button>
                     `;
                 } else if (item.tipo === 'graduacao') {
@@ -6933,6 +6964,171 @@ const PainelAlunoApp = {
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="1" y="4" width="22" height="16" rx="3" ry="3"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
                     <span>Tentar Novamente</span>
                 `;
+            }
+        }
+    },
+
+    portalPlanosDisponiveis: [],
+    portalSelectedPlanoId: null,
+    portalSelectedFormaPagamento: 'pix',
+
+    async abrirModalEscolherPlano() {
+        const modal = document.getElementById('modal-escolher-plano-aluno');
+        const listEl = document.getElementById('portal-planos-list');
+        const diaSelect = document.getElementById('portal-plano-dia-vencimento');
+        if (!modal || !listEl) return;
+
+        modal.style.display = 'flex';
+        listEl.innerHTML = `<div style="text-align: center; padding: 20px; color: #94a3b8;"><div class="spinner"></div> Carregando planos disponíveis...</div>`;
+
+        if (diaSelect) {
+            const defaultDia = this.alunoData?.plano?.dia_vencimento || new Date().getDate();
+            diaSelect.innerHTML = '';
+            for (let d = 1; d <= 31; d++) {
+                const opt = document.createElement('option');
+                opt.value = String(d);
+                opt.textContent = `Todo dia ${d}`;
+                if (d === Number(defaultDia)) opt.selected = true;
+                diaSelect.appendChild(opt);
+            }
+        }
+
+        try {
+            const token = this.getAuthToken();
+            const targetAlunoId = new URLSearchParams(window.location.search).get('aluno_id') || this.currentAlunoId || this.alunoData?.aluno?.id;
+            const qs = targetAlunoId ? `?aluno_id=${encodeURIComponent(targetAlunoId)}` : '';
+            const res = await fetch(`/api/aluno/planos-disponiveis${qs}`, {
+                headers: {
+                    ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+                }
+            });
+            const data = await res.json();
+            if (!res.ok || !data.success) {
+                throw new Error(data.error || 'Erro ao carregar planos disponíveis.');
+            }
+
+            const planos = Array.isArray(data.data?.planos) ? data.data.planos : [];
+            const matAtual = data.data?.matricula_atual || null;
+            this.portalPlanosDisponiveis = planos;
+
+            if (planos.length === 0) {
+                listEl.innerHTML = `<div style="text-align: center; padding: 20px; color: #94a3b8;">Nenhum plano comercial ativo disponível no momento.</div>`;
+                return;
+            }
+
+            this.portalSelectedPlanoId = matAtual?.plano_id || planos[0].id;
+            this.portalSelectedFormaPagamento = matAtual?.forma_pagamento_preferida || 'pix';
+            if (diaSelect && matAtual?.dia_vencimento) {
+                diaSelect.value = String(matAtual.dia_vencimento);
+            }
+
+            this.renderPortalPlanosModal();
+            this.selecionarFormaPagamentoModal(this.portalSelectedFormaPagamento);
+        } catch (err) {
+            console.error('Erro ao abrir seletor de planos:', err);
+            listEl.innerHTML = `<div style="text-align: center; padding: 20px; color: #f87171;">${this.escapeHtml(err.message || 'Erro ao carregar planos.')}</div>`;
+        }
+    },
+
+    renderPortalPlanosModal() {
+        const listEl = document.getElementById('portal-planos-list');
+        if (!listEl) return;
+
+        const currentActiveId = this.alunoData?.plano?.plano_id || null;
+        listEl.innerHTML = this.portalPlanosDisponiveis.map((p) => {
+            const isSelected = Number(this.portalSelectedPlanoId) === Number(p.id);
+            const isCurrent = Number(currentActiveId) === Number(p.id);
+            const valFmt = Number(p.valor_mensal || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+            const checkinsTxt = p.limite_checkins_semana ? `${Number(p.limite_checkins_semana)}x/sem` : 'Treinos livres';
+
+            return `
+                <button type="button"
+                    onclick="PainelAlunoApp.selecionarPlanoModal(${Number(p.id)})"
+                    style="text-align: left; width: 100%; padding: 12px 14px; border-radius: 12px; cursor: pointer; transition: all 0.2s; background: ${isSelected ? 'rgba(244, 63, 94, 0.16)' : 'rgba(15, 23, 42, 0.65)'}; border: 1.5px solid ${isSelected ? '#f43f5e' : 'rgba(255,255,255,0.1)'}; color: #ffffff;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                        <strong style="font-size: 14px; color: #ffffff;">${this.escapeHtml(p.nome)}${isCurrent ? ' (Atual)' : ''}</strong>
+                        <span style="font-size: 14px; font-weight: 800; color: #38bdf8;">${valFmt}/mês</span>
+                    </div>
+                    <div style="font-size: 11.5px; color: #94a3b8; margin-top: 4px;">
+                        ${this.escapeHtml(checkinsTxt)}${p.modalidades_nomes ? ` • ${this.escapeHtml(p.modalidades_nomes)}` : ''}
+                    </div>
+                    ${p.descricao ? `<div style="font-size: 11px; color: #cbd5e1; margin-top: 4px;">${this.escapeHtml(p.descricao)}</div>` : ''}
+                </button>
+            `;
+        }).join('');
+    },
+
+    selecionarPlanoModal(planoId) {
+        this.portalSelectedPlanoId = Number(planoId);
+        this.renderPortalPlanosModal();
+    },
+
+    selecionarFormaPagamentoModal(forma) {
+        this.portalSelectedFormaPagamento = forma || 'pix';
+        const container = document.getElementById('portal-plano-forma-pagamento');
+        if (!container) return;
+        container.querySelectorAll('button[data-forma]').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.forma === this.portalSelectedFormaPagamento);
+        });
+    },
+
+    async confirmarPlanoAluno() {
+        const planoId = this.portalSelectedPlanoId;
+        const forma = this.portalSelectedFormaPagamento || 'pix';
+        const diaVenc = parseInt(document.getElementById('portal-plano-dia-vencimento')?.value || String(new Date().getDate()), 10);
+        const btn = document.getElementById('btn-confirmar-plano-aluno');
+
+        if (!planoId) {
+            this.showToast('Selecione um plano para continuar.', 'error');
+            return;
+        }
+
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<span>Salvando plano...</span>';
+        }
+
+        try {
+            const token = this.getAuthToken();
+            const targetAlunoId = new URLSearchParams(window.location.search).get('aluno_id') || this.currentAlunoId || this.alunoData?.aluno?.id;
+            const res = await fetch('/api/aluno/contratar-plano', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+                },
+                body: JSON.stringify({
+                    aluno_id: targetAlunoId,
+                    plano_id: planoId,
+                    forma_pagamento: forma,
+                    dia_vencimento: diaVenc
+                })
+            });
+
+            const data = await res.json();
+            if (!res.ok || !data.success) {
+                throw new Error(data.error || 'Não foi possível confirmar o plano.');
+            }
+
+            this.showToast(data.message || 'Plano confirmado com sucesso!', 'success');
+            const modal = document.getElementById('modal-escolher-plano-aluno');
+            if (modal) modal.style.display = 'none';
+
+            await this.loadDashboardData();
+            await this.carregarHistoricoFinanceiro();
+
+            const faturaId = data.data?.fatura_id;
+            if (faturaId && (forma === 'pix' || forma === 'cartao_credito' || forma === 'boleto')) {
+                const tabMap = { pix: 'pix', cartao_credito: 'cartao', boleto: 'boleto' };
+                this.openModalPagamentoMensalidade(faturaId, tabMap[forma]);
+            }
+        } catch (err) {
+            console.error('Erro ao confirmar plano do aluno:', err);
+            this.showToast(err.message || 'Erro ao confirmar plano.', 'error');
+        } finally {
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = '<span>Confirmar Plano e Forma de Pagamento</span>';
             }
         }
     }

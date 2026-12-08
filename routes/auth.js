@@ -9,8 +9,9 @@ const multer = require('multer');
 
 const pool = require('../db/connection');
 const { authenticateToken, createRateLimiter, revokeToken, revokeUserSessions, JWT_SECRET } = require('../middlewares/auth');
-const { calculateAge, validateMinorGuardian, hasValidImageSignature, formatPhoneFlexible, validatePhoneInput } = require('../services/domainRules');
+const { calculateAge, validateMinorGuardian, hasValidImageSignature, formatPhoneFlexible, validatePhoneInput, parseDueDay, normalizePaymentMethod } = require('../services/domainRules');
 const { persistUploadedFile } = require('../services/uploadStorage');
+const MatriculaService = require('../services/matriculaService');
 const emailService = require('../services/emailService');
 const notificationConfigService = require('../services/notificationConfigService');
 
@@ -389,6 +390,35 @@ router.post(['/upload-foto-biometria', '/upload-foto-perfil'], cadastroRateLimit
 });
 
 // ============================================================================
+// 2B. GET /api/auth/planos-publicos - Planos ativos disponíveis para auto-cadastro
+// ============================================================================
+router.get('/planos-publicos', cadastroRateLimiter, async (req, res) => {
+    try {
+        const [planos] = await pool.query(`
+            SELECT
+                p.id,
+                p.nome,
+                p.descricao,
+                p.valor_mensal,
+                p.periodicidade_meses,
+                p.limite_checkins_semana,
+                GROUP_CONCAT(DISTINCT m.nome ORDER BY m.nome SEPARATOR ', ') AS modalidades_nomes
+            FROM planos p
+            LEFT JOIN planos_modalidades pm ON pm.plano_id = p.id
+            LEFT JOIN modalidades m ON m.id = pm.modalidade_id
+            WHERE p.ativo = 1
+            GROUP BY p.id
+            ORDER BY p.valor_mensal ASC, p.id ASC
+        `);
+
+        res.json({ success: true, data: planos });
+    } catch (err) {
+        console.error('Erro ao listar planos públicos:', err);
+        res.status(500).json({ success: false, error: 'Erro interno ao consultar planos disponíveis.' });
+    }
+});
+
+// ============================================================================
 // 3. POST /api/auth/cadastro-aluno - Auto-cadastro de Aluno (Mobile First)
 // ============================================================================
 router.post('/cadastro-aluno', cadastroRateLimiter, async (req, res) => {
@@ -415,7 +445,10 @@ router.post('/cadastro-aluno', cadastroRateLimiter, async (req, res) => {
             tipo_sanguineo,
             observacoes_medicas,
             foto_perfil_url,
-            consentimento_biometria_lgpd
+            consentimento_biometria_lgpd,
+            plano_id,
+            forma_pagamento,
+            dia_vencimento
         } = req.body;
 
         const finalNomeCompleto = (nome_completo && String(nome_completo).trim())
@@ -470,6 +503,36 @@ router.post('/cadastro-aluno', cadastroRateLimiter, async (req, res) => {
             : null;
 
         const normalizedEmail = String(email).trim().toLowerCase();
+
+        // Validação opcional do plano e forma de pagamento selecionados no auto-cadastro
+        let selectedPlanoId = null;
+        let selectedFormaPagamento = null;
+        let selectedDiaVencimento = null;
+        if (plano_id !== undefined && plano_id !== null && String(plano_id).trim() !== '') {
+            const planoNum = parseInt(plano_id, 10);
+            if (!Number.isInteger(planoNum) || planoNum <= 0) {
+                await conn.rollback();
+                return res.status(400).json({ success: false, error: 'Plano selecionado inválido.' });
+            }
+            const [planRows] = await conn.query('SELECT id FROM planos WHERE id = ? AND ativo = 1 LIMIT 1', [planoNum]);
+            if (planRows.length === 0) {
+                await conn.rollback();
+                return res.status(400).json({ success: false, error: 'O plano selecionado não está disponível ou encontra-se inativo.' });
+            }
+            const payCheck = normalizePaymentMethod(forma_pagamento, { defaultMethod: 'pix' });
+            if (!payCheck.valid) {
+                await conn.rollback();
+                return res.status(400).json({ success: false, error: payCheck.error });
+            }
+            const dueCheck = parseDueDay(dia_vencimento || new Date().getDate());
+            if (!dueCheck.valid) {
+                await conn.rollback();
+                return res.status(400).json({ success: false, error: dueCheck.error });
+            }
+            selectedPlanoId = planoNum;
+            selectedFormaPagamento = payCheck.value;
+            selectedDiaVencimento = dueCheck.value;
+        }
 
         // Verifica unicidade de e-mail tanto em usuarios_alunos quanto em alunos
         const [emailExists] = await conn.query(
@@ -566,6 +629,19 @@ router.post('/cadastro-aluno', cadastroRateLimiter, async (req, res) => {
 
         const usuarioId = usuarioResult.insertId;
 
+        // 2B. Matrícula imediata caso o aluno tenha escolhido um plano e forma de pagamento
+        let enrollmentData = null;
+        if (selectedPlanoId) {
+            enrollmentData = await MatriculaService.createEnrollmentWithInvoice(conn, {
+                alunoId,
+                planoId: selectedPlanoId,
+                diaVencimento: selectedDiaVencimento,
+                valorAcordado: null,
+                formaPagamento: selectedFormaPagamento,
+                dueDateMode: 'keep_current_month'
+            });
+        }
+
         // 3. Geração de código de verificação criptográfico de 6 dígitos e token hash
         const codigoVerificacao = crypto.randomInt(100000, 1000000).toString();
         const rawToken = crypto.randomBytes(32).toString('hex');
@@ -615,6 +691,11 @@ router.post('/cadastro-aluno', cadastroRateLimiter, async (req, res) => {
             aluno_id: alunoId,
             usuario_id: usuarioId,
             email: normalizedEmail,
+            ...(enrollmentData ? {
+                matricula_id: enrollmentData.matriculaId,
+                fatura_id: enrollmentData.faturaId,
+                forma_pagamento: enrollmentData.formaPagamento
+            } : {}),
             ...(process.env.NODE_ENV === 'test' ? { codigo_verificacao_dev: codigoVerificacao } : {})
         });
     } catch (err) {

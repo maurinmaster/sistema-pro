@@ -4617,7 +4617,7 @@ test('Guia Interativo Muay Thai: Controle Admin, Regra de Balão Único, CSP Sam
     assert.ok(painelHtml.includes('id="wiki-spa-guia-card"'));
     assert.ok(painelHtml.includes('id="guia-interativo-balloon"'));
     assert.ok(painelHtml.includes('id="modal-guia-interativo"'));
-    assert.ok(painelHtml.includes('painel-aluno.js?v=7.6'));
+    assert.ok(painelHtml.includes('painel-aluno.js?v=7.7'));
     assert.ok(painelJs.includes('renderGuiaInterativoUI'));
     assert.ok(painelJs.includes('abrirGuiaInterativo'));
     assert.ok(wikiAlunoHtml.includes('id="wiki-page-guia-card"'));
@@ -4912,7 +4912,7 @@ test('Arena 8-Bit PRO COMBATE: Conversão RPG -> Combate, Anti-Trapaça, CSP Sam
     assert.ok(arenaAdminJs.includes('loadArenaConfig'));
     assert.ok(painelHtml.includes('id="portal-arena-entry-card"'));
     assert.ok(painelHtml.includes('id="modal-arena-combate"'));
-    assert.ok(painelHtml.includes('painel-aluno.js?v=7.6'));
+    assert.ok(painelHtml.includes('painel-aluno.js?v=7.7'));
     assert.ok(painelJs.includes('abrirArenaCombate'));
 });
 
@@ -5564,6 +5564,290 @@ test('Regras de Domínio / Auto-Cadastro: POST /api/auth/cadastro-aluno cadastra
         pool.getConnection = origGetConnection;
         emailService.sendVerificationEmail = origSendVerificationEmail;
         notificationConfigService.dispatchEvent = origDispatchEvent;
+    }
+});
+
+test('Regras de Domínio / Planos e Pagamentos: Aluno e Admin contratam plano com forma de pagamento e Admin gera link de cartão Asaas', async () => {
+    const { normalizePaymentMethod } = require('../services/domainRules');
+    const asaasService = require('../services/asaasService');
+    const whatsappService = require('../services/whatsappService');
+    const notificationConfigService = require('../services/notificationConfigService');
+    const emailService = require('../services/emailService');
+
+    // 1. Validação unitária de formas de pagamento e builder de mensagem WhatsApp
+    assert.equal(normalizePaymentMethod('pix').value, 'pix');
+    assert.equal(normalizePaymentMethod('CREDIT_CARD').value, 'cartao_credito');
+    assert.equal(normalizePaymentMethod('boleto').value, 'boleto');
+    assert.equal(normalizePaymentMethod('dinheiro').value, 'dinheiro');
+    assert.equal(normalizePaymentMethod('cartao_debito').value, 'cartao_debito');
+    assert.equal(normalizePaymentMethod('cripto_invalida').valid, false);
+
+    const msgCard = asaasService.buildWhatsAppPaymentLinkMessage({
+        alunoNome: 'Carlos Silva',
+        planoNome: 'Muay Thai Ilimitado',
+        competencia: '2026-12',
+        valor: 199.9,
+        dataVencimento: '2026-12-20',
+        invoiceUrl: 'https://sandbox.asaas.com/i/pay_card_77'
+    });
+    assert.ok(msgCard.includes('Carlos'));
+    assert.ok(msgCard.includes('Cartão de Crédito'));
+    assert.ok(msgCard.includes('https://sandbox.asaas.com/i/pay_card_77'));
+
+    const waUrl = asaasService.buildWhatsAppShareUrl('(11) 99876-5432', msgCard);
+    assert.ok(waUrl && waUrl.startsWith('https://wa.me/5511998765432?text='));
+
+    // 2. Testes HTTP com stubs de pool/serviços restaurados no finally
+    const origPoolQuery = pool.query;
+    const origGetConnection = pool.getConnection;
+    const origSendWhatsApp = whatsappService.sendTextMessage;
+    const origDispatchEvent = notificationConfigService.dispatchEvent;
+    const origSendVerificationEmail = emailService.sendVerificationEmail;
+    const origCriarCliente = asaasService.criarOuBuscarCliente;
+    const origCriarCobranca = asaasService.criarCobranca;
+    const origCancelarCobranca = asaasService.cancelarCobranca;
+
+    const matriculaInserts = [];
+    const faturaBillingUpdates = [];
+    const waCalls = [];
+    let waShouldFail = false;
+
+    const handleQuery = async (sql, params = []) => {
+        const upper = String(sql).toUpperCase();
+        if (upper.includes('INFORMATION_SCHEMA.COLUMNS')) {
+            return [[{ COLUMN_NAME: 'forma_pagamento_preferida' }]];
+        }
+        if (upper.includes('FROM PLANOS') && upper.includes('WHERE ID = ?')) {
+            return [[{ id: 3, nome: 'Muay Thai Black', valor_mensal: 199.9 }]];
+        }
+        if (upper.includes('FROM ALUNOS WHERE EMAIL') || upper.includes('FROM ALUNOS WHERE CPF')) {
+            return [[]];
+        }
+        if (upper.includes('FROM ALUNOS') && upper.includes('WHERE ID = ?')) {
+            return [[{ id: 50, nome_completo: 'Carlos Teste', email: 'carlos@test.com', cpf: '12345678909', telefone_whatsapp: '(11) 99876-5432' }]];
+        }
+        if (upper.includes('FROM FATURAS F') && upper.includes('WHERE F.ID = ?')) {
+            return [[{
+                id: 77,
+                matricula_id: 12,
+                aluno_id: 50,
+                competencia: '2026-12',
+                valor_original: 199.9,
+                data_vencimento: '2026-12-20',
+                status: 'pendente',
+                asaas_customer_id: null,
+                asaas_payment_id: null,
+                asaas_invoice_url: null,
+                asaas_billing_type: null,
+                asaas_status: null,
+                aluno_nome: 'Carlos Teste',
+                email: 'carlos@test.com',
+                cpf: '12345678909',
+                telefone_whatsapp: '(11) 99876-5432',
+                plano_nome: 'Muay Thai Black'
+            }]];
+        }
+        if (upper.includes('FROM MATRICULAS') && upper.includes("STATUS = 'ATIVA'")) {
+            return [[]];
+        }
+        if (upper.includes('FROM FATURAS') && upper.includes('AND COMPETENCIA = ?')) {
+            return [[]];
+        }
+        if (upper.includes('INSERT INTO ALUNOS')) {
+            return [{ insertId: 50 }];
+        }
+        if (upper.includes('INSERT INTO USUARIOS_ALUNOS')) {
+            return [{ insertId: 500 }];
+        }
+        if (upper.includes('INSERT INTO VERIFICACOES_EMAIL')) {
+            return [{ insertId: 600 }];
+        }
+        if (upper.includes('INSERT INTO MATRICULAS')) {
+            matriculaInserts.push(params);
+            return [{ insertId: 90 + matriculaInserts.length }];
+        }
+        if (upper.includes('INSERT INTO FATURAS')) {
+            return [{ insertId: 77 + matriculaInserts.length }];
+        }
+        if (upper.includes('UPDATE FATURAS SET') && upper.includes('ASAAS_BILLING_TYPE')) {
+            faturaBillingUpdates.push(params);
+            return [{ affectedRows: 1 }];
+        }
+        return [[]];
+    };
+
+    const fakeConn = {
+        async beginTransaction() {},
+        query: handleQuery,
+        async commit() {},
+        async rollback() {},
+        release() {}
+    };
+
+    pool.query = handleQuery;
+    pool.getConnection = async () => fakeConn;
+    emailService.sendVerificationEmail = async () => ({ sent: true });
+    notificationConfigService.dispatchEvent = () => Promise.resolve({ ok: true });
+    asaasService.criarOuBuscarCliente = async () => ({ id: 'cus_test_50' });
+    asaasService.cancelarCobranca = async () => ({ deleted: true });
+    asaasService.criarCobranca = async ({ billingType }) => ({
+        id: `pay_${billingType}_77`,
+        status: 'PENDING',
+        billingType,
+        invoiceUrl: `https://sandbox.asaas.com/i/pay_${billingType}_77`,
+        pixQrCode: null,
+        is_mock: true
+    });
+    whatsappService.sendTextMessage = async (phone, text, tipo) => {
+        waCalls.push({ phone, text, tipo });
+        if (waShouldFail) {
+            return { success: false, error: 'Sessão WhatsApp desconectada' };
+        }
+        return { success: true };
+    };
+
+    const server = app.listen(0);
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+        const alunoToken = jwt.sign({ id: 50, aluno_id: 50, cargo: 'aluno', email: 'carlos@test.com' }, JWT_SECRET, { algorithm: 'HS256', expiresIn: '10m' });
+        const profToken = jwt.sign({ id: 21, cargo: 'professor', nome: 'Professor' }, JWT_SECRET, { algorithm: 'HS256', expiresIn: '10m' });
+        const adminToken = jwt.sign({ id: 1, cargo: 'admin', nome: 'Admin' }, JWT_SECRET, { algorithm: 'HS256', expiresIn: '10m' });
+
+        // 2.1 Portal do Aluno: 401 sem autenticação
+        assert.equal((await fetch(`${baseUrl}/api/aluno/planos-disponiveis`)).status, 401);
+        assert.equal((await fetch(`${baseUrl}/api/aluno/contratar-plano`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ plano_id: 3, forma_pagamento: 'pix' })
+        })).status, 401);
+
+        // 2.2 Portal do Aluno: forma de pagamento inválida -> 400
+        const badPayRes = await fetch(`${baseUrl}/api/aluno/contratar-plano`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${alunoToken}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ plano_id: 3, forma_pagamento: 'invalida', dia_vencimento: 10 })
+        });
+        assert.equal(badPayRes.status, 400);
+
+        // 2.3 Portal do Aluno: contrata plano ignorando valor_acordado adulterado no payload
+        const hireRes = await fetch(`${baseUrl}/api/aluno/contratar-plano`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${alunoToken}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                plano_id: 3,
+                forma_pagamento: 'cartao_credito',
+                dia_vencimento: 15,
+                valor_acordado: 1.00
+            })
+        });
+        assert.equal(hireRes.status, 201);
+        const hireBody = await hireRes.json();
+        assert.equal(hireBody.success, true);
+        assert.equal(hireBody.data.valor_mensal, 199.9);
+        assert.equal(hireBody.data.forma_pagamento, 'cartao_credito');
+        assert.ok(hireBody.data.fatura_id > 0);
+        // Parâmetros INSERT INTO matriculas: [alunoId, planoId, diaVenc, valorFinal, descontoMotivo, formaFinal]
+        assert.equal(matriculaInserts[0][3], 199.9);
+        assert.equal(matriculaInserts[0][5], 'cartao_credito');
+
+        // 2.4 Auto-cadastro com plano e forma de pagamento
+        const cadRes = await fetch(`${baseUrl}/api/auth/cadastro-aluno`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                nome: 'Ana',
+                sobrenome: 'Lopes',
+                data_nascimento: '1997-04-20',
+                genero: 'F',
+                email: 'ana.plano@procombate.com',
+                senha: 'segredo123',
+                telefone_whatsapp: '11998765432',
+                foto_perfil_url: '/uploads/alunos/ana.jpg',
+                plano_id: 3,
+                forma_pagamento: 'cartao_credito',
+                dia_vencimento: 10
+            })
+        });
+        assert.equal(cadRes.status, 201);
+        const cadBody = await cadRes.json();
+        assert.equal(cadBody.success, true);
+        assert.equal(cadBody.forma_pagamento, 'cartao_credito');
+        assert.ok(cadBody.matricula_id > 0);
+        assert.ok(cadBody.fatura_id > 0);
+
+        // 2.5 Admin Link de Pagamento no Cartão: RBAC estrito (401/403) + geração + envio WhatsApp
+        assert.equal((await fetch(`${baseUrl}/api/faturas/77/link-cartao`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 401);
+        assert.equal((await fetch(`${baseUrl}/api/faturas/77/link-cartao`, { method: 'POST', headers: { Authorization: `Bearer ${profToken}`, 'Content-Type': 'application/json' }, body: '{}' })).status, 403);
+        assert.equal((await fetch(`${baseUrl}/api/faturas/77/link-cartao`, { method: 'POST', headers: { Authorization: `Bearer ${alunoToken}`, 'Content-Type': 'application/json' }, body: '{}' })).status, 403);
+
+        const linkOkRes = await fetch(`${baseUrl}/api/faturas/77/link-cartao`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ enviar_whatsapp: true })
+        });
+        assert.equal(linkOkRes.status, 200);
+        const linkOkBody = await linkOkRes.json();
+        assert.equal(linkOkBody.success, true);
+        assert.equal(linkOkBody.data.asaas_billing_type, 'CREDIT_CARD');
+        assert.equal(linkOkBody.data.asaas_invoice_url, 'https://sandbox.asaas.com/i/pay_CREDIT_CARD_77');
+        assert.equal(linkOkBody.data.whatsapp_enviado, true);
+        assert.equal(waCalls.length, 1);
+        assert.equal(waCalls[0].tipo, 'link_pagamento_cartao');
+        assert.equal(faturaBillingUpdates.length, 1);
+
+        // Quando WhatsApp falha, ainda retorna HTTP 200 com o link disponível
+        waShouldFail = true;
+        const linkWaFailRes = await fetch(`${baseUrl}/api/faturas/77/link-cartao`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ enviar_whatsapp: true })
+        });
+        assert.equal(linkWaFailRes.status, 200);
+        const linkWaFailBody = await linkWaFailRes.json();
+        assert.equal(linkWaFailBody.success, true);
+        assert.equal(linkWaFailBody.data.whatsapp_enviado, false);
+        assert.ok(linkWaFailBody.data.whatsapp_erro);
+        assert.equal(linkWaFailBody.data.asaas_invoice_url, 'https://sandbox.asaas.com/i/pay_CREDIT_CARD_77');
+    } finally {
+        server.close();
+        pool.query = origPoolQuery;
+        pool.getConnection = origGetConnection;
+        whatsappService.sendTextMessage = origSendWhatsApp;
+        notificationConfigService.dispatchEvent = origDispatchEvent;
+        emailService.sendVerificationEmail = origSendVerificationEmail;
+        asaasService.criarOuBuscarCliente = origCriarCliente;
+        asaasService.criarCobranca = origCriarCobranca;
+        asaasService.cancelarCobranca = origCancelarCobranca;
+    }
+
+    // 3. Contratos e compilação frontend
+    const cadHtml = fs.readFileSync(path.join(__dirname, '../public/cadastro.html'), 'utf8');
+    const painelHtml = fs.readFileSync(path.join(__dirname, '../public/painel-aluno.html'), 'utf8');
+    const cadJs = fs.readFileSync(path.join(__dirname, '../public/js/cadastro.js'), 'utf8');
+    const painelJs = fs.readFileSync(path.join(__dirname, '../public/js/painel-aluno.js'), 'utf8');
+    const planosJs = fs.readFileSync(path.join(__dirname, '../public/js/planos.js'), 'utf8');
+    const alunoDetJs = fs.readFileSync(path.join(__dirname, '../public/js/aluno-detalhes.js'), 'utf8');
+    const alunosJs = fs.readFileSync(path.join(__dirname, '../public/js/alunos.js'), 'utf8');
+
+    assert.ok(cadHtml.includes('id="cad-plano-id"'));
+    assert.ok(cadHtml.includes('id="cad-forma-pagamento"'));
+    assert.ok(painelHtml.includes('id="modal-escolher-plano-aluno"'));
+    assert.ok(painelHtml.includes('id="btn-portal-escolher-plano"'));
+    assert.ok(planosJs.includes('abrirModalLinkCartao'));
+    assert.ok(alunoDetJs.includes('ensureNovaMatriculaPaymentControls'));
+    assert.ok(alunosJs.includes('ensureNovoAlunoPaymentControls'));
+
+    for (const [name, src] of [
+        ['cadastro.js', cadJs],
+        ['painel-aluno.js', painelJs],
+        ['planos.js', planosJs],
+        ['aluno-detalhes.js', alunoDetJs],
+        ['alunos.js', alunosJs]
+    ]) {
+        assert.doesNotThrow(() => new Function(src), `Script ${name} deve compilar sem erros de sintaxe`);
     }
 });
 

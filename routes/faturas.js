@@ -2,15 +2,18 @@ const express = require('express');
 const router = express.Router();
 const pool = require('../db/connection');
 const asaasService = require('../services/asaasService');
+const MatriculaService = require('../services/matriculaService');
 const PaymentLogService = require('../services/paymentLogService');
 const notificationConfigService = require('../services/notificationConfigService');
 const paymentReconciliationService = require('../services/paymentReconciliationService');
+const whatsappService = require('../services/whatsappService');
 const { authenticateToken, authorizeRoles } = require('../middlewares/auth');
 
 // GET /api/faturas - Listagem geral de faturas com filtros (admin e recepcao)
 router.get('/', authenticateToken, authorizeRoles('admin', 'recepcao'), async (req, res) => {
     try {
         const { status, mes, aluno_id, sync_asaas } = req.query;
+        await MatriculaService.ensurePaymentSchema(pool);
 
         if (sync_asaas === '1') {
             try {
@@ -36,8 +39,10 @@ router.get('/', authenticateToken, authorizeRoles('admin', 'recepcao'), async (r
                 f.status,
                 f.asaas_payment_id,
                 f.asaas_invoice_url,
+                f.asaas_billing_type,
                 f.asaas_status,
                 f.observacoes,
+                m.forma_pagamento_preferida,
                 a.id AS aluno_id,
                 a.nome_completo AS aluno_nome,
                 a.telefone_whatsapp,
@@ -441,6 +446,194 @@ router.patch('/logs-falhas/:id/resolver', authenticateToken, authorizeRoles('adm
     } catch (err) {
         console.error('Erro ao atualizar log de pagamento:', err);
         res.status(500).json({ success: false, error: 'Erro interno ao atualizar log de pagamento.' });
+    }
+});
+
+// POST /api/faturas/:id/link-cartao - Gera (ou reutiliza) link de pagamento no cartão (Asaas) e envia opcionalmente ao aluno (admin e recepcao)
+router.post('/:id/link-cartao', authenticateToken, authorizeRoles('admin', 'recepcao'), async (req, res) => {
+    try {
+        const faturaId = parseInt(req.params.id, 10);
+        if (!Number.isInteger(faturaId) || faturaId <= 0) {
+            return res.status(400).json({ success: false, error: 'ID da fatura inválido.' });
+        }
+
+        const {
+            enviar_whatsapp = false,
+            mensagem_personalizada = null,
+            renovar_link = false
+        } = req.body || {};
+
+        await MatriculaService.ensurePaymentSchema(pool);
+
+        const [faturas] = await pool.query(`
+            SELECT f.id, f.matricula_id, f.aluno_id, f.competencia, f.valor_original, f.data_vencimento, f.status,
+                   f.asaas_customer_id, f.asaas_payment_id, f.asaas_invoice_url, f.asaas_billing_type, f.asaas_status,
+                   a.nome_completo AS aluno_nome, a.email, a.cpf, a.telefone_whatsapp,
+                   p.nome AS plano_nome
+            FROM faturas f
+            JOIN alunos a ON a.id = f.aluno_id
+            JOIN matriculas m ON m.id = f.matricula_id
+            JOIN planos p ON p.id = m.plano_id
+            WHERE f.id = ?
+            LIMIT 1
+        `, [faturaId]);
+
+        if (faturas.length === 0) {
+            return res.status(404).json({ success: false, error: 'Fatura não encontrada.' });
+        }
+
+        const fat = faturas[0];
+        if (fat.status === 'pago') {
+            return res.status(400).json({ success: false, error: 'Esta fatura já foi paga.' });
+        }
+        if (fat.status === 'cancelado') {
+            return res.status(400).json({ success: false, error: 'Esta fatura está cancelada.' });
+        }
+
+        const cleanCpf = asaasService.cleanDigits(fat.cpf);
+        if (asaasService.isConfigured() && cleanCpf.length !== 11 && cleanCpf.length !== 14) {
+            return res.status(400).json({
+                success: false,
+                error: 'O aluno precisa ter um CPF válido cadastrado para gerar o link de pagamento no cartão pelo Asaas.'
+            });
+        }
+
+        const asaasContext = {
+            alunoId: fat.aluno_id,
+            referenciaTipo: 'fatura',
+            referenciaId: fat.id,
+            origemRota: '/api/faturas/:id/link-cartao'
+        };
+
+        let dueDate = fat.data_vencimento ? new Date(fat.data_vencimento).toISOString().split('T')[0] : null;
+        const hojeIso = new Date().toISOString().split('T')[0];
+        if (!dueDate || dueDate < hojeIso) {
+            const prox = new Date();
+            prox.setDate(prox.getDate() + 2);
+            dueDate = prox.toISOString().split('T')[0];
+        }
+
+        let paymentId = fat.asaas_payment_id || null;
+        let invoiceUrl = fat.asaas_invoice_url || null;
+        let asaasStatus = fat.asaas_status || 'PENDING';
+        let isMock = paymentId ? String(paymentId).startsWith('pay_mock_') : false;
+
+        const canReuseCardLink = (
+            !renovar_link &&
+            paymentId &&
+            invoiceUrl &&
+            String(fat.asaas_billing_type || '').toUpperCase() === 'CREDIT_CARD'
+        );
+
+        if (!canReuseCardLink) {
+            if (paymentId) {
+                await asaasService.cancelarCobranca(paymentId, { context: asaasContext }).catch(() => {});
+            }
+
+            const customer = await asaasService.criarOuBuscarCliente({
+                nome: fat.aluno_nome,
+                email: fat.email,
+                cpfCnpj: fat.cpf,
+                telefone: fat.telefone_whatsapp,
+                alunoId: fat.aluno_id,
+                context: asaasContext
+            });
+
+            const cobranca = await asaasService.criarCobranca({
+                customerId: customer.id,
+                valor: Number(fat.valor_original),
+                vencimento: dueDate,
+                descricao: `Mensalidade ${fat.competencia} - ${fat.plano_nome} (PRO COMBATE)`,
+                externalReference: `fatura_${fat.id}_aluno_${fat.aluno_id}`,
+                billingType: 'CREDIT_CARD',
+                context: asaasContext
+            });
+
+            paymentId = cobranca.id;
+            invoiceUrl = cobranca.invoiceUrl;
+            asaasStatus = cobranca.status || 'PENDING';
+            isMock = Boolean(cobranca.is_mock);
+
+            await pool.query(`
+                UPDATE faturas SET
+                    asaas_customer_id = ?,
+                    asaas_payment_id = ?,
+                    asaas_invoice_url = ?,
+                    asaas_billing_type = 'CREDIT_CARD',
+                    asaas_status = ?,
+                    asaas_pix_qrcode = NULL,
+                    asaas_pix_copia_cola = NULL
+                WHERE id = ?
+            `, [customer.id, paymentId, invoiceUrl, asaasStatus, fat.id]);
+        }
+
+        const rawCustomMsg = typeof mensagem_personalizada === 'string' ? mensagem_personalizada.trim().slice(0, 1500) : '';
+        const mensagemFinal = rawCustomMsg
+            ? (rawCustomMsg.includes(invoiceUrl) ? rawCustomMsg : `${rawCustomMsg}\n\n${invoiceUrl}`)
+            : asaasService.buildWhatsAppPaymentLinkMessage({
+                alunoNome: fat.aluno_nome,
+                planoNome: fat.plano_nome,
+                competencia: fat.competencia,
+                valor: Number(fat.valor_original),
+                dataVencimento: dueDate,
+                invoiceUrl
+            });
+
+        const whatsappUrl = asaasService.buildWhatsAppShareUrl(fat.telefone_whatsapp, mensagemFinal);
+
+        let whatsappEnviado = false;
+        let whatsappErro = null;
+
+        if (enviar_whatsapp === true || enviar_whatsapp === 'true' || enviar_whatsapp === 1) {
+            if (!fat.telefone_whatsapp || !String(fat.telefone_whatsapp).trim()) {
+                whatsappErro = 'O aluno não possui WhatsApp cadastrado.';
+            } else {
+                try {
+                    const waRes = await whatsappService.sendTextMessage(
+                        fat.telefone_whatsapp,
+                        mensagemFinal,
+                        'link_pagamento_cartao',
+                        { simulateTyping: true }
+                    );
+                    if (waRes && waRes.success === false) {
+                        whatsappErro = waRes.error || 'Falha ao enviar mensagem pelo WhatsApp.';
+                    } else {
+                        whatsappEnviado = true;
+                    }
+                } catch (waErr) {
+                    whatsappErro = waErr?.message || 'Não foi possível enviar o link pelo WhatsApp conectado.';
+                }
+            }
+        }
+
+        res.json({
+            success: true,
+            message: whatsappEnviado
+                ? 'Link de pagamento no cartão gerado e enviado ao WhatsApp do aluno!'
+                : 'Link de pagamento no cartão gerado com sucesso!',
+            data: {
+                fatura_id: fat.id,
+                aluno_id: fat.aluno_id,
+                aluno_nome: fat.aluno_nome,
+                telefone_whatsapp: fat.telefone_whatsapp || null,
+                plano_nome: fat.plano_nome,
+                competencia: fat.competencia,
+                valor: Number(fat.valor_original),
+                data_vencimento: dueDate,
+                asaas_payment_id: paymentId,
+                asaas_invoice_url: invoiceUrl,
+                asaas_billing_type: 'CREDIT_CARD',
+                asaas_status: asaasStatus,
+                mensagem_whatsapp: mensagemFinal,
+                whatsapp_url: whatsappUrl,
+                whatsapp_enviado: whatsappEnviado,
+                whatsapp_erro: whatsappErro,
+                is_mock: isMock
+            }
+        });
+    } catch (err) {
+        console.error('Erro ao gerar link de cartão para fatura:', err);
+        res.status(500).json({ success: false, error: 'Erro interno ao gerar link de pagamento no cartão.' });
     }
 });
 

@@ -7,6 +7,7 @@ const AuthApp = {
     registeredEmail: null,
     resetEmail: null,
     isUploadingPhoto: false,
+    publicPlanos: [],
 
     init() {
         this.bindViewNavigation();
@@ -14,11 +15,77 @@ const AuthApp = {
         this.bindPhotoUpload();
         this.bindPasswordToggles();
         this.bindForms();
+        this.loadPublicPlans();
         this.bindDigitInputs('verify-digits-container', () => this.submitEmailVerification());
         this.bindDigitInputs('reset-digits-container');
         this.checkInitialRoute();
         if ('serviceWorker' in navigator) {
             navigator.serviceWorker.register('/sw.js?v=7').catch(() => {});
+        }
+    },
+
+    async loadPublicPlans() {
+        const selectPlano = document.getElementById('cad-plano-id');
+        const selectDia = document.getElementById('cad-dia-vencimento');
+        const boxDetalhes = document.getElementById('cad-plano-detalhes-box');
+        const resumoEl = document.getElementById('cad-plano-resumo');
+        if (!selectPlano) return;
+
+        if (selectDia) {
+            const hojeDia = new Date().getDate();
+            selectDia.innerHTML = '';
+            for (let d = 1; d <= 31; d++) {
+                const opt = document.createElement('option');
+                opt.value = String(d);
+                opt.textContent = `Todo dia ${d}`;
+                if (d === hojeDia) opt.selected = true;
+                selectDia.appendChild(opt);
+            }
+        }
+
+        const updateResumo = () => {
+            const planoId = selectPlano.value;
+            if (!planoId) {
+                if (boxDetalhes) boxDetalhes.style.display = 'none';
+                if (resumoEl) resumoEl.textContent = '';
+                return;
+            }
+            if (boxDetalhes) boxDetalhes.style.display = 'block';
+            const plano = (this.publicPlanos || []).find(p => String(p.id) === String(planoId));
+            if (resumoEl && plano) {
+                const valorFmt = Number(plano.valor_mensal || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+                const checkinsTxt = plano.limite_checkins_semana
+                    ? `${Number(plano.limite_checkins_semana)}x por semana`
+                    : 'Treinos livres';
+                const modsTxt = plano.modalidades_nomes ? ` • Modalidades: ${plano.modalidades_nomes}` : '';
+                resumoEl.textContent = `Mensalidade: ${valorFmt}/mês (${checkinsTxt})${modsTxt}`;
+            }
+        };
+
+        selectPlano.addEventListener('change', updateResumo);
+
+        try {
+            const res = await fetch('/api/auth/planos-publicos');
+            const data = await res.json();
+            if (!res.ok || !data.success || !Array.isArray(data.data)) return;
+
+            this.publicPlanos = data.data;
+            selectPlano.innerHTML = '';
+            const defaultOpt = document.createElement('option');
+            defaultOpt.value = '';
+            defaultOpt.textContent = 'Escolher depois no Portal do Aluno';
+            selectPlano.appendChild(defaultOpt);
+
+            for (const p of this.publicPlanos) {
+                const opt = document.createElement('option');
+                opt.value = String(p.id);
+                const valFmt = Number(p.valor_mensal || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+                opt.textContent = `${p.nome} - ${valFmt}/mês`;
+                selectPlano.appendChild(opt);
+            }
+            updateResumo();
+        } catch (err) {
+            console.warn('Não foi possível carregar planos públicos no cadastro:', err);
         }
     },
 
@@ -516,6 +583,11 @@ const AuthApp = {
         btnSubmit.innerHTML = `<span>Criando sua conta...</span>`;
 
         try {
+            const planoIdEl = document.getElementById('cad-plano-id');
+            const formaPagamentoEl = document.getElementById('cad-forma-pagamento');
+            const diaVencEl = document.getElementById('cad-dia-vencimento');
+            const selectedPlanoId = planoIdEl && planoIdEl.value ? planoIdEl.value : null;
+
             const payload = {
                 nome,
                 sobrenome,
@@ -529,7 +601,12 @@ const AuthApp = {
                 foto_perfil_url: fotoUrl,
                 consentimento_biometria_lgpd: 1,
                 responsavel_nome: respNome,
-                responsavel_telefone: respTel
+                responsavel_telefone: respTel,
+                ...(selectedPlanoId ? {
+                    plano_id: Number(selectedPlanoId),
+                    forma_pagamento: formaPagamentoEl ? formaPagamentoEl.value : 'pix',
+                    dia_vencimento: diaVencEl ? Number(diaVencEl.value) : new Date().getDate()
+                } : {})
             };
 
             const res = await fetch('/api/auth/cadastro-aluno', {

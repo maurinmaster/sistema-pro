@@ -433,6 +433,66 @@ function resolveAlunoAvatarStatus(aluno = {}) {
     };
 }
 
+const PAYMENT_METHODS = ['pix', 'cartao_credito', 'cartao_debito', 'dinheiro', 'boleto'];
+
+const PAYMENT_METHOD_LABELS = {
+    pix: 'PIX',
+    cartao_credito: 'Cartão de Crédito',
+    cartao_debito: 'Cartão de Débito',
+    dinheiro: 'Dinheiro (Presencial)',
+    boleto: 'Boleto Bancário'
+};
+
+/**
+ * Normaliza e valida forma de pagamento de planos e faturas.
+ */
+function normalizePaymentMethod(value, { defaultMethod = 'pix', allowNull = false } = {}) {
+    if (value === undefined || value === null || String(value).trim() === '') {
+        if (allowNull) {
+            return { valid: true, value: null, label: null, error: null };
+        }
+        return {
+            valid: true,
+            value: defaultMethod,
+            label: PAYMENT_METHOD_LABELS[defaultMethod] || defaultMethod,
+            error: null
+        };
+    }
+
+    const raw = String(value).trim().toLowerCase();
+    const aliasMap = {
+        pix: 'pix',
+        cartao_credito: 'cartao_credito',
+        credit_card: 'cartao_credito',
+        cartao: 'cartao_credito',
+        cartao_debito: 'cartao_debito',
+        debit_card: 'cartao_debito',
+        debito: 'cartao_debito',
+        dinheiro: 'dinheiro',
+        cash: 'dinheiro',
+        presencial: 'dinheiro',
+        balcao: 'dinheiro',
+        boleto: 'boleto'
+    };
+
+    const normalized = aliasMap[raw];
+    if (!normalized) {
+        return {
+            valid: false,
+            value: null,
+            label: null,
+            error: 'Forma de pagamento inválida. Escolha PIX, Cartão de Crédito, Cartão de Débito, Boleto ou Dinheiro.'
+        };
+    }
+
+    return {
+        valid: true,
+        value: normalized,
+        label: PAYMENT_METHOD_LABELS[normalized] || normalized,
+        error: null
+    };
+}
+
 module.exports = {
     calculateAge,
     validateMinorGuardian,
@@ -447,5 +507,8 @@ module.exports = {
     formatShortDisplayName,
     formatPhoneFlexible,
     validatePhoneInput,
-    resolveAlunoAvatarStatus
+    resolveAlunoAvatarStatus,
+    PAYMENT_METHODS,
+    PAYMENT_METHOD_LABELS,
+    normalizePaymentMethod
 };

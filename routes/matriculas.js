@@ -3,7 +3,7 @@ const router = express.Router();
 const pool = require('../db/connection');
 const { authenticateToken, authorizeRoles } = require('../middlewares/auth');
 const MatriculaService = require('../services/matriculaService');
-const { parseDueDay } = require('../services/domainRules');
+const { parseDueDay, normalizePaymentMethod } = require('../services/domainRules');
 const notificationConfigService = require('../services/notificationConfigService');
 
 async function notifyMatriculaStatus(matriculaId, status, detalhe) {
@@ -29,7 +29,7 @@ router.post('/', authenticateToken, authorizeRoles('admin', 'recepcao'), async (
     const conn = await pool.getConnection();
     try {
         await conn.beginTransaction();
-        const { aluno_id, plano_id, dia_vencimento, valor_acordado, desconto_motivo } = req.body;
+        const { aluno_id, plano_id, dia_vencimento, valor_acordado, desconto_motivo, forma_pagamento } = req.body;
 
         if (!aluno_id || !plano_id) {
             await conn.rollback();
@@ -42,12 +42,19 @@ router.post('/', authenticateToken, authorizeRoles('admin', 'recepcao'), async (
             return res.status(400).json({ success: false, error: parsedDueDay.error });
         }
 
-        await MatriculaService.createEnrollmentWithInvoice(conn, {
+        const payCheck = normalizePaymentMethod(forma_pagamento, { defaultMethod: 'pix' });
+        if (!payCheck.valid) {
+            await conn.rollback();
+            return res.status(400).json({ success: false, error: payCheck.error });
+        }
+
+        const enrollResult = await MatriculaService.createEnrollmentWithInvoice(conn, {
             alunoId: aluno_id,
             planoId: plano_id,
             diaVencimento: parsedDueDay.value,
             valorAcordado: valor_acordado,
             descontoMotivo: desconto_motivo,
+            formaPagamento: payCheck.value,
             dueDateMode: 'keep_current_month'
         });
 
@@ -57,11 +64,18 @@ router.post('/', authenticateToken, authorizeRoles('admin', 'recepcao'), async (
             alunoId: Number(aluno_id),
             variables: { dia_vencimento: String(parsedDueDay.value) },
             detalhes: [
+                { label: 'Forma de Pagamento', value: payCheck.label },
                 { label: 'Dia de Vencimento', value: `Todo dia ${parsedDueDay.value}` }
             ]
         });
 
-        res.status(201).json({ success: true, message: 'Matrícula efetuada com sucesso!' });
+        res.status(201).json({
+            success: true,
+            message: 'Matrícula efetuada com sucesso!',
+            matricula_id: enrollResult.matriculaId,
+            fatura_id: enrollResult.faturaId || null,
+            forma_pagamento: enrollResult.formaPagamento
+        });
     } catch (err) {
         await conn.rollback();
         console.error('Erro ao efetuar matrícula:', err);
@@ -184,11 +198,17 @@ router.post('/:id/trocar-plano', authenticateToken, authorizeRoles('admin', 'rec
     try {
         await conn.beginTransaction();
         const { id } = req.params;
-        const { novo_plano_id, novo_valor_acordado, novo_dia_vencimento, motivo } = req.body;
+        const { novo_plano_id, novo_valor_acordado, novo_dia_vencimento, forma_pagamento, motivo } = req.body;
 
         if (!novo_plano_id) {
             await conn.rollback();
             return res.status(400).json({ success: false, error: 'O novo plano é obrigatório.' });
+        }
+
+        const payCheck = normalizePaymentMethod(forma_pagamento, { allowNull: true });
+        if (!payCheck.valid) {
+            await conn.rollback();
+            return res.status(400).json({ success: false, error: payCheck.error });
         }
 
         let novoDiaValidado;
@@ -206,6 +226,7 @@ router.post('/:id/trocar-plano', authenticateToken, authorizeRoles('admin', 'rec
             novoPlanoId: novo_plano_id,
             novoValorAcordado: novo_valor_acordado,
             novoDiaVencimento: novoDiaValidado,
+            formaPagamento: payCheck.value,
             motivo
         });
 

@@ -522,10 +522,13 @@ const PlanosModule = {
                     </td>
                     <td>
                         <div style="display: flex; gap: 6px; align-items: center;">
-                            ${!isPago ? `
+                            ${!isPago && f.status !== 'cancelado' ? `
                                 <button class="btn btn-success btn-sm" onclick="PlanosModule.openModalBaixa(${safeFatId}, ${Number(f.valor_original) || 0}, decodeURIComponent('${encodedAlunoNome}'), decodeURIComponent('${encodedCompetencia}'))">
                                     <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
                                     Baixar
+                                </button>
+                                <button class="btn btn-secondary btn-sm" style="border-color: rgba(56, 189, 248, 0.35); color: #38bdf8;" onclick="PlanosModule.abrirModalLinkCartao(${safeFatId})" title="Gerar / Enviar Link de Pagamento no Cartão">
+                                    Link Cartão
                                 </button>
                                 ${f.asaas_payment_id ? (
                                     f.asaas_invoice_url
@@ -535,6 +538,8 @@ const PlanosModule = {
                                 <button class="btn btn-secondary btn-sm" onclick="PlanosModule.excluirFatura(${safeFatId})" title="Cancelar / Excluir Fatura">
                                     &times;
                                 </button>
+                            ` : (!isPago ? `
+                                <span style="font-size: 11px; color: var(--text-muted);">Cancelada</span>
                             ` : `
                                 ${(() => {
                                     const metodoLabel = String(f.metodo_pagamento || 'Quitado').replace(/_/g, ' ');
@@ -546,7 +551,7 @@ const PlanosModule = {
                                         : 'Baixa manual registrada pela equipe';
                                     return `<span class="fatura-origem-badge ${origemClass}" title="${tooltip}">${origemNome} • ${UI.escapeHtml(metodoLabel)}</span>`;
                                 })()}
-                            `}
+                            `)}
                         </div>
                     </td>
                 </tr>
@@ -834,6 +839,168 @@ const PlanosModule = {
                 btn.innerHTML = originalHtml;
             }
         }
+    },
+
+    formatFormaPagamentoLabel(forma) {
+        const labels = {
+            pix: 'PIX',
+            cartao_credito: 'Cartão de Crédito',
+            cartao_debito: 'Cartão de Débito',
+            dinheiro: 'Dinheiro (Presencial)',
+            boleto: 'Boleto Bancário'
+        };
+        return labels[String(forma || 'pix').toLowerCase()] || 'PIX';
+    },
+
+    ensureModalLinkCartao() {
+        let modal = document.getElementById('modal-link-cartao-asaas');
+        if (modal) return modal;
+
+        modal = document.createElement('div');
+        modal.className = 'modal-overlay';
+        modal.id = 'modal-link-cartao-asaas';
+        modal.innerHTML = `
+            <div class="modal-box" style="max-width: 540px;">
+                <div class="modal-header">
+                    <h3>Link de Pagamento no Cartão (Asaas)</h3>
+                    <button type="button" class="modal-close" onclick="UI.closeModal('modal-link-cartao-asaas')">&times;</button>
+                </div>
+                <div class="modal-body" id="modal-link-cartao-body">
+                    <div style="text-align: center; padding: 30px;"><div class="spinner"></div> Gerando link de pagamento...</div>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+        return modal;
+    },
+
+    async abrirModalLinkCartao(faturaId, { autoSendWhatsapp = false, renovarLink = false } = {}) {
+        const safeFatId = Number(faturaId);
+        if (!safeFatId) return;
+
+        this.ensureModalLinkCartao();
+        const bodyEl = document.getElementById('modal-link-cartao-body');
+        if (bodyEl) {
+            bodyEl.innerHTML = `
+                <div style="text-align: center; padding: 28px 16px; color: var(--text-muted);">
+                    <div class="spinner" style="margin: 0 auto 12px;"></div>
+                    <div>Gerando link seguro de pagamento no cartão (Asaas)...</div>
+                </div>
+            `;
+        }
+        UI.openModal('modal-link-cartao-asaas');
+
+        try {
+            const customMsgEl = document.getElementById('link-cartao-mensagem-input');
+            const payload = {
+                enviar_whatsapp: Boolean(autoSendWhatsapp),
+                renovar_link: Boolean(renovarLink),
+                ...(autoSendWhatsapp && customMsgEl && customMsgEl.value.trim() ? { mensagem_personalizada: customMsgEl.value.trim() } : {})
+            };
+
+            const res = await API.post(`/faturas/${safeFatId}/link-cartao`, payload);
+            const info = res.data || {};
+            const safeInvoiceUrl = UI.sanitizeUrl(info.asaas_invoice_url);
+            const safeWhatsappUrl = UI.sanitizeUrl(info.whatsapp_url);
+            const valorFmt = UI.formatCurrency(info.valor || 0);
+            const vencFmt = info.data_vencimento ? UI.formatDate(info.data_vencimento) : '-';
+
+            if (autoSendWhatsapp) {
+                if (info.whatsapp_enviado) {
+                    UI.showToast('Link de pagamento enviado ao WhatsApp do aluno!', 'success');
+                } else {
+                    UI.showToast(info.whatsapp_erro || 'Link pronto, mas não foi possível enviar automaticamente pelo WhatsApp.', 'warning');
+                }
+            }
+
+            if (bodyEl) {
+                bodyEl.innerHTML = `
+                    <div style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.28); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px;">
+                        <div style="font-weight: 700; color: var(--text-main); font-size: 14px;">${UI.escapeHtml(info.aluno_nome || 'Aluno')}</div>
+                        <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">
+                            ${UI.escapeHtml(info.plano_nome || 'Mensalidade')} • Comp.: <strong>${UI.escapeHtml(info.competencia || '')}</strong> • Venc.: <strong>${UI.escapeHtml(vencFmt)}</strong>
+                        </div>
+                        <div style="font-size: 16px; font-weight: 800; color: #38bdf8; margin-top: 6px;">${valorFmt}</div>
+                    </div>
+
+                    <div class="form-group" style="margin-bottom: 12px;">
+                        <label style="font-size: 12px; font-weight: 700;">Link de Pagamento no Cartão</label>
+                        <div style="display: flex; gap: 8px; align-items: center;">
+                            <input type="text" id="link-cartao-url-input" class="form-input" readonly value="${UI.escapeHtml(safeInvoiceUrl || info.asaas_invoice_url || '')}" style="flex: 1;">
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="PlanosModule.copiarLinkCartao()">Copiar Link</button>
+                        </div>
+                    </div>
+
+                    <div class="form-group" style="margin-bottom: 14px;">
+                        <label for="link-cartao-mensagem-input" style="font-size: 12px; font-weight: 700;">Mensagem para o Aluno (WhatsApp)</label>
+                        <textarea id="link-cartao-mensagem-input" class="form-input" rows="5" style="resize: vertical; font-size: 12.5px;">${UI.escapeHtml(info.mensagem_whatsapp || '')}</textarea>
+                    </div>
+
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: space-between; align-items: center;">
+                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                            <button type="button" class="btn btn-success btn-sm" id="btn-enviar-link-cartao-wa" onclick="PlanosModule.enviarLinkCartaoWhatsapp(${safeFatId})">
+                                Enviar via WhatsApp
+                            </button>
+                            ${safeWhatsappUrl ? `
+                                <a href="${safeWhatsappUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" style="text-decoration: none;">
+                                    Abrir WhatsApp Web
+                                </a>
+                            ` : ''}
+                            ${safeInvoiceUrl ? `
+                                <a href="${safeInvoiceUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" style="text-decoration: none;">
+                                    Abrir Checkout
+                                </a>
+                            ` : ''}
+                        </div>
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="PlanosModule.abrirModalLinkCartao(${safeFatId}, { renovarLink: true })">
+                            Novo Link
+                        </button>
+                    </div>
+                `;
+            }
+
+            await this.loadFaturas();
+            if (window.AlunoDetalhesModule && AlunoDetalhesModule.currentAlunoId) {
+                AlunoDetalhesModule.openDossier(AlunoDetalhesModule.currentAlunoId);
+            }
+        } catch (err) {
+            UI.showToast(err.message || 'Erro ao gerar link de pagamento no cartão.', 'error');
+            if (bodyEl) {
+                bodyEl.innerHTML = `
+                    <div style="text-align: center; padding: 20px; color: #fca5a5;">
+                        <p style="margin-bottom: 14px;">${UI.escapeHtml(err.message || 'Falha ao gerar link no cartão.')}</p>
+                        <button type="button" class="btn btn-primary btn-sm" onclick="PlanosModule.abrirModalLinkCartao(${safeFatId})">Tentar Novamente</button>
+                    </div>
+                `;
+            }
+        }
+    },
+
+    copiarLinkCartao() {
+        const input = document.getElementById('link-cartao-url-input');
+        if (!input || !input.value) return;
+        input.select();
+        input.setSelectionRange(0, 99999);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(input.value).then(() => {
+                UI.showToast('Link de pagamento copiado!', 'success');
+            }).catch(() => {
+                document.execCommand('copy');
+                UI.showToast('Link de pagamento copiado!', 'success');
+            });
+        } else {
+            document.execCommand('copy');
+            UI.showToast('Link de pagamento copiado!', 'success');
+        }
+    },
+
+    async enviarLinkCartaoWhatsapp(faturaId) {
+        const btn = document.getElementById('btn-enviar-link-cartao-wa');
+        if (btn) {
+            btn.disabled = true;
+            btn.textContent = 'Enviando...';
+        }
+        await this.abrirModalLinkCartao(faturaId, { autoSendWhatsapp: true });
     }
 };
 

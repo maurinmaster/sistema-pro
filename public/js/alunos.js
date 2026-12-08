@@ -807,6 +807,39 @@ const AlunosModule = {
         }
     },
 
+    ensureNovoAlunoPaymentControls() {
+        const container = document.getElementById('matricula-initial-section');
+        if (!container || document.getElementById('aluno-forma-pagamento')) return;
+
+        const wrapper = document.createElement('div');
+        wrapper.style.marginTop = '12px';
+        wrapper.innerHTML = `
+            <div class="form-group" style="margin-bottom: 8px;">
+                <label for="aluno-forma-pagamento">Forma de Pagamento do Plano</label>
+                <select id="aluno-forma-pagamento" class="form-select">
+                    <option value="pix">PIX Instantâneo</option>
+                    <option value="cartao_credito">Cartão de Crédito (Link / Checkout)</option>
+                    <option value="boleto">Boleto Bancário</option>
+                    <option value="dinheiro">Dinheiro (Presencial)</option>
+                    <option value="cartao_debito">Cartão de Débito (Presencial)</option>
+                </select>
+            </div>
+            <label id="aluno-link-cartao-wrap" style="display: none; align-items: center; gap: 8px; font-size: 12.5px; color: #38bdf8; cursor: pointer;">
+                <input type="checkbox" id="aluno-gerar-link-cartao" checked>
+                <span>Gerar / enviar link de pagamento no cartão após cadastrar</span>
+            </label>
+        `;
+        container.appendChild(wrapper);
+
+        const sel = document.getElementById('aluno-forma-pagamento');
+        const wrap = document.getElementById('aluno-link-cartao-wrap');
+        if (sel && wrap) {
+            sel.addEventListener('change', () => {
+                wrap.style.display = sel.value === 'cartao_credito' ? 'flex' : 'none';
+            });
+        }
+    },
+
     openFormModal() {
         const form = document.getElementById('form-aluno');
         if (form) form.reset();
@@ -850,6 +883,13 @@ const AlunosModule = {
         if (chkWa) chkWa.checked = true;
         this.updateGraduacaoSelect('');
         UI.populateDueDaySelect(document.getElementById('aluno-vencimento'), UI.getCurrentDayOfMonth());
+        this.ensureNovoAlunoPaymentControls();
+        const selForma = document.getElementById('aluno-forma-pagamento');
+        const linkWrap = document.getElementById('aluno-link-cartao-wrap');
+        const chkLink = document.getElementById('aluno-gerar-link-cartao');
+        if (selForma) selForma.value = 'pix';
+        if (linkWrap) linkWrap.style.display = 'none';
+        if (chkLink) chkLink.checked = true;
         UI.openModal('modal-aluno');
     },
 
@@ -997,18 +1037,24 @@ const AlunosModule = {
             modalidade_id: document.getElementById('aluno-modalidade-id')?.value || null,
             graduacao_nivel_id: document.getElementById('aluno-graduacao-id')?.value || null,
             plano_id: document.getElementById('aluno-plano-id')?.value || null,
-            dia_vencimento: parseInt(document.getElementById('aluno-vencimento')?.value || String(UI.getCurrentDayOfMonth()), 10)
+            dia_vencimento: parseInt(document.getElementById('aluno-vencimento')?.value || String(UI.getCurrentDayOfMonth()), 10),
+            forma_pagamento: document.getElementById('aluno-forma-pagamento')?.value || 'pix'
         };
 
         try {
             if (id) {
                 await API.put(`/alunos/${id}`, body);
                 UI.showToast('Aluno atualizado com sucesso!', 'success');
+                UI.closeModal('modal-aluno');
             } else {
-                await API.post('/alunos', body);
+                const resCreate = await API.post('/alunos', body);
                 UI.showToast('Aluno cadastrado com sucesso!', 'success');
+                UI.closeModal('modal-aluno');
+                const abrirLinkCartao = Boolean(document.getElementById('aluno-gerar-link-cartao')?.checked);
+                if (body.plano_id && body.forma_pagamento === 'cartao_credito' && abrirLinkCartao && resCreate?.fatura_id && window.PlanosModule) {
+                    PlanosModule.abrirModalLinkCartao(resCreate.fatura_id);
+                }
             }
-            UI.closeModal('modal-aluno');
             await this.loadAlunos();
             if (window.DashboardModule) DashboardModule.loadDashboard();
         } catch (err) {

@@ -210,7 +210,9 @@
                     </div>
 
                     <!-- Card 2: Plano Contratado -->
-                    <div class="stat-card">
+                    <div class="stat-card" id="card-plano-atual-click" style="cursor: pointer;"
+                        title="Clique para escolher ou gerenciar seu plano"
+                        onclick="PainelAlunoApp.abrirModalEscolherPlano()">
                         <div class="stat-card-head">
                             <div class="stat-icon-wrap icon-rose">
                                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -223,6 +225,9 @@
                         <div class="stat-metric-row">
                             <span class="stat-big-num" id="stat-plano-nome"
                                 style="font-size: 20px; line-height: 1.3;">Muay Thai</span>
+                        </div>
+                        <div style="font-size: 11px; color: #94a3b8; margin-top: 2px;" id="stat-plano-pagamento">
+                            Toque para escolher ou alterar plano
                         </div>
                         <div class="stat-footer-row">
                             <span class="stat-pill pill-rose" id="stat-plano-status">Plano Ativo</span>
@@ -469,6 +474,11 @@
                             <p class="faturas-banner-sub">Mensalidades, taxas de exames de graduação e comprovantes de
                                 quitação (Online e Balcão).</p>
                         </div>
+                        <button type="button" id="btn-portal-escolher-plano" class="btn-card-pay"
+                            style="margin-left: auto; white-space: nowrap;"
+                            onclick="PainelAlunoApp.abrirModalEscolherPlano()">
+                            <span>Escolher / Alterar Plano</span>
+                        </button>
                     </div>
 
                     <!-- Métricas / Cards de Resumo -->
@@ -1961,6 +1971,74 @@
     </div>
 
     <!-- ================================================================= -->
+    <!-- MODAL DE ESCOLHA DE PLANO & FORMA DE PAGAMENTO DO ALUNO           -->
+    <!-- ================================================================= -->
+    <div class="modal-backdrop" id="modal-escolher-plano-aluno" style="display: none;">
+        <div class="modal-card modal-medium" style="max-width: 560px;">
+            <div class="modal-header">
+                <div style="display: flex; align-items: center; gap: 12px;">
+                    <div class="stat-icon-wrap"
+                        style="width: 40px; height: 40px; border-radius: 12px; background: rgba(244, 63, 94, 0.16); border: 1px solid rgba(244, 63, 94, 0.35); color: #fb7185; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                            <path d="M6 5v14M18 5v14M2 9v6M22 9v6M6 12h12" />
+                        </svg>
+                    </div>
+                    <div>
+                        <h3 style="margin: 0; font-size: 17px; font-weight: 800; color: #ffffff;">Escolher Plano &amp; Pagamento</h3>
+                        <p style="margin: 2px 0 0 0; font-size: 12px; color: #94a3b8;">Selecione seu plano de treino e a forma de pagamento preferida</p>
+                    </div>
+                </div>
+                <button type="button" class="modal-close-btn" data-close="modal-escolher-plano-aluno">&times;</button>
+            </div>
+
+            <div class="modal-body" style="padding: 16px 20px; max-height: 75vh; overflow-y: auto;">
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; font-size: 12px; font-weight: 700; color: #cbd5e1; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.4px;">
+                        1. Selecione o Plano
+                    </label>
+                    <div id="portal-planos-list" style="display: flex; flex-direction: column; gap: 10px;">
+                        <div style="text-align: center; padding: 20px; color: #94a3b8;">Carregando planos...</div>
+                    </div>
+                </div>
+
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; font-size: 12px; font-weight: 700; color: #cbd5e1; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.4px;">
+                        2. Escolha a Forma de Pagamento
+                    </label>
+                    <div id="portal-plano-forma-pagamento" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px;">
+                        <button type="button" class="btn-pay-tab active" data-forma="pix" onclick="PainelAlunoApp.selecionarFormaPagamentoModal('pix')">
+                            <span>PIX Instantâneo</span>
+                        </button>
+                        <button type="button" class="btn-pay-tab" data-forma="cartao_credito" onclick="PainelAlunoApp.selecionarFormaPagamentoModal('cartao_credito')">
+                            <span>Cartão de Crédito</span>
+                        </button>
+                        <button type="button" class="btn-pay-tab" data-forma="boleto" onclick="PainelAlunoApp.selecionarFormaPagamentoModal('boleto')">
+                            <span>Boleto Bancário</span>
+                        </button>
+                        <button type="button" class="btn-pay-tab" data-forma="dinheiro" onclick="PainelAlunoApp.selecionarFormaPagamentoModal('dinheiro')">
+                            <span>Dinheiro (Balcão)</span>
+                        </button>
+                        <button type="button" class="btn-pay-tab" data-forma="cartao_debito" onclick="PainelAlunoApp.selecionarFormaPagamentoModal('cartao_debito')">
+                            <span>Débito (Balcão)</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div style="margin-bottom: 18px;">
+                    <label for="portal-plano-dia-vencimento" style="display: block; font-size: 12px; font-weight: 700; color: #cbd5e1; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.4px;">
+                        3. Dia de Vencimento Mensal
+                    </label>
+                    <select id="portal-plano-dia-vencimento" class="cc-input" style="background: rgba(15, 23, 42, 0.95);"></select>
+                </div>
+
+                <button type="button" id="btn-confirmar-plano-aluno" class="btn-submit-card-pay" onclick="PainelAlunoApp.confirmarPlanoAluno()">
+                    <span>Confirmar Plano e Forma de Pagamento</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================================================================= -->
     <!-- MODAL DE PAGAMENTO DE MENSALIDADE (GATEWAY OFICIAL ASAAS)         -->
     <!-- ================================================================= -->
     <div class="modal-backdrop" id="modal-pagamento-mensalidade" style="display: none;">
@@ -2236,7 +2314,7 @@
 
     <!-- Script Principal do Painel -->
     <script src="/js/rpg-avaliacao.js?v=2.4"></script>
-    <script src="/js/painel-aluno.js?v=7.6"></script>
+    <script src="/js/painel-aluno.js?v=7.7"></script>
 </body>
 
 </html>

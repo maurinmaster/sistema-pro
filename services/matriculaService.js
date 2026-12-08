@@ -2,14 +2,53 @@ const {
     classifyPlanTransition,
     normalizeDueDay,
     computeNextDueDate,
-    calculateCompetenceInvoiceAmount
+    calculateCompetenceInvoiceAmount,
+    normalizePaymentMethod
 } = require('./domainRules');
+
+let paymentSchemaEnsured = false;
 
 /**
  * Serviço de Domínio para Gestão de Matrículas (Contratos) e Geração de Faturas Vinculadas.
  * Centraliza a lógica transacional que antes estava duplicada entre alunos.js e planos.js.
  */
 const MatriculaService = {
+    /**
+     * Garante idempotentemente colunas de forma de pagamento e tipo de cobrança Asaas
+     * em bancos que ainda não tenham rodado a migração completa.
+     */
+    async ensurePaymentSchema(connOrPool) {
+        if (paymentSchemaEnsured || !connOrPool || typeof connOrPool.query !== 'function') {
+            return;
+        }
+        try {
+            const [matCols] = await connOrPool.query(
+                `SELECT COLUMN_NAME
+                 FROM INFORMATION_SCHEMA.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'matriculas' AND COLUMN_NAME = 'forma_pagamento_preferida'`
+            );
+            if (Array.isArray(matCols) && matCols.length === 0) {
+                await connOrPool.query(
+                    `ALTER TABLE matriculas ADD COLUMN forma_pagamento_preferida VARCHAR(30) NULL DEFAULT 'pix' AFTER desconto_motivo`
+                ).catch(() => {});
+            }
+
+            const [fatCols] = await connOrPool.query(
+                `SELECT COLUMN_NAME
+                 FROM INFORMATION_SCHEMA.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'faturas' AND COLUMN_NAME = 'asaas_billing_type'`
+            );
+            if (Array.isArray(fatCols) && fatCols.length === 0) {
+                await connOrPool.query(
+                    `ALTER TABLE faturas ADD COLUMN asaas_billing_type VARCHAR(30) NULL DEFAULT 'PIX' AFTER asaas_pix_copia_cola`
+                ).catch(() => {});
+            }
+            paymentSchemaEnsured = true;
+        } catch {
+            // Silencioso em ambientes com pool/conn mockado em testes
+        }
+    },
+
     /**
      * Garante a existência de uma fatura para a competência atual (evitando duplicidade)
      */
@@ -26,13 +65,13 @@ const MatriculaService = {
 
         const decision = calculateCompetenceInvoiceAmount(valor, fatExist);
         if (decision.shouldCreate && decision.amount > 0) {
-            await conn.query(`
+            const [ins] = await conn.query(`
                 INSERT INTO faturas (matricula_id, aluno_id, competencia, valor_original, data_vencimento, status, observacoes)
                 VALUES (?, ?, ?, ?, ?, 'pendente', ?)
             `, [matriculaId, alunoId, competencia, decision.amount, dataVencimento, decision.observacoes || null]);
-            return true;
+            return { created: true, faturaId: ins?.insertId || null };
         }
-        return false;
+        return { created: false, faturaId: fatExist[0]?.id || null };
     },
 
     /**
@@ -40,14 +79,19 @@ const MatriculaService = {
      * e gera a fatura inicial da competência vigente.
      */
     async createEnrollmentWithInvoice(conn, options) {
+        await this.ensurePaymentSchema(conn);
         const {
             alunoId,
             planoId,
             diaVencimento,
             valorAcordado,
             descontoMotivo,
+            formaPagamento,
             dueDateMode = 'keep_current_month'
         } = options;
+
+        const payCheck = normalizePaymentMethod(formaPagamento, { defaultMethod: 'pix' });
+        const formaFinal = payCheck.valid ? payCheck.value : 'pix';
 
         // Se já tiver matrícula ativa, encerra a anterior e cancela suas faturas em aberto
         const [activeMats] = await conn.query(
@@ -89,13 +133,13 @@ const MatriculaService = {
         const diaVenc = normalizeDueDay(diaVencimento);
 
         const [matResult] = await conn.query(`
-            INSERT INTO matriculas (aluno_id, plano_id, data_inicio, dia_vencimento, valor_acordado, desconto_motivo, status)
-            VALUES (?, ?, CURDATE(), ?, ?, ?, 'ativa')
-        `, [alunoId, planoId, diaVenc, valorFinal, descontoMotivo || null]);
+            INSERT INTO matriculas (aluno_id, plano_id, data_inicio, dia_vencimento, valor_acordado, desconto_motivo, forma_pagamento_preferida, status)
+            VALUES (?, ?, CURDATE(), ?, ?, ?, ?, 'ativa')
+        `, [alunoId, planoId, diaVenc, valorFinal, descontoMotivo || null, formaFinal]);
 
         const matriculaId = matResult.insertId;
 
-        await this.ensureCurrentMonthInvoice(conn, {
+        const invResult = await this.ensureCurrentMonthInvoice(conn, {
             matriculaId,
             alunoId,
             valor: valorFinal,
@@ -106,7 +150,12 @@ const MatriculaService = {
         // Inicializa automaticamente a primeira faixa/graduação e lista de requisitos nas modalidades do plano
         await this.ensureStudentModalityGraduations(conn, alunoId, planoId);
 
-        return { matriculaId, valorFinal };
+        return {
+            matriculaId,
+            valorFinal,
+            faturaId: invResult?.faturaId || null,
+            formaPagamento: formaFinal
+        };
     },
 
     /**
@@ -306,7 +355,8 @@ const MatriculaService = {
     /**
      * Realiza Upgrade ou Downgrade de plano mantendo rastreabilidade histórica
      */
-    async switchEnrollmentPlan(conn, { matriculaId, novoPlanoId, novoValorAcordado, novoDiaVencimento, motivo }) {
+    async switchEnrollmentPlan(conn, { matriculaId, novoPlanoId, novoValorAcordado, novoDiaVencimento, formaPagamento, motivo }) {
+        await this.ensurePaymentSchema(conn);
         const [mats] = await conn.query(`
             SELECT m.*, p.nome AS plano_atual_nome, p.valor_mensal AS plano_atual_valor
             FROM matriculas m
@@ -342,6 +392,8 @@ const MatriculaService = {
 
         const hasNovoDia = novoDiaVencimento !== undefined && novoDiaVencimento !== null && String(novoDiaVencimento).trim() !== '';
         const diaVenc = hasNovoDia ? normalizeDueDay(novoDiaVencimento) : normalizeDueDay(matAtual.dia_vencimento);
+        const payCheck = normalizePaymentMethod(formaPagamento, { defaultMethod: matAtual.forma_pagamento_preferida || 'pix' });
+        const formaFinal = payCheck.valid ? payCheck.value : (matAtual.forma_pagamento_preferida || 'pix');
 
         const motivoTransicao = `Migração para plano ${novoPlano.nome} (${tipoTransicao.toUpperCase()})${motivo ? ' - ' + motivo.trim() : ''}`;
         await conn.query(`
@@ -353,9 +405,9 @@ const MatriculaService = {
         `, [motivoTransicao, matriculaId]);
 
         const [resNovaMat] = await conn.query(`
-            INSERT INTO matriculas (aluno_id, plano_id, data_inicio, dia_vencimento, valor_acordado, desconto_motivo, status)
-            VALUES (?, ?, CURDATE(), ?, ?, ?, 'ativa')
-        `, [matAtual.aluno_id, novoPlano.id, diaVenc, valorFinal, motivo ? `Migração: ${motivo}` : null]);
+            INSERT INTO matriculas (aluno_id, plano_id, data_inicio, dia_vencimento, valor_acordado, desconto_motivo, forma_pagamento_preferida, status)
+            VALUES (?, ?, CURDATE(), ?, ?, ?, ?, 'ativa')
+        `, [matAtual.aluno_id, novoPlano.id, diaVenc, valorFinal, motivo ? `Migração: ${motivo}` : null, formaFinal]);
 
         const novaMatriculaId = resNovaMat.insertId;
 
@@ -369,7 +421,9 @@ const MatriculaService = {
             ORDER BY id DESC LIMIT 1
         `, [matAtual.aluno_id, anoMes]);
 
+        let faturaId = null;
         if (fatPendente.length > 0) {
+            faturaId = fatPendente[0].id;
             const obsTag = ` [Valor ajustado por ${tipoTransicao}]`;
             await conn.query(`
                 UPDATE faturas SET
@@ -377,21 +431,25 @@ const MatriculaService = {
                     valor_original = ?,
                     observacoes = CONCAT(COALESCE(observacoes, ''), ?)
                 WHERE id = ?
-            `, [novaMatriculaId, valorFinal, obsTag, fatPendente[0].id]);
+            `, [novaMatriculaId, valorFinal, obsTag, faturaId]);
         } else {
-            await this.ensureCurrentMonthInvoice(conn, {
+            const invRes = await this.ensureCurrentMonthInvoice(conn, {
                 matriculaId: novaMatriculaId,
                 alunoId: matAtual.aluno_id,
                 valor: valorFinal,
                 diaVencimento: diaVenc,
                 dueDateMode: 'keep_current_month'
             });
+            faturaId = invRes?.faturaId || null;
         }
 
         return {
             statusCode: 200,
             data: {
                 success: true,
+                nova_matricula_id: novaMatriculaId,
+                fatura_id: faturaId,
+                forma_pagamento: formaFinal,
                 tipo: tipoTransicao,
                 plano_anterior: matAtual.plano_atual_nome,
                 novo_plano: novoPlano.nome,
