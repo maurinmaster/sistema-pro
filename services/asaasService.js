@@ -150,18 +150,27 @@ class AsaasService {
             if (searchRes.ok) {
                 const searchData = await searchRes.json();
                 if (searchData.data && searchData.data.length > 0) {
-                    return searchData.data[0];
+                    const existing = searchData.data[0];
+                    if (existing && existing.id && existing.notificationDisabled !== true) {
+                        fetch(`${this.baseUrl}/customers/${encodeURIComponent(existing.id)}`, {
+                            method: 'PUT',
+                            headers: this.getHeaders(),
+                            body: JSON.stringify({ notificationDisabled: true })
+                        }).catch(() => {});
+                    }
+                    return existing;
                 }
             }
 
-            // 2. Se não encontrou, cria um novo cliente no Asaas
+            // 2. Se não encontrou, cria um novo cliente no Asaas (desativando notificações nativas duplicadas do Asaas)
             const payload = {
                 name: nome,
                 email: email,
                 cpfCnpj: cleanCpf || undefined,
                 phone: cleanPhone || undefined,
                 mobilePhone: cleanPhone || undefined,
-                externalReference: alunoId ? String(alunoId) : undefined
+                externalReference: alunoId ? String(alunoId) : undefined,
+                notificationDisabled: true
             };
 
             const createRes = await fetch(`${this.baseUrl}/customers`, {

@@ -295,12 +295,44 @@ const MANUAL_PRESETS = [
 ];
 
 const EVENT_MAP = new Map(EVENT_CATALOG.map(item => [item.key, item]));
+const DEFAULT_DEDUPE_TTL_MS = 5 * 60 * 1000;
 
 class NotificationConfigService {
     constructor() {
         this.tableChecked = false;
         this.cache = null;
         this.cacheAt = 0;
+        this._dedupeTimestamps = new Map();
+    }
+
+    acquireDedupeKey(dedupeKey, ttlMs = DEFAULT_DEDUPE_TTL_MS) {
+        const key = String(dedupeKey || '').trim();
+        if (!key) return true;
+        const effectiveTtl = Number.isFinite(Number(ttlMs)) && Number(ttlMs) > 0
+            ? Number(ttlMs)
+            : DEFAULT_DEDUPE_TTL_MS;
+        const now = Date.now();
+
+        if (this._dedupeTimestamps.size > 500) {
+            for (const [entryKey, ts] of this._dedupeTimestamps.entries()) {
+                if (now - ts >= effectiveTtl) {
+                    this._dedupeTimestamps.delete(entryKey);
+                }
+            }
+        }
+
+        const existing = this._dedupeTimestamps.get(key);
+        if (existing && (now - existing) < effectiveTtl) {
+            return false;
+        }
+        this._dedupeTimestamps.set(key, now);
+        return true;
+    }
+
+    clearDedupeKey(dedupeKey) {
+        const key = String(dedupeKey || '').trim();
+        if (!key) return;
+        this._dedupeTimestamps.delete(key);
     }
 
     getCatalog() {
@@ -541,6 +573,14 @@ class NotificationConfigService {
 
     async dispatchEvent(eventKey, context = {}) {
         try {
+            if (context && context.dedupeKey) {
+                const acquired = this.acquireDedupeKey(context.dedupeKey, context.dedupeTtlMs);
+                if (!acquired) {
+                    console.log(`[NotificationConfig] Disparo duplicado suprimido (${eventKey} / ${context.dedupeKey})`);
+                    return { skipped: true, duplicate: true };
+                }
+            }
+
             const eventMeta = EVENT_MAP.get(eventKey);
             if (!eventMeta) return;
 

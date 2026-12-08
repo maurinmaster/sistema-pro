@@ -11,6 +11,28 @@ const PaymentLogService = require('./paymentLogService');
 
 const ONLINE_PAID_STATUSES = new Set(['RECEIVED', 'CONFIRMED']);
 const MANUAL_STATUSES = new Set(['RECEIVED_MANUALLY', 'MANUAL', 'RECEIVED_IN_CASH']);
+const activeWebhookLocks = new Map();
+
+async function withPaymentLock(paymentId, fn) {
+    const key = String(paymentId || '').trim();
+    if (!key) return fn();
+    const prev = activeWebhookLocks.get(key) || Promise.resolve();
+    let release;
+    const current = new Promise((resolve) => {
+        release = resolve;
+    });
+    const chain = prev.catch(() => {}).then(() => current);
+    activeWebhookLocks.set(key, chain);
+    await prev.catch(() => {});
+    try {
+        return await fn();
+    } finally {
+        release();
+        if (activeWebhookLocks.get(key) === chain) {
+            activeWebhookLocks.delete(key);
+        }
+    }
+}
 
 function normalizeUpper(val) {
     return String(val || '').trim().toUpperCase();
@@ -260,144 +282,181 @@ async function processAsaasWebhookEvent({ event, payment, origemRota = '/api/web
         return { processed: false, matched: false, kind: null };
     }
 
-    const target = await findTargetForAsaasPayment(payment);
-    if (!target) {
-        return { processed: true, matched: false, kind: null, event: eventUpper };
-    }
+    return withPaymentLock(payment.id, async () => {
+        const target = await findTargetForAsaasPayment(payment);
+        if (!target) {
+            return { processed: true, matched: false, kind: null, event: eventUpper };
+        }
 
-    const paymentId = String(payment.id).trim();
-    const billingUpper = normalizeUpper(payment.billingType || 'PIX');
-    const isPaidOnlineEvent = eventUpper === 'PAYMENT_RECEIVED' || eventUpper === 'PAYMENT_CONFIRMED';
-    const isCashInEvent = eventUpper === 'PAYMENT_RECEIVED_IN_CASH';
+        const paymentId = String(payment.id).trim();
+        const billingUpper = normalizeUpper(payment.billingType || 'PIX');
+        const isPaidOnlineEvent = eventUpper === 'PAYMENT_RECEIVED' || eventUpper === 'PAYMENT_CONFIRMED';
+        const isCashInEvent = eventUpper === 'PAYMENT_RECEIVED_IN_CASH';
 
-    if (target.kind === 'fatura') {
-        const fat = target.row;
-        const wasPaid = fat.status === 'pago';
+        if (target.kind === 'fatura') {
+            const fat = target.row;
+
+            if (isPaidOnlineEvent) {
+                const metodo = mapAsaasBillingTypeToMetodo(billingUpper);
+                const valorPago = payment.value ? parseFloat(payment.value) : null;
+                const nextAsaasStatus = buildOnlineAsaasStatus({ eventName: eventUpper, billingType: billingUpper });
+
+                const [transitionRes] = await pool.query(`
+                    UPDATE faturas SET
+                        status = 'pago',
+                        data_pagamento = COALESCE(data_pagamento, NOW()),
+                        metodo_pagamento = ?,
+                        valor_pago = COALESCE(?, valor_original),
+                        asaas_payment_id = COALESCE(asaas_payment_id, ?),
+                        asaas_status = ?
+                    WHERE id = ? AND status != 'pago'
+                `, [metodo, !isNaN(valorPago) && valorPago > 0 ? valorPago : null, paymentId, nextAsaasStatus, fat.id]);
+
+                const transitionedToPaid = Number(transitionRes?.affectedRows || 0) > 0;
+                if (!transitionedToPaid) {
+                    await pool.query(`
+                        UPDATE faturas SET
+                            asaas_payment_id = COALESCE(asaas_payment_id, ?),
+                            asaas_status = ?
+                        WHERE id = ? AND COALESCE(asaas_status, '') != 'RECEIVED_MANUALLY'
+                    `, [paymentId, nextAsaasStatus, fat.id]);
+                }
+
+                if (transitionedToPaid && fat.aluno_id) {
+                    const vPago = (!isNaN(valorPago) && valorPago > 0 ? valorPago : fat.valor_original) || 0;
+                    const valorFmt = Number(vPago).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+                    const metodoFmt = metodo.toUpperCase();
+                    notificationConfigService.dispatchEvent('pagamento_mensalidade', {
+                        alunoId: fat.aluno_id,
+                        dedupeKey: `pagamento_mensalidade:fatura:${fat.id}`,
+                        variables: { valor: valorFmt, metodo: metodoFmt },
+                        detalhes: [
+                            { label: 'Valor', value: valorFmt },
+                            { label: 'Forma de Pagamento', value: metodoFmt }
+                        ]
+                    });
+                }
+
+                return {
+                    processed: true,
+                    matched: true,
+                    kind: 'fatura',
+                    id: fat.id,
+                    updatedTo: transitionedToPaid ? 'online' : 'already_paid',
+                    notified: Boolean(transitionedToPaid && fat.aluno_id)
+                };
+            }
+
+            if (isCashInEvent) {
+                const valorPago = payment.value ? parseFloat(payment.value) : null;
+                await pool.query(`
+                    UPDATE faturas SET
+                        status = 'pago',
+                        data_pagamento = COALESCE(data_pagamento, NOW()),
+                        metodo_pagamento = 'dinheiro',
+                        valor_pago = COALESCE(?, valor_original),
+                        asaas_payment_id = COALESCE(asaas_payment_id, ?),
+                        asaas_status = 'RECEIVED_MANUALLY'
+                    WHERE id = ? AND status != 'pago'
+                `, [!isNaN(valorPago) && valorPago > 0 ? valorPago : null, paymentId, fat.id]);
+
+                return { processed: true, matched: true, kind: 'fatura', id: fat.id, updatedTo: 'manual', notified: false };
+            }
+
+            if (eventUpper === 'PAYMENT_OVERDUE') {
+                await pool.query(
+                    "UPDATE faturas SET asaas_status = 'OVERDUE' WHERE id = ? AND status != 'pago'",
+                    [fat.id]
+                );
+                return { processed: true, matched: true, kind: 'fatura', id: fat.id, updatedTo: 'overdue' };
+            }
+
+            return { processed: true, matched: true, kind: 'fatura', id: fat.id, updatedTo: 'ignored' };
+        }
+
+        // Target: convite de exame
+        const conv = target.row;
 
         if (isPaidOnlineEvent) {
-            const metodo = mapAsaasBillingTypeToMetodo(billingUpper);
-            const valorPago = payment.value ? parseFloat(payment.value) : null;
-            const nextAsaasStatus = buildOnlineAsaasStatus({ eventName: eventUpper, billingType: billingUpper });
+            const nextBillingType = ['PIX', 'BOLETO', 'CREDIT_CARD', 'DEBIT_CARD'].includes(billingUpper) ? billingUpper : 'PIX';
+            const nextAsaasStatus = buildOnlineAsaasStatus({ eventName: eventUpper, billingType: nextBillingType });
 
-            await pool.query(`
-                UPDATE faturas SET
+            const [transitionRes] = await pool.query(`
+                UPDATE evento_graduacao_convites SET
                     status = 'pago',
+                    data_resposta = COALESCE(data_resposta, NOW()),
                     data_pagamento = COALESCE(data_pagamento, NOW()),
-                    metodo_pagamento = ?,
-                    valor_pago = COALESCE(?, valor_original),
                     asaas_payment_id = COALESCE(asaas_payment_id, ?),
+                    asaas_billing_type = ?,
                     asaas_status = ?
-                WHERE id = ?
-            `, [metodo, !isNaN(valorPago) && valorPago > 0 ? valorPago : null, paymentId, nextAsaasStatus, fat.id]);
+                WHERE id = ? AND status != 'pago'
+            `, [paymentId, nextBillingType, nextAsaasStatus, conv.id]);
 
-            if (!wasPaid && fat.aluno_id) {
-                const vPago = (!isNaN(valorPago) && valorPago > 0 ? valorPago : fat.valor_original) || 0;
-                const valorFmt = Number(vPago).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-                const metodoFmt = metodo.toUpperCase();
-                notificationConfigService.dispatchEvent('pagamento_mensalidade', {
-                    alunoId: fat.aluno_id,
-                    variables: { valor: valorFmt, metodo: metodoFmt },
+            const transitionedToPaid = Number(transitionRes?.affectedRows || 0) > 0;
+            if (!transitionedToPaid) {
+                await pool.query(`
+                    UPDATE evento_graduacao_convites SET
+                        asaas_payment_id = COALESCE(asaas_payment_id, ?),
+                        asaas_billing_type = ?,
+                        asaas_status = ?
+                    WHERE id = ? AND COALESCE(asaas_status, '') != 'RECEIVED_MANUALLY'
+                `, [paymentId, nextBillingType, nextAsaasStatus, conv.id]);
+            }
+
+            if (transitionedToPaid && conv.aluno_id) {
+                const valorFmt = Number(conv.valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+                const metodoDetalhe = buildPaymentMethodDetail(nextBillingType);
+                notificationConfigService.dispatchEvent('pagamento_exame', {
+                    alunoId: conv.aluno_id,
+                    dedupeKey: `pagamento_exame:convite:${conv.id}`,
+                    variables: { evento: conv.evento_titulo, valor: valorFmt, metodo: metodoDetalhe },
                     detalhes: [
+                        { label: 'Exame', value: conv.evento_titulo },
                         { label: 'Valor', value: valorFmt },
-                        { label: 'Forma de Pagamento', value: metodoFmt }
+                        { label: 'Método', value: metodoDetalhe }
                     ]
                 });
             }
 
-            return { processed: true, matched: true, kind: 'fatura', id: fat.id, updatedTo: 'online' };
+            return {
+                processed: true,
+                matched: true,
+                kind: 'convite',
+                id: conv.id,
+                updatedTo: transitionedToPaid ? 'online' : 'already_paid',
+                notified: Boolean(transitionedToPaid && conv.aluno_id)
+            };
         }
 
         if (isCashInEvent) {
-            const valorPago = payment.value ? parseFloat(payment.value) : null;
             await pool.query(`
-                UPDATE faturas SET
+                UPDATE evento_graduacao_convites SET
                     status = 'pago',
+                    data_resposta = COALESCE(data_resposta, NOW()),
                     data_pagamento = COALESCE(data_pagamento, NOW()),
-                    metodo_pagamento = 'dinheiro',
-                    valor_pago = COALESCE(?, valor_original),
                     asaas_payment_id = COALESCE(asaas_payment_id, ?),
+                    asaas_billing_type = 'MANUAL',
                     asaas_status = 'RECEIVED_MANUALLY'
                 WHERE id = ? AND status != 'pago'
-            `, [!isNaN(valorPago) && valorPago > 0 ? valorPago : null, paymentId, fat.id]);
+            `, [paymentId, conv.id]);
 
-            return { processed: true, matched: true, kind: 'fatura', id: fat.id, updatedTo: 'manual' };
+            return { processed: true, matched: true, kind: 'convite', id: conv.id, updatedTo: 'manual', notified: false };
         }
 
         if (eventUpper === 'PAYMENT_OVERDUE') {
             await pool.query(
-                "UPDATE faturas SET asaas_status = 'OVERDUE' WHERE id = ? AND status != 'pago'",
-                [fat.id]
+                "UPDATE evento_graduacao_convites SET asaas_status = 'OVERDUE' WHERE id = ? AND status != 'pago'",
+                [conv.id]
             );
-            return { processed: true, matched: true, kind: 'fatura', id: fat.id, updatedTo: 'overdue' };
+            return { processed: true, matched: true, kind: 'convite', id: conv.id, updatedTo: 'overdue' };
         }
 
-        return { processed: true, matched: true, kind: 'fatura', id: fat.id, updatedTo: 'ignored' };
-    }
-
-    // Target: convite de exame
-    const conv = target.row;
-    const wasPaid = conv.status === 'pago';
-
-    if (isPaidOnlineEvent) {
-        const nextBillingType = ['PIX', 'BOLETO', 'CREDIT_CARD', 'DEBIT_CARD'].includes(billingUpper) ? billingUpper : 'PIX';
-        const nextAsaasStatus = buildOnlineAsaasStatus({ eventName: eventUpper, billingType: nextBillingType });
-
-        await pool.query(`
-            UPDATE evento_graduacao_convites SET
-                status = 'pago',
-                data_resposta = COALESCE(data_resposta, NOW()),
-                data_pagamento = COALESCE(data_pagamento, NOW()),
-                asaas_payment_id = COALESCE(asaas_payment_id, ?),
-                asaas_billing_type = ?,
-                asaas_status = ?
-            WHERE id = ?
-        `, [paymentId, nextBillingType, nextAsaasStatus, conv.id]);
-
-        if (!wasPaid && conv.aluno_id) {
-            const valorFmt = Number(conv.valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-            const metodoDetalhe = buildPaymentMethodDetail(nextBillingType);
-            notificationConfigService.dispatchEvent('pagamento_exame', {
-                alunoId: conv.aluno_id,
-                variables: { evento: conv.evento_titulo, valor: valorFmt, metodo: metodoDetalhe },
-                detalhes: [
-                    { label: 'Exame', value: conv.evento_titulo },
-                    { label: 'Valor', value: valorFmt },
-                    { label: 'Método', value: metodoDetalhe }
-                ]
-            });
+        if (eventUpper === 'PAYMENT_DELETED') {
+            return { processed: true, matched: true, kind: 'convite', id: conv.id, updatedTo: 'ignored' };
         }
 
-        return { processed: true, matched: true, kind: 'convite', id: conv.id, updatedTo: 'online' };
-    }
-
-    if (isCashInEvent) {
-        await pool.query(`
-            UPDATE evento_graduacao_convites SET
-                status = 'pago',
-                data_resposta = COALESCE(data_resposta, NOW()),
-                data_pagamento = COALESCE(data_pagamento, NOW()),
-                asaas_payment_id = COALESCE(asaas_payment_id, ?),
-                asaas_billing_type = 'MANUAL',
-                asaas_status = 'RECEIVED_MANUALLY'
-            WHERE id = ? AND status != 'pago'
-        `, [paymentId, conv.id]);
-
-        return { processed: true, matched: true, kind: 'convite', id: conv.id, updatedTo: 'manual' };
-    }
-
-    if (eventUpper === 'PAYMENT_OVERDUE') {
-        await pool.query(
-            "UPDATE evento_graduacao_convites SET asaas_status = 'OVERDUE' WHERE id = ? AND status != 'pago'",
-            [conv.id]
-        );
-        return { processed: true, matched: true, kind: 'convite', id: conv.id, updatedTo: 'overdue' };
-    }
-
-    if (eventUpper === 'PAYMENT_DELETED') {
-        return { processed: true, matched: true, kind: 'convite', id: conv.id, updatedTo: 'ignored' };
-    }
-
-    return { processed: true, matched: true, kind: 'convite', id: conv.id, updatedTo: 'ignored', origemRota };
+        return { processed: true, matched: true, kind: 'convite', id: conv.id, updatedTo: 'ignored', origemRota };
+    });
 }
 
 /**
@@ -464,21 +523,23 @@ async function reconcileConviteWithAsaas(conviteRow) {
                 const nextBilling = ['PIX', 'BOLETO', 'CREDIT_CARD', 'DEBIT_CARD'].includes(billingUpper) ? billingUpper : 'PIX';
                 const nextStatus = buildOnlineAsaasStatus({ cobrancaStatus: st, billingType: nextBilling });
 
-                await pool.query(`
+                const [transitionRes] = await pool.query(`
                     UPDATE evento_graduacao_convites SET
                         status = 'pago',
                         data_resposta = COALESCE(data_resposta, NOW()),
                         data_pagamento = COALESCE(data_pagamento, NOW()),
                         asaas_billing_type = ?,
                         asaas_status = ?
-                    WHERE id = ?
+                    WHERE id = ? AND status != 'pago'
                 `, [nextBilling, nextStatus, conviteId]);
 
-                if (conviteRow.aluno_id && conviteRow.evento_titulo) {
+                const transitionedToPaid = Number(transitionRes?.affectedRows || 0) > 0;
+                if (transitionedToPaid && conviteRow.aluno_id && conviteRow.evento_titulo) {
                     const valorFmt = Number(conviteRow.valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
                     const metodoDetalhe = buildPaymentMethodDetail(nextBilling);
                     notificationConfigService.dispatchEvent('pagamento_exame', {
                         alunoId: conviteRow.aluno_id,
+                        dedupeKey: `pagamento_exame:convite:${conviteId}`,
                         variables: { evento: conviteRow.evento_titulo, valor: valorFmt, metodo: metodoDetalhe },
                         detalhes: [
                             { label: 'Exame', value: conviteRow.evento_titulo },
@@ -487,20 +548,20 @@ async function reconcileConviteWithAsaas(conviteRow) {
                         ]
                     });
                 }
-                return 'paid_online';
+                return transitionedToPaid ? 'paid_online' : 'unchanged';
             }
 
             if (st === 'RECEIVED_IN_CASH') {
-                await pool.query(`
+                const [cashRes] = await pool.query(`
                     UPDATE evento_graduacao_convites SET
                         status = 'pago',
                         data_resposta = COALESCE(data_resposta, NOW()),
                         data_pagamento = COALESCE(data_pagamento, NOW()),
                         asaas_billing_type = 'MANUAL',
                         asaas_status = 'RECEIVED_MANUALLY'
-                    WHERE id = ?
+                    WHERE id = ? AND status != 'pago'
                 `, [conviteId]);
-                return 'paid_manual';
+                return Number(cashRes?.affectedRows || 0) > 0 ? 'paid_manual' : 'unchanged';
             }
 
             if (st === 'OVERDUE' && normalizeUpper(conviteRow.asaas_status) !== 'OVERDUE') {
@@ -644,41 +705,47 @@ async function reconcilePendingFaturas({ alunoId = null, mes = null, limit = 25 
                         const valorPago = cobranca?.value ? parseFloat(cobranca.value) : null;
                         const nextStatus = buildOnlineAsaasStatus({ cobrancaStatus: st, billingType: billingUpper });
 
-                        await pool.query(`
+                        const [transitionRes] = await pool.query(`
                             UPDATE faturas SET
                                 status = 'pago',
                                 data_pagamento = COALESCE(data_pagamento, NOW()),
                                 metodo_pagamento = ?,
                                 valor_pago = COALESCE(?, valor_original),
                                 asaas_status = ?
-                            WHERE id = ?
+                            WHERE id = ? AND status != 'pago'
                         `, [metodo, !isNaN(valorPago) && valorPago > 0 ? valorPago : null, nextStatus, fat.id]);
 
-                        stats.atualizados_online++;
+                        const transitionedToPaid = Number(transitionRes?.affectedRows || 0) > 0;
+                        if (transitionedToPaid) {
+                            stats.atualizados_online++;
 
-                        if (fat.aluno_id) {
-                            const vPago = (!isNaN(valorPago) && valorPago > 0 ? valorPago : fat.valor_original) || 0;
-                            const valorFmt = Number(vPago).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-                            notificationConfigService.dispatchEvent('pagamento_mensalidade', {
-                                alunoId: fat.aluno_id,
-                                variables: { valor: valorFmt, metodo: metodo.toUpperCase() },
-                                detalhes: [
-                                    { label: 'Valor', value: valorFmt },
-                                    { label: 'Forma de Pagamento', value: metodo.toUpperCase() }
-                                ]
-                            });
+                            if (fat.aluno_id) {
+                                const vPago = (!isNaN(valorPago) && valorPago > 0 ? valorPago : fat.valor_original) || 0;
+                                const valorFmt = Number(vPago).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+                                notificationConfigService.dispatchEvent('pagamento_mensalidade', {
+                                    alunoId: fat.aluno_id,
+                                    dedupeKey: `pagamento_mensalidade:fatura:${fat.id}`,
+                                    variables: { valor: valorFmt, metodo: metodo.toUpperCase() },
+                                    detalhes: [
+                                        { label: 'Valor', value: valorFmt },
+                                        { label: 'Forma de Pagamento', value: metodo.toUpperCase() }
+                                    ]
+                                });
+                            }
                         }
                     } else if (st === 'RECEIVED_IN_CASH') {
-                        await pool.query(`
+                        const [cashRes] = await pool.query(`
                             UPDATE faturas SET
                                 status = 'pago',
                                 data_pagamento = COALESCE(data_pagamento, NOW()),
                                 metodo_pagamento = 'dinheiro',
                                 valor_pago = COALESCE(valor_pago, valor_original),
                                 asaas_status = 'RECEIVED_MANUALLY'
-                            WHERE id = ?
+                            WHERE id = ? AND status != 'pago'
                         `, [fat.id]);
-                        stats.ajustados_manual++;
+                        if (Number(cashRes?.affectedRows || 0) > 0) {
+                            stats.ajustados_manual++;
+                        }
                     } else if (st === 'OVERDUE' && normalizeUpper(fat.asaas_status) !== 'OVERDUE') {
                         await pool.query("UPDATE faturas SET asaas_status = 'OVERDUE' WHERE id = ?", [fat.id]);
                     }

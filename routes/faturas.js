@@ -239,7 +239,7 @@ router.patch('/:id/pagar', authenticateToken, authorizeRoles('admin', 'recepcao'
                 ? 'CONFIRMED'
                 : 'RECEIVED';
 
-            await pool.query(`
+            const [transitionRes] = await pool.query(`
                 UPDATE faturas SET
                     status = 'pago',
                     data_pagamento = COALESCE(data_pagamento, NOW()),
@@ -247,14 +247,25 @@ router.patch('/:id/pagar', authenticateToken, authorizeRoles('admin', 'recepcao'
                     valor_pago = COALESCE(?, valor_original),
                     asaas_status = ?,
                     observacoes = COALESCE(?, observacoes)
-                WHERE id = ?
+                WHERE id = ? AND status != 'pago'
             `, [metodoGateway, !isNaN(valorGateway) ? valorGateway : valor, nextStatus, observacoes || null, id]);
 
-            if (!wasPaid && fat.aluno_id) {
+            const transitionedToPaid = Number(transitionRes?.affectedRows || 0) > 0;
+            if (!transitionedToPaid) {
+                await pool.query(`
+                    UPDATE faturas SET
+                        asaas_status = ?,
+                        observacoes = COALESCE(?, observacoes)
+                    WHERE id = ?
+                `, [nextStatus, observacoes || null, id]);
+            }
+
+            if (transitionedToPaid && fat.aluno_id) {
                 const valorFmt = Number(valorGateway || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
                 const metodoFmt = String(metodoGateway).toUpperCase();
                 notificationConfigService.dispatchEvent('pagamento_mensalidade', {
                     alunoId: fat.aluno_id,
+                    dedupeKey: `pagamento_mensalidade:fatura:${fat.id}`,
                     variables: { valor: valorFmt, metodo: metodoFmt },
                     detalhes: [
                         { label: 'Valor', value: valorFmt },
@@ -270,7 +281,7 @@ router.patch('/:id/pagar', authenticateToken, authorizeRoles('admin', 'recepcao'
             });
         }
 
-        await pool.query(`
+        const [manualRes] = await pool.query(`
             UPDATE faturas SET
                 status = 'pago',
                 data_pagamento = NOW(),
@@ -278,14 +289,24 @@ router.patch('/:id/pagar', authenticateToken, authorizeRoles('admin', 'recepcao'
                 valor_pago = ?,
                 asaas_status = 'RECEIVED_MANUALLY',
                 observacoes = COALESCE(?, observacoes)
-            WHERE id = ?
+            WHERE id = ? AND status != 'pago'
         `, [metodo_pagamento, valor, observacoes || null, id]);
 
-        if (!wasPaid && fat.aluno_id) {
+        const manualTransitioned = Number(manualRes?.affectedRows || 0) > 0;
+        if (!manualTransitioned) {
+            return res.json({
+                success: true,
+                already_paid: true,
+                message: 'Esta fatura já estava quitada.'
+            });
+        }
+
+        if (fat.aluno_id) {
             const valorFmt = Number(valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
             const metodoFmt = String(metodo_pagamento).toUpperCase();
             notificationConfigService.dispatchEvent('pagamento_mensalidade', {
                 alunoId: fat.aluno_id,
+                dedupeKey: `pagamento_mensalidade:fatura:${fat.id}`,
                 variables: { valor: valorFmt, metodo: metodoFmt },
                 detalhes: [
                     { label: 'Valor', value: valorFmt },
@@ -866,10 +887,10 @@ router.post('/:id/pagar-cartao', authenticateToken, authorizeRoles('admin', 'rec
         const cardBrand = cobranca.creditCard?.creditCardBrand || asaasService.detectCardBrand(cleanCardDigits);
         const last4 = cobranca.creditCard?.creditCardNumber || cleanCardDigits.slice(-4);
 
-        await pool.query(`
+        const [transitionRes] = await pool.query(`
             UPDATE faturas SET
                 status = 'pago',
-                data_pagamento = NOW(),
+                data_pagamento = COALESCE(data_pagamento, NOW()),
                 metodo_pagamento = 'cartao_credito',
                 valor_pago = valor_original,
                 asaas_customer_id = COALESCE(asaas_customer_id, ?),
@@ -878,22 +899,37 @@ router.post('/:id/pagar-cartao', authenticateToken, authorizeRoles('admin', 'rec
                 asaas_status = 'CONFIRMED',
                 asaas_pix_qrcode = NULL,
                 asaas_pix_copia_cola = NULL
-            WHERE id = ?
+            WHERE id = ? AND status != 'pago'
         `, [
             customerId,
             cobranca.id || fat.asaas_payment_id,
             fat.id
         ]);
 
-        const valorFmt = Number(fat.valor_original || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-        notificationConfigService.dispatchEvent('pagamento_mensalidade', {
-            alunoId: fat.aluno_id,
-            variables: { valor: valorFmt, metodo: `Cartão (${cardBrand} final ${last4})${ativarRecorrente ? ' - Recorrente' : ''}` },
-            detalhes: [
-                { label: 'Valor', value: valorFmt },
-                { label: 'Forma de Pagamento', value: `Cartão (${cardBrand} •••• ${last4})${ativarRecorrente ? ' • Débito Recorrente' : ''}` }
-            ]
-        });
+        const transitionedToPaid = Number(transitionRes?.affectedRows || 0) > 0;
+        if (!transitionedToPaid) {
+            await pool.query(`
+                UPDATE faturas SET
+                    asaas_customer_id = COALESCE(asaas_customer_id, ?),
+                    asaas_payment_id = COALESCE(asaas_payment_id, ?),
+                    asaas_billing_type = 'CREDIT_CARD',
+                    asaas_status = 'CONFIRMED'
+                WHERE id = ?
+            `, [customerId, cobranca.id || fat.asaas_payment_id, fat.id]);
+        }
+
+        if (transitionedToPaid && fat.aluno_id) {
+            const valorFmt = Number(fat.valor_original || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+            notificationConfigService.dispatchEvent('pagamento_mensalidade', {
+                alunoId: fat.aluno_id,
+                dedupeKey: `pagamento_mensalidade:fatura:${fat.id}`,
+                variables: { valor: valorFmt, metodo: `Cartão (${cardBrand} final ${last4})${ativarRecorrente ? ' - Recorrente' : ''}` },
+                detalhes: [
+                    { label: 'Valor', value: valorFmt },
+                    { label: 'Forma de Pagamento', value: `Cartão (${cardBrand} •••• ${last4})${ativarRecorrente ? ' • Débito Recorrente' : ''}` }
+                ]
+            });
+        }
 
         return res.json({
             success: true,
@@ -973,6 +1009,8 @@ router.patch('/:id/reabrir', authenticateToken, authorizeRoles('admin'), async (
                 asaas_status = CASE WHEN asaas_status = 'RECEIVED_MANUALLY' THEN NULL ELSE asaas_status END
             WHERE id = ?
         `, [nextStatus, faturaId]);
+
+        notificationConfigService.clearDedupeKey(`pagamento_mensalidade:fatura:${faturaId}`);
 
         return res.json({
             success: true,

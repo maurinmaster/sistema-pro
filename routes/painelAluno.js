@@ -2533,11 +2533,11 @@ router.post('/faturas/:id/verificar-asaas', optionalAuth, async (req, res) => {
             await pool.query(`
                 UPDATE faturas SET
                     status = 'pago',
-                    data_pagamento = NOW(),
+                    data_pagamento = COALESCE(data_pagamento, NOW()),
                     metodo_pagamento = 'pix',
                     valor_pago = valor_original,
                     asaas_status = 'RECEIVED'
-                WHERE id = ?
+                WHERE id = ? AND status != 'pago'
             `, [fat.id]);
 
             return res.json({
@@ -2560,7 +2560,7 @@ router.post('/faturas/:id/verificar-asaas', optionalAuth, async (req, res) => {
                     metodo_pagamento = 'dinheiro',
                     valor_pago = COALESCE(valor_pago, valor_original),
                     asaas_status = 'RECEIVED_MANUALLY'
-                WHERE id = ?
+                WHERE id = ? AND status != 'pago'
             `, [fat.id]);
 
             return res.json({ success: true, pago: true, origem_pagamento: 'manual', message: 'Pagamento confirmado manualmente no balcão!' });
@@ -2570,15 +2570,31 @@ router.post('/faturas/:id/verificar-asaas', optionalAuth, async (req, res) => {
             const metodo = paymentReconciliationService.mapAsaasBillingTypeToMetodo(billingUpper);
             const nextStatus = (st === 'CONFIRMED' && billingUpper === 'CREDIT_CARD') ? 'CONFIRMED' : 'RECEIVED';
 
-            await pool.query(`
+            const [transitionRes] = await pool.query(`
                 UPDATE faturas SET
                     status = 'pago',
                     data_pagamento = COALESCE(data_pagamento, NOW()),
                     metodo_pagamento = ?,
                     valor_pago = COALESCE(valor_pago, valor_original),
                     asaas_status = ?
-                WHERE id = ?
+                WHERE id = ? AND status != 'pago'
             `, [metodo, nextStatus, fat.id]);
+
+            const transitionedToPaid = Number(transitionRes?.affectedRows || 0) > 0;
+            if (transitionedToPaid && fat.aluno_id) {
+                const vPago = cobranca?.value ? parseFloat(cobranca.value) : fat.valor_original;
+                const valorFmt = Number(vPago || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+                const metodoFmt = metodo.toUpperCase();
+                notificationConfigService.dispatchEvent('pagamento_mensalidade', {
+                    alunoId: fat.aluno_id,
+                    dedupeKey: `pagamento_mensalidade:fatura:${fat.id}`,
+                    variables: { valor: valorFmt, metodo: metodoFmt },
+                    detalhes: [
+                        { label: 'Valor', value: valorFmt },
+                        { label: 'Forma de Pagamento', value: metodoFmt }
+                    ]
+                });
+            }
 
             return res.json({ success: true, pago: true, origem_pagamento: 'online', message: 'Pagamento confirmado com sucesso!' });
         }
@@ -2743,33 +2759,48 @@ router.post('/faturas/:id/pagar-cartao', optionalAuth, async (req, res) => {
         const cardBrand = cobranca.creditCard?.creditCardBrand || asaasService.detectCardBrand(numero_cartao);
         const last4 = cobranca.creditCard?.creditCardNumber || String(numero_cartao).replace(/\D/g, '').slice(-4);
 
-        // 3. Persiste a quitação no banco de dados com segurança
-        await pool.query(`
+        // 3. Persiste a quitação no banco de dados com transição atômica (evita duplicidade com webhook simultâneo)
+        const [transitionRes] = await pool.query(`
             UPDATE faturas SET
                 status = 'pago',
-                data_pagamento = NOW(),
+                data_pagamento = COALESCE(data_pagamento, NOW()),
                 metodo_pagamento = 'cartao_credito',
                 valor_pago = valor_original,
                 asaas_customer_id = COALESCE(asaas_customer_id, ?),
                 asaas_payment_id = ?,
                 asaas_billing_type = 'CREDIT_CARD',
                 asaas_status = 'CONFIRMED'
-            WHERE id = ?
+            WHERE id = ? AND status != 'pago'
         `, [
             customerId,
             cobranca.id || fat.asaas_payment_id,
             fat.id
         ]);
 
-        const valorFmt = Number(fat.valor_original || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-        notificationConfigService.dispatchEvent('pagamento_mensalidade', {
-            alunoId: fat.aluno_id,
-            variables: { valor: valorFmt, metodo: `Cartão (${cardBrand} final ${last4})${ativarRecorrente ? ' - Recorrente' : ''}` },
-            detalhes: [
-                { label: 'Valor', value: valorFmt },
-                { label: 'Forma de Pagamento', value: `Cartão (${cardBrand} •••• ${last4})${ativarRecorrente ? ' • Débito Recorrente' : ''}` }
-            ]
-        });
+        const transitionedToPaid = Number(transitionRes?.affectedRows || 0) > 0;
+        if (!transitionedToPaid) {
+            await pool.query(`
+                UPDATE faturas SET
+                    asaas_customer_id = COALESCE(asaas_customer_id, ?),
+                    asaas_payment_id = COALESCE(asaas_payment_id, ?),
+                    asaas_billing_type = 'CREDIT_CARD',
+                    asaas_status = 'CONFIRMED'
+                WHERE id = ?
+            `, [customerId, cobranca.id || fat.asaas_payment_id, fat.id]);
+        }
+
+        if (transitionedToPaid && fat.aluno_id) {
+            const valorFmt = Number(fat.valor_original || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+            notificationConfigService.dispatchEvent('pagamento_mensalidade', {
+                alunoId: fat.aluno_id,
+                dedupeKey: `pagamento_mensalidade:fatura:${fat.id}`,
+                variables: { valor: valorFmt, metodo: `Cartão (${cardBrand} final ${last4})${ativarRecorrente ? ' - Recorrente' : ''}` },
+                detalhes: [
+                    { label: 'Valor', value: valorFmt },
+                    { label: 'Forma de Pagamento', value: `Cartão (${cardBrand} •••• ${last4})${ativarRecorrente ? ' • Débito Recorrente' : ''}` }
+                ]
+            });
+        }
 
         return res.json({
             success: true,

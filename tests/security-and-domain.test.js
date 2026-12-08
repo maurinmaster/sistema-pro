@@ -6216,6 +6216,359 @@ test('Regras de Domínio & Segurança da API: Dossiê 360 cartão Asaas direto, 
     assert.doesNotThrow(() => new Function(alunoDetJs), 'aluno-detalhes.js deve compilar sem erros de sintaxe');
 });
 
+test('Regras de Domínio & Segurança da API: Deduplicação de notificações em pagamentos Asaas e Manuais', async () => {
+    const jwt = require('jsonwebtoken');
+    const pool = require('../db/connection');
+    const MatriculaService = require('../services/matriculaService');
+    const asaasService = require('../services/asaasService');
+    const notificationConfigService = require('../services/notificationConfigService');
+    const emailService = require('../services/emailService');
+    const whatsappService = require('../services/whatsappService');
+
+    const origPoolQuery = pool.query;
+    const origEnsureSchema = MatriculaService.ensurePaymentSchema;
+    const origIsValidWebhookToken = asaasService.isValidWebhookToken;
+    const origConsultarCobranca = asaasService.consultarCobranca;
+    const origCriarCliente = asaasService.criarOuBuscarCliente;
+    const origPagarComCartao = asaasService.pagarComCartao;
+    const origCancelarCobranca = asaasService.cancelarCobranca;
+    const origDispatchEvent = notificationConfigService.dispatchEvent.bind(notificationConfigService);
+    const origGetConfig = notificationConfigService.getConfig.bind(notificationConfigService);
+    const origSendNotificationEmail = emailService.sendNotificationEmail;
+    const origNotifyAluno = whatsappService.notifyAluno;
+    const origSendTextMessage = whatsappService.sendTextMessage;
+    const origNotifyManual = require('../services/paymentReconciliationService').notifyAsaasManualSettlement;
+    const paymentReconciliationService = require('../services/paymentReconciliationService');
+
+    const dispatchedEvents = [];
+    const createFat = (id, paymentId) => ({
+        id,
+        matricula_id: 30,
+        aluno_id: 95,
+        competencia: '2026-12',
+        valor_original: 200,
+        data_vencimento: '2099-01-20',
+        status: 'pendente',
+        asaas_customer_id: 'cus_dedupe_95',
+        asaas_payment_id: paymentId,
+        asaas_status: 'PENDING',
+        matricula_debito_recorrente: 0,
+        asaas_subscription_id: null,
+        nome_completo: 'Teste Dedupe',
+        email: 'dedupe@test.com',
+        cpf: '12345678909',
+        telefone_whatsapp: '(11) 99999-1111',
+        plano_nome: 'Plano Mensal',
+        periodicidade_meses: 1
+    });
+
+    const faturasDb = {
+        301: createFat(301, 'pay_dup_wh_301'),
+        302: createFat(302, 'pay_dup_card_302'),
+        303: createFat(303, 'pay_dup_poll_303'),
+        304: createFat(304, null)
+    };
+    const convitesDb = {
+        401: {
+            id: 401,
+            aluno_id: 95,
+            status: 'aceito',
+            valor: 150,
+            asaas_payment_id: 'pay_dup_exame_401',
+            asaas_billing_type: 'PIX',
+            asaas_status: 'PENDING',
+            evento_titulo: 'Exame Dezembro'
+        }
+    };
+
+    MatriculaService.ensurePaymentSchema = async () => {};
+    asaasService.isValidWebhookToken = () => true;
+    asaasService.criarOuBuscarCliente = async () => ({ id: 'cus_dedupe_95' });
+    asaasService.cancelarCobranca = async () => ({ deleted: true });
+    paymentReconciliationService.notifyAsaasManualSettlement = async () => ({ alreadyPaidOnline: false, asaasClosedInCash: false });
+
+    notificationConfigService.dispatchEvent = async (eventKey, context = {}) => {
+        if (context && context.dedupeKey) {
+            const acquired = notificationConfigService.acquireDedupeKey(context.dedupeKey, context.dedupeTtlMs);
+            if (!acquired) {
+                return { skipped: true, duplicate: true };
+            }
+        }
+        dispatchedEvents.push({ eventKey, dedupeKey: context.dedupeKey || null, alunoId: context.alunoId });
+        return { ok: true };
+    };
+
+    pool.query = async (sql, params = []) => {
+        const upper = String(sql).toUpperCase();
+
+        // Find fatura by payment_id
+        if (upper.includes('FROM FATURAS WHERE ASAAS_PAYMENT_ID = ?')) {
+            const pid = String(params[0] || '');
+            const found = Object.values(faturasDb).find((f) => f.asaas_payment_id === pid);
+            return [found ? [{ ...found }] : []];
+        }
+        // Find convite by payment_id
+        if (upper.includes('FROM EVENTO_GRADUACAO_CONVITES C') && upper.includes('WHERE C.ASAAS_PAYMENT_ID = ?')) {
+            const pid = String(params[0] || '');
+            const found = Object.values(convitesDb).find((c) => c.asaas_payment_id === pid);
+            return [found ? [{ ...found }] : []];
+        }
+        // Find fatura by id (admin card, manual, portal, polling)
+        if (upper.includes('FROM FATURAS F') && upper.includes('WHERE F.ID = ?')) {
+            const fid = Number(params[0]);
+            return [faturasDb[fid] ? [{ ...faturasDb[fid] }] : []];
+        }
+        if (upper.includes('FROM FATURAS') && upper.includes('WHERE ID = ?')) {
+            const fid = Number(params[0]);
+            return [faturasDb[fid] ? [{ ...faturasDb[fid] }] : []];
+        }
+
+        // Atomic UPDATE faturas (simulate MySQL lock + WHERE id = ? AND status != 'pago')
+        if (upper.includes('UPDATE FATURAS SET') && upper.includes("STATUS = 'PAGO'") && upper.includes("STATUS != 'PAGO'")) {
+            const fid = Number(params[params.length - 1]);
+            const row = faturasDb[fid];
+            if (!row || row.status === 'pago') {
+                return [{ affectedRows: 0 }];
+            }
+            row.status = 'pago';
+            row.asaas_status = upper.includes('RECEIVED_MANUALLY') ? 'RECEIVED_MANUALLY' : 'CONFIRMED';
+            return [{ affectedRows: 1 }];
+        }
+
+        // Atomic UPDATE convite
+        if (upper.includes('UPDATE EVENTO_GRADUACAO_CONVITES SET') && upper.includes("STATUS = 'PAGO'") && upper.includes("STATUS != 'PAGO'")) {
+            const cid = Number(params[params.length - 1]);
+            const row = convitesDb[cid];
+            if (!row || row.status === 'pago') {
+                return [{ affectedRows: 0 }];
+            }
+            row.status = 'pago';
+            row.asaas_status = 'RECEIVED';
+            return [{ affectedRows: 1 }];
+        }
+
+        // Reabrir fatura
+        if (upper.includes('UPDATE FATURAS SET') && upper.includes('DATA_PAGAMENTO = NULL')) {
+            const fid = Number(params[1]);
+            if (faturasDb[fid]) {
+                faturasDb[fid].status = params[0];
+                faturasDb[fid].asaas_status = null;
+                return [{ affectedRows: 1 }];
+            }
+            return [{ affectedRows: 0 }];
+        }
+
+        return [{ affectedRows: 1 }];
+    };
+
+    const secret = process.env.JWT_SECRET || 'test_secret';
+    const adminToken = jwt.sign({ id: 1, cargo: 'admin', nome: 'Admin' }, secret, { expiresIn: '1h' });
+    const alunoToken = jwt.sign({ id: 95, aluno_id: 95, cargo: 'aluno', nome: 'Teste Dedupe' }, secret, { expiresIn: '1h' });
+
+    const server = app.listen(0);
+    const { port } = server.address();
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+        notificationConfigService.clearDedupeKey('pagamento_mensalidade:fatura:301');
+        notificationConfigService.clearDedupeKey('pagamento_mensalidade:fatura:302');
+        notificationConfigService.clearDedupeKey('pagamento_mensalidade:fatura:303');
+        notificationConfigService.clearDedupeKey('pagamento_mensalidade:fatura:304');
+        notificationConfigService.clearDedupeKey('pagamento_exame:convite:401');
+
+        // 1. Webhooks Asaas simultâneos nas 3 URLs para a mesma fatura 301 -> apenas 1 notificação!
+        const whPayloadFat = JSON.stringify({
+            event: 'PAYMENT_RECEIVED',
+            payment: { id: 'pay_dup_wh_301', billingType: 'PIX', value: 200, status: 'RECEIVED' }
+        });
+        const whFatResponses = await Promise.all([
+            fetch(`${baseUrl}/api/faturas/webhook-asaas`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: whPayloadFat }),
+            fetch(`${baseUrl}/api/exames/webhook-asaas`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: whPayloadFat }),
+            fetch(`${baseUrl}/api/webhook/asaas`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: whPayloadFat })
+        ]);
+        for (const r of whFatResponses) assert.equal(r.status, 200);
+        assert.equal(dispatchedEvents.filter((e) => e.dedupeKey === 'pagamento_mensalidade:fatura:301').length, 1);
+
+        // 2. Webhooks Asaas simultâneos para o mesmo exame 401 -> apenas 1 notificação!
+        const whPayloadEx = JSON.stringify({
+            event: 'PAYMENT_CONFIRMED',
+            payment: { id: 'pay_dup_exame_401', billingType: 'CREDIT_CARD', value: 150, status: 'CONFIRMED' }
+        });
+        const whExResponses = await Promise.all([
+            fetch(`${baseUrl}/api/exames/webhook-asaas`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: whPayloadEx }),
+            fetch(`${baseUrl}/api/faturas/webhook-asaas`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: whPayloadEx })
+        ]);
+        for (const r of whExResponses) assert.equal(r.status, 200);
+        assert.equal(dispatchedEvents.filter((e) => e.dedupeKey === 'pagamento_exame:convite:401').length, 1);
+
+        // 3. Corrida entre cobrança direta no cartão (Admin/Aluno) e webhook PAYMENT_CONFIRMED para fatura 302 -> apenas 1 notificação!
+        asaasService.pagarComCartao = async () => {
+            // Simula webhook chegando enquanto a chamada de cartão ainda está em voo
+            await fetch(`${baseUrl}/api/webhook/asaas`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    event: 'PAYMENT_CONFIRMED',
+                    payment: { id: 'pay_dup_card_302', billingType: 'CREDIT_CARD', value: 200, status: 'CONFIRMED' }
+                })
+            });
+            return {
+                id: 'pay_dup_card_302',
+                status: 'CONFIRMED',
+                creditCard: { creditCardBrand: 'VISA', creditCardNumber: '4242' }
+            };
+        };
+        const directCardRes = await fetch(`${baseUrl}/api/faturas/302/pagar-cartao`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                nome_impresso: 'TESTE DEDUPE',
+                numero_cartao: '4111111111114242',
+                mes_validade: '10',
+                ano_validade: '2030',
+                cvv: '123',
+                debito_recorrente: false
+            })
+        });
+        assert.equal(directCardRes.status, 200);
+        assert.equal(dispatchedEvents.filter((e) => e.dedupeKey === 'pagamento_mensalidade:fatura:302').length, 1);
+
+        // 4. Polling PIX/Boleto do aluno (/verificar-asaas) ganha do webhook -> notifica 1 vez no polling e 0 no webhook posterior!
+        asaasService.consultarCobranca = async () => ({ id: 'pay_dup_poll_303', status: 'RECEIVED', billingType: 'PIX', value: 200 });
+        const pollRes = await fetch(`${baseUrl}/api/aluno/faturas/303/verificar-asaas`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${alunoToken}`, 'Content-Type': 'application/json' },
+            body: '{}'
+        });
+        assert.equal(pollRes.status, 200);
+        assert.equal((await pollRes.json()).pago, true);
+
+        await fetch(`${baseUrl}/api/webhook/asaas`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                event: 'PAYMENT_RECEIVED',
+                payment: { id: 'pay_dup_poll_303', billingType: 'PIX', value: 200, status: 'RECEIVED' }
+            })
+        });
+        assert.equal(dispatchedEvents.filter((e) => e.dedupeKey === 'pagamento_mensalidade:fatura:303').length, 1);
+
+        // 5. Duplo clique em Baixa Manual (PATCH /pagar) -> apenas 1 notificação; após Reabrir, volta a notificar 1 vez
+        const [m1, m2] = await Promise.all([
+            fetch(`${baseUrl}/api/faturas/304/pagar`, { method: 'PATCH', headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ metodo_pagamento: 'dinheiro' }) }),
+            fetch(`${baseUrl}/api/faturas/304/pagar`, { method: 'PATCH', headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ metodo_pagamento: 'dinheiro' }) })
+        ]);
+        assert.equal(m1.status, 200);
+        assert.equal(m2.status, 200);
+        assert.equal(dispatchedEvents.filter((e) => e.dedupeKey === 'pagamento_mensalidade:fatura:304').length, 1);
+
+        const reopenRes = await fetch(`${baseUrl}/api/faturas/304/reabrir`, {
+            method: 'PATCH',
+            headers: { Authorization: `Bearer ${adminToken}` }
+        });
+        assert.equal(reopenRes.status, 200);
+
+        const mAfterReopen = await fetch(`${baseUrl}/api/faturas/304/pagar`, {
+            method: 'PATCH',
+            headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ metodo_pagamento: 'pix' })
+        });
+        assert.equal(mAfterReopen.status, 200);
+        assert.equal(dispatchedEvents.filter((e) => e.dedupeKey === 'pagamento_mensalidade:fatura:304').length, 2);
+
+        // 6. Teste unitário real de notificationConfigService.dispatchEvent com e-mail e WhatsApp
+        notificationConfigService.dispatchEvent = origDispatchEvent;
+        notificationConfigService.clearDedupeKey('unit:dedupe:555');
+        let emailCount = 0;
+        let waAlunoCount = 0;
+        let waAdminCount = 0;
+        notificationConfigService.getConfig = async () => ({
+            portal_url: 'https://gestor.procombate.com',
+            incluir_link_padrao: false,
+            admin_whatsapp: '5511999990000',
+            admin_email: 'admin@test.com',
+            regras: {
+                pagamento_mensalidade: {
+                    aluno_whatsapp: true,
+                    aluno_email: true,
+                    admin_whatsapp: true,
+                    admin_email: true,
+                    incluir_link: false
+                }
+            }
+        });
+        emailService.sendNotificationEmail = async () => { emailCount++; return { sent: true }; };
+        whatsappService.notifyAluno = async () => { waAlunoCount++; return { success: true }; };
+        whatsappService.sendTextMessage = async () => { waAdminCount++; return { success: true }; };
+
+        await Promise.all([
+            notificationConfigService.dispatchEvent('pagamento_mensalidade', {
+                alunoId: 95,
+                aluno: { id: 95, nome_completo: 'Teste Dedupe', email: 'dedupe@test.com', telefone_whatsapp: '11999991111' },
+                dedupeKey: 'unit:dedupe:555',
+                variables: { valor: 'R$ 200,00', metodo: 'PIX' }
+            }),
+            notificationConfigService.dispatchEvent('pagamento_mensalidade', {
+                alunoId: 95,
+                aluno: { id: 95, nome_completo: 'Teste Dedupe', email: 'dedupe@test.com', telefone_whatsapp: '11999991111' },
+                dedupeKey: 'unit:dedupe:555',
+                variables: { valor: 'R$ 200,00', metodo: 'PIX' }
+            })
+        ]);
+        assert.equal(emailCount, 2, 'Deve enviar 1 email ao aluno + 1 email ao admin (nunca dobrado)');
+        assert.equal(waAlunoCount, 1, 'Deve enviar 1 WhatsApp ao aluno');
+        assert.equal(waAdminCount, 1, 'Deve enviar 1 WhatsApp ao admin');
+    } finally {
+        server.close();
+        pool.query = origPoolQuery;
+        MatriculaService.ensurePaymentSchema = origEnsureSchema;
+        asaasService.isValidWebhookToken = origIsValidWebhookToken;
+        asaasService.consultarCobranca = origConsultarCobranca;
+        asaasService.criarOuBuscarCliente = origCriarCliente;
+        asaasService.pagarComCartao = origPagarComCartao;
+        asaasService.cancelarCobranca = origCancelarCobranca;
+        paymentReconciliationService.notifyAsaasManualSettlement = origNotifyManual;
+        notificationConfigService.dispatchEvent = origDispatchEvent;
+        notificationConfigService.getConfig = origGetConfig;
+        emailService.sendNotificationEmail = origSendNotificationEmail;
+        whatsappService.notifyAluno = origNotifyAluno;
+        whatsappService.sendTextMessage = origSendTextMessage;
+    }
+
+    // 7. Verifica se asaasService desativa notificações nativas duplicadas do Asaas ao criar/buscar cliente
+    const origFetch = global.fetch;
+    const origApiKey = asaasService.apiKey;
+    const origIsConfigured = asaasService.isConfigured;
+    const asaasCalls = [];
+    asaasService.apiKey = 'asaas_live_unit_test_key';
+    asaasService.isConfigured = () => true;
+    global.fetch = async (url, opts = {}) => {
+        asaasCalls.push({ url: String(url), method: opts.method || 'GET', body: opts.body ? JSON.parse(opts.body) : null });
+        if (String(url).includes('/customers?') && String(url).includes('11122233344')) {
+            return { ok: true, json: async () => ({ data: [{ id: 'cus_exist_1', notificationDisabled: false }] }) };
+        }
+        if (String(url).includes('/customers?')) {
+            return { ok: true, json: async () => ({ data: [] }) };
+        }
+        return { ok: true, json: async () => ({ id: 'cus_new_1', notificationDisabled: true }) };
+    };
+    try {
+        await asaasService.criarOuBuscarCliente({ nome: 'Novo Cliente', email: 'novo@test.com', cpfCnpj: '99988877766', telefone: '11999990000', alunoId: 1 });
+        const createCall = asaasCalls.find((c) => c.method === 'POST' && c.url.endsWith('/customers'));
+        assert.ok(createCall);
+        assert.equal(createCall.body.notificationDisabled, true);
+
+        await asaasService.criarOuBuscarCliente({ nome: 'Cliente Existente', email: 'exist@test.com', cpfCnpj: '11122233344', telefone: '11999990000', alunoId: 2 });
+        const putCall = asaasCalls.find((c) => c.method === 'PUT' && c.url.includes('/customers/cus_exist_1'));
+        assert.ok(putCall);
+        assert.equal(putCall.body.notificationDisabled, true);
+    } finally {
+        asaasService.apiKey = origApiKey;
+        asaasService.isConfigured = origIsConfigured;
+        global.fetch = origFetch;
+    }
+});
+
 test.after(async () => {
     try {
         await pool.end();

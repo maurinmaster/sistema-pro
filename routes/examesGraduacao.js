@@ -957,20 +957,31 @@ router.post('/convites/:conviteId/confirmar-manual', authenticateToken, authoriz
                 ? 'CONFIRMED'
                 : 'RECEIVED';
 
-            await pool.query(`
+            const [transitionRes] = await pool.query(`
                 UPDATE evento_graduacao_convites
                 SET status = 'pago',
                     data_pagamento = COALESCE(data_pagamento, NOW()),
                     data_resposta = COALESCE(data_resposta, NOW()),
                     asaas_billing_type = ?,
                     asaas_status = ?
-                WHERE id = ?
+                WHERE id = ? AND status != 'pago'
             `, [nextBilling, nextStatus, conviteId]);
 
-            if (!wasPaid) {
+            const transitionedToPaid = Number(transitionRes?.affectedRows || 0) > 0;
+            if (!transitionedToPaid) {
+                await pool.query(`
+                    UPDATE evento_graduacao_convites
+                    SET asaas_billing_type = ?,
+                        asaas_status = ?
+                    WHERE id = ?
+                `, [nextBilling, nextStatus, conviteId]);
+            }
+
+            if (transitionedToPaid) {
                 const valorFmt = Number(convite.valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
                 notificationConfigService.dispatchEvent('pagamento_exame', {
                     alunoId: convite.aluno_id,
+                    dedupeKey: `pagamento_exame:convite:${conviteId}`,
                     variables: { evento: convite.evento_titulo, valor: valorFmt, metodo: `${nextBilling} (Asaas)` },
                     detalhes: [
                         { label: 'Exame', value: convite.evento_titulo },
@@ -988,7 +999,7 @@ router.post('/convites/:conviteId/confirmar-manual', authenticateToken, authoriz
         }
 
         const manualAsaasStatus = settlement.asaasClosedInCash ? 'RECEIVED_IN_CASH' : 'RECEIVED_MANUALLY';
-        await pool.query(`
+        const [manualRes] = await pool.query(`
             UPDATE evento_graduacao_convites
             SET status = 'pago',
                 data_pagamento = NOW(),
@@ -996,24 +1007,32 @@ router.post('/convites/:conviteId/confirmar-manual', authenticateToken, authoriz
                 asaas_billing_type = 'MANUAL',
                 asaas_status = ?,
                 metodo_pagamento_manual = ?
-            WHERE id = ?
+            WHERE id = ? AND status != 'pago'
         `, [manualAsaasStatus, metodoManual, conviteId]);
 
-        if (!wasPaid) {
-            try {
-                const valorFmt = Number(convite.valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-                notificationConfigService.dispatchEvent('pagamento_exame', {
-                    alunoId: convite.aluno_id,
-                    variables: { evento: convite.evento_titulo, valor: valorFmt, metodo: metodoLabel },
-                    detalhes: [
-                        { label: 'Exame', value: convite.evento_titulo },
-                        { label: 'Valor', value: valorFmt },
-                        { label: 'Método', value: metodoLabel }
-                    ]
-                });
-            } catch (wErr) {
-                console.warn('[Exames] Falha ao notificar WhatsApp:', wErr.message);
-            }
+        const manualTransitioned = Number(manualRes?.affectedRows || 0) > 0;
+        if (!manualTransitioned) {
+            return res.json({
+                success: true,
+                already_paid: true,
+                message: 'Esta inscrição já estava confirmada como paga.'
+            });
+        }
+
+        try {
+            const valorFmt = Number(convite.valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+            notificationConfigService.dispatchEvent('pagamento_exame', {
+                alunoId: convite.aluno_id,
+                dedupeKey: `pagamento_exame:convite:${conviteId}`,
+                variables: { evento: convite.evento_titulo, valor: valorFmt, metodo: metodoLabel },
+                detalhes: [
+                    { label: 'Exame', value: convite.evento_titulo },
+                    { label: 'Valor', value: valorFmt },
+                    { label: 'Método', value: metodoLabel }
+                ]
+            });
+        } catch (wErr) {
+            console.warn('[Exames] Falha ao notificar WhatsApp:', wErr.message);
         }
 
         res.json({
@@ -1085,6 +1104,8 @@ router.post('/convites/:conviteId/estornar-manual', authenticateToken, authorize
                 resultado_exame = 'pendente'
             WHERE id = ?
         `, [nextStatus, nextAsaasStatus, nextBilling, conviteId]);
+
+        notificationConfigService.clearDedupeKey(`pagamento_exame:convite:${conviteId}`);
 
         res.json({
             success: true,
@@ -2239,33 +2260,48 @@ router.post(['/exames/:conviteId/pagar-cartao', '/exames/convites/:conviteId/pag
         const cardBrand = cobranca.creditCard?.creditCardBrand || asaasService.detectCardBrand(numero_cartao);
         const last4 = cobranca.creditCard?.creditCardNumber || String(numero_cartao).replace(/\D/g, '').slice(-4);
 
-        // 3. Atualiza o convite para pago
-        await pool.query(`
+        // 3. Atualiza o convite para pago com transição atômica (evita duplicidade com webhook simultâneo)
+        const [transitionRes] = await pool.query(`
             UPDATE evento_graduacao_convites SET
                 status = 'pago',
-                data_resposta = NOW(),
-                data_pagamento = NOW(),
+                data_resposta = COALESCE(data_resposta, NOW()),
+                data_pagamento = COALESCE(data_pagamento, NOW()),
                 asaas_customer_id = COALESCE(asaas_customer_id, ?),
                 asaas_payment_id = ?,
                 asaas_billing_type = 'CREDIT_CARD',
                 asaas_status = 'CONFIRMED'
-            WHERE id = ?
+            WHERE id = ? AND status != 'pago'
         `, [
             customerId,
             cobranca.id || convite.asaas_payment_id,
             convite.id
         ]);
 
-        const valorFmt = Number(convite.valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-        notificationConfigService.dispatchEvent('pagamento_exame', {
-            alunoId: convite.aluno_id,
-            variables: { evento: convite.evento_titulo, valor: valorFmt, metodo: `Cartão (${cardBrand} final ${last4})` },
-            detalhes: [
-                { label: 'Exame', value: convite.evento_titulo },
-                { label: 'Valor', value: valorFmt },
-                { label: 'Método', value: `Cartão (${cardBrand} •••• ${last4})` }
-            ]
-        });
+        const transitionedToPaid = Number(transitionRes?.affectedRows || 0) > 0;
+        if (!transitionedToPaid) {
+            await pool.query(`
+                UPDATE evento_graduacao_convites SET
+                    asaas_customer_id = COALESCE(asaas_customer_id, ?),
+                    asaas_payment_id = COALESCE(asaas_payment_id, ?),
+                    asaas_billing_type = 'CREDIT_CARD',
+                    asaas_status = 'CONFIRMED'
+                WHERE id = ?
+            `, [customerId, cobranca.id || convite.asaas_payment_id, convite.id]);
+        }
+
+        if (transitionedToPaid && convite.aluno_id) {
+            const valorFmt = Number(convite.valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+            notificationConfigService.dispatchEvent('pagamento_exame', {
+                alunoId: convite.aluno_id,
+                dedupeKey: `pagamento_exame:convite:${convite.id}`,
+                variables: { evento: convite.evento_titulo, valor: valorFmt, metodo: `Cartão (${cardBrand} final ${last4})` },
+                detalhes: [
+                    { label: 'Exame', value: convite.evento_titulo },
+                    { label: 'Valor', value: valorFmt },
+                    { label: 'Método', value: `Cartão (${cardBrand} •••• ${last4})` }
+                ]
+            });
+        }
 
         return res.json({
             success: true,
