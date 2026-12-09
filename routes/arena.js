@@ -1195,7 +1195,9 @@ alunoRouter.post('/iniciar', authenticateToken, async (req, res) => {
             opponentProfile,
             revancheContext
         });
+        await arenaCombatService.saveSessionPersistent(session);
 
+        res.setHeader('Cache-Control', 'no-store');
         res.json({
             success: true,
             data: {
@@ -1215,6 +1217,7 @@ alunoRouter.post('/iniciar', authenticateToken, async (req, res) => {
 // POST /api/aluno/arena/finalizar - Valida sessão e registra resultado e dica de treino
 alunoRouter.post('/finalizar', authenticateToken, async (req, res) => {
     try {
+        res.setHeader('Cache-Control', 'no-store');
         await arenaCombatService.ensureTables();
         const { alunoId, isStaff } = resolveArenaActor(req);
         if (!alunoId && !isStaff) {
@@ -1222,7 +1225,14 @@ alunoRouter.post('/finalizar', authenticateToken, async (req, res) => {
         }
 
         const effectiveDesafianteId = alunoId || 0;
-        const pendingSession = arenaCombatService.consumeMatchSession(req.body?.match_token, effectiveDesafianteId);
+        const resolvedSession = await arenaCombatService.resolveOrConsumeSessionPersistent(
+            req.body?.match_token,
+            effectiveDesafianteId
+        );
+        if (resolvedSession.alreadyCompleted && resolvedSession.cachedResult) {
+            return res.json({ success: true, data: resolvedSession.cachedResult });
+        }
+        const pendingSession = resolvedSession.session;
         const validation = validateMatchResultPayload(req.body || {}, pendingSession);
         if (!validation.valid) {
             return res.status(400).json({ success: false, error: validation.error });
@@ -1331,28 +1341,36 @@ alunoRouter.post('/finalizar', authenticateToken, async (req, res) => {
             bonus_pontos: revancheBonus
         } : null;
 
+        const responseData = {
+            partida_id: partidaId,
+            venceu: d.venceu,
+            boss_vencido_agora: bossVencidoAgora,
+            pontos_ranking_ganhos: pontosTotaisGanhos,
+            bounty_bonus: bountyBonus,
+            revanche_bonus: revancheBonus,
+            revanche_resultado: revancheResultado,
+            categoria_pontuacao: rankingCalc.categoria,
+            motivo_pontuacao: rankingCalc.motivo,
+            cinturao_evento: beltTransition?.evento || null,
+            streak_atual: Number(careerResult.career?.streak_atual || 0),
+            novos_titulos: careerResult.novos_titulos || [],
+            dica_treino: dicaTreino,
+            wiki_sugestao: wikiSugestao,
+            lutas_hoje: lutasHoje,
+            limite_diario: cfg.limite_diario_lutas,
+            restantes_hoje: Math.max(0, cfg.limite_diario_lutas - lutasHoje),
+            pode_lutar_novamente_contra_oponente: podeLutarNovamenteContraOponente
+        };
+
+        await arenaCombatService.storeSessionResultPersistent(
+            req.body?.match_token,
+            effectiveDesafianteId,
+            responseData
+        );
+
         res.json({
             success: true,
-            data: {
-                partida_id: partidaId,
-                venceu: d.venceu,
-                boss_vencido_agora: bossVencidoAgora,
-                pontos_ranking_ganhos: pontosTotaisGanhos,
-                bounty_bonus: bountyBonus,
-                revanche_bonus: revancheBonus,
-                revanche_resultado: revancheResultado,
-                categoria_pontuacao: rankingCalc.categoria,
-                motivo_pontuacao: rankingCalc.motivo,
-                cinturao_evento: beltTransition?.evento || null,
-                streak_atual: Number(careerResult.career?.streak_atual || 0),
-                novos_titulos: careerResult.novos_titulos || [],
-                dica_treino: dicaTreino,
-                wiki_sugestao: wikiSugestao,
-                lutas_hoje: lutasHoje,
-                limite_diario: cfg.limite_diario_lutas,
-                restantes_hoje: Math.max(0, cfg.limite_diario_lutas - lutasHoje),
-                pode_lutar_novamente_contra_oponente: podeLutarNovamenteContraOponente
-            }
+            data: responseData
         });
     } catch (err) {
         console.error('[ArenaAluno] Erro ao finalizar combate:', err);

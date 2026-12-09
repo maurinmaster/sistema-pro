@@ -4873,7 +4873,7 @@ test('Arena 8-Bit PRO COMBATE: Conversão RPG -> Combate, Anti-Trapaça, CSP Sam
             '/arena-muay-thai/js/sound.js?v=1.1',
             '/arena-muay-thai/js/sprites.js?v=1.1',
             '/arena-muay-thai/js/engine.js?v=1.2',
-            '/arena-muay-thai/js/lobby.js?v=2.0',
+            '/arena-muay-thai/js/lobby.js?v=2.1',
             '/arena-muay-thai/js/guia.js?v=1.0'
         ]) {
             const assetRes = await fetch(`${baseUrl}${assetPath}`);
@@ -4957,7 +4957,7 @@ test('Arena 8-Bit PRO COMBATE: Módulos Externos, Controles Ergonômicos e Reali
     assert.ok(html.includes('/arena-muay-thai/js/sound.js?v=1.1'));
     assert.ok(html.includes('/arena-muay-thai/js/sprites.js?v=1.1'));
     assert.ok(html.includes('/arena-muay-thai/js/engine.js?v=1.2'));
-    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=2.0'));
+    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=2.1'));
 
     assert.ok(html.includes('id="arenaTouchControls"'));
     assert.ok(html.includes('id="arenaAnalogBase"'));
@@ -7216,16 +7216,22 @@ test('Arena 8-Bit PRO COMBATE: Fluxo HTTP Iniciar -> Finalizar -> Contagem Diár
     const css = fs.readFileSync(path.join(arenaDir, 'css/arena.css'), 'utf8');
     const lobbyJs = fs.readFileSync(path.join(arenaDir, 'js/lobby.js'), 'utf8');
     assert.ok(html.includes('id="staffPreviewBanner"'));
+    assert.ok(html.includes('id="btnRetrySaveMatch"'));
     assert.ok(css.includes('.staff-preview-banner'));
     assert.ok(css.includes('.result-ranking-banner.is-error'));
     assert.ok(lobbyJs.includes('PREVIEW ADMIN'));
     assert.ok(lobbyJs.includes('result-ranking-banner is-error'));
+    assert.ok(lobbyJs.includes('retryOnNetworkError'));
+    assert.ok(lobbyJs.includes('submitMatchFinalization'));
+    assert.ok(lobbyJs.includes("cache: 'no-store'"));
+    assert.doesNotThrow(() => new Function(lobbyJs), 'lobby.js deve compilar sem erros de sintaxe');
 
-    // 3. Simulação HTTP real: Iniciar -> Finalizar -> Segundo Iniciar bloqueado (429)
+    // 3. Simulação HTTP real: Iniciar -> Limpar RAM (multi-worker) -> Finalizar -> Retry Idempotente -> Segundo Iniciar bloqueado (429)
     const origPoolQuery = pool.query.bind(pool);
     const origCombatTables = arenaCombatService.tablesEnsured;
     const origPersistTables = arenaPersistenceService.tablesEnsured;
     const insertedPartidas = [];
+    const matchSessionsStore = new Map();
     let usedBetweenFilterCount = 0;
 
     arenaCombatService.resetForTests();
@@ -7234,6 +7240,39 @@ test('Arena 8-Bit PRO COMBATE: Fluxo HTTP Iniciar -> Finalizar -> Contagem Diár
 
     pool.query = async (sql, params = []) => {
         const s = String(sql || '');
+        if (s.includes('INSERT INTO arena_match_sessions')) {
+            matchSessionsStore.set(String(params[0]), {
+                match_token: String(params[0]),
+                desafiante_id: Number(params[1]),
+                session_json: String(params[2]),
+                consumed_at: null,
+                result_json: null,
+                not_expired: 1
+            });
+            return [{ affectedRows: 1 }];
+        }
+        if (s.includes('SELECT session_json, consumed_at, result_json') && s.includes('FROM arena_match_sessions')) {
+            const row = matchSessionsStore.get(String(params[0]));
+            if (!row || Number(row.desafiante_id) !== Number(params[1])) return [[]];
+            return [[row]];
+        }
+        if (s.includes('UPDATE arena_match_sessions') && s.includes('result_json = ?')) {
+            const row = matchSessionsStore.get(String(params[1]));
+            if (row && Number(row.desafiante_id) === Number(params[2])) {
+                row.consumed_at = row.consumed_at || new Date();
+                row.result_json = String(params[0]);
+                return [{ affectedRows: 1 }];
+            }
+            return [{ affectedRows: 0 }];
+        }
+        if (s.includes('UPDATE arena_match_sessions') && s.includes('consumed_at = NOW()')) {
+            const row = matchSessionsStore.get(String(params[0]));
+            if (row && Number(row.desafiante_id) === Number(params[1]) && row.consumed_at === null) {
+                row.consumed_at = new Date();
+                return [{ affectedRows: 1 }];
+            }
+            return [{ affectedRows: 0 }];
+        }
         if (s.includes('FROM configuracoes_arena')) {
             return [[{
                 arena_ativo: 1,
@@ -7313,30 +7352,36 @@ test('Arena 8-Bit PRO COMBATE: Fluxo HTTP Iniciar -> Finalizar -> Contagem Diár
         const initJson1 = await initRes1.json();
         assert.equal(initJson1.success, true);
         assert.ok(initJson1.data?.match_token);
+        assert.equal(matchSessionsStore.has(initJson1.data.match_token), true);
 
-        // Finalizar 1ª luta -> deve gravar em arena_partidas e retornar lutas_hoje = 1
+        // Simular outro worker Node.js / restart limpando a RAM antes de /finalizar
+        arenaCombatService.pendingMatches.clear();
+
+        const matchPayload = {
+            match_token: initJson1.data.match_token,
+            rounds_vencidos: 2,
+            rounds_perdidos: 0,
+            duracao_segundos: 42,
+            parries: 2,
+            checks: 1,
+            combos: 3,
+            counters: 1,
+            dodges: 1,
+            perfect_rounds: 0,
+            socos: 10,
+            chutes: 5,
+            joelhos: 2,
+            clinch: 0,
+            criticos: 1,
+            especiais_usados: 1,
+            dano_causado: 120
+        };
+
+        // Finalizar 1ª luta -> recupera sessão do banco, grava em arena_partidas e retorna lutas_hoje = 1
         const finRes = await fetch(`${baseUrl}/api/aluno/arena/finalizar`, {
             method: 'POST',
             headers: { Authorization: `Bearer ${alunoToken}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                match_token: initJson1.data.match_token,
-                rounds_vencidos: 2,
-                rounds_perdidos: 0,
-                duracao_segundos: 42,
-                parries: 2,
-                checks: 1,
-                combos: 3,
-                counters: 1,
-                dodges: 1,
-                perfect_rounds: 0,
-                socos: 10,
-                chutes: 5,
-                joelhos: 2,
-                clinch: 0,
-                criticos: 1,
-                especiais_usados: 1,
-                dano_causado: 120
-            })
+            body: JSON.stringify(matchPayload)
         });
         assert.equal(finRes.status, 200, 'POST /finalizar não deve retornar HTTP 500 por ReferenceError');
         const finJson = await finRes.json();
@@ -7347,6 +7392,19 @@ test('Arena 8-Bit PRO COMBATE: Fluxo HTTP Iniciar -> Finalizar -> Contagem Diár
         assert.equal(finJson.data.pode_lutar_novamente_contra_oponente, false);
         assert.equal(insertedPartidas.length, 1);
         assert.ok(usedBetweenFilterCount >= 4);
+
+        // Retry idempotente (simula retry do cliente após queda na resposta) -> deve retornar 200 sem duplicar partida
+        arenaCombatService.recentResults.clear();
+        const finRetryRes = await fetch(`${baseUrl}/api/aluno/arena/finalizar`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${alunoToken}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify(matchPayload)
+        });
+        assert.equal(finRetryRes.status, 200);
+        const finRetryJson = await finRetryRes.json();
+        assert.equal(finRetryJson.success, true);
+        assert.equal(finRetryJson.data.partida_id, 501);
+        assert.equal(insertedPartidas.length, 1, 'Retry não deve inserir partida duplicada');
 
         // Tentar desafiar o mesmo colega 402 novamente hoje -> deve bloquear (429 limite_por_oponente_dia)
         const initRes2 = await fetch(`${baseUrl}/api/aluno/arena/iniciar`, {

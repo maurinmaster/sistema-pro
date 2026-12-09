@@ -783,6 +783,7 @@ class ArenaCombatService {
         this.cache = null;
         this.cacheAt = 0;
         this.pendingMatches = new Map();
+        this.recentResults = new Map();
     }
 
     invalidateCache() {
@@ -836,6 +837,18 @@ class ArenaCombatService {
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 INDEX idx_arena_desafiante_data (desafiante_id, created_at),
                 INDEX idx_arena_oponente_revanche (oponente_id, desafio_revanche_visto, created_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        `);
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS arena_match_sessions (
+                match_token VARCHAR(64) PRIMARY KEY,
+                desafiante_id BIGINT UNSIGNED NOT NULL,
+                session_json MEDIUMTEXT NOT NULL,
+                consumed_at TIMESTAMP NULL DEFAULT NULL,
+                result_json MEDIUMTEXT NULL DEFAULT NULL,
+                expires_at DATETIME NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_arena_ms_exp (expires_at)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
         `);
         try {
@@ -1104,9 +1117,151 @@ class ArenaCombatService {
         return session;
     }
 
+    _pruneRecentResults() {
+        const now = Date.now();
+        for (const [token, entry] of this.recentResults.entries()) {
+            if (!entry || (now - entry.savedAtMs) > 10 * 60 * 1000) {
+                this.recentResults.delete(token);
+            }
+        }
+    }
+
+    async saveSessionPersistent(session) {
+        if (!session || !session.match_token) return;
+        try {
+            await this.ensureTables();
+            await pool.query(
+                `INSERT INTO arena_match_sessions (match_token, desafiante_id, session_json, expires_at)
+                 VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL 20 MINUTE))
+                 ON DUPLICATE KEY UPDATE
+                    session_json = VALUES(session_json),
+                    expires_at = VALUES(expires_at)`,
+                [session.match_token, Number(session.desafiante_id || 0), JSON.stringify(session)]
+            );
+            pool.query(
+                `DELETE FROM arena_match_sessions WHERE expires_at < DATE_SUB(NOW(), INTERVAL 1 HOUR)`
+            ).catch(() => {});
+        } catch (err) {
+            console.warn('[ArenaCombat] Aviso ao persistir sessão de combate:', err?.message);
+        }
+    }
+
+    async resolveOrConsumeSessionPersistent(token, desafianteId) {
+        this._pruneRecentResults();
+        const cleanToken = typeof token === 'string' ? token.trim() : '';
+        const aid = Number(desafianteId || 0);
+        if (!cleanToken) {
+            return { alreadyCompleted: false, session: null };
+        }
+
+        const cached = this.recentResults.get(cleanToken);
+        if (cached && Number(cached.desafiante_id) === aid && cached.data) {
+            return { alreadyCompleted: true, cachedResult: cached.data };
+        }
+
+        const memSession = this.consumeMatchSession(cleanToken, aid);
+        if (memSession) {
+            pool.query(
+                `UPDATE arena_match_sessions
+                 SET consumed_at = NOW()
+                 WHERE match_token = ? AND desafiante_id = ? AND consumed_at IS NULL`,
+                [cleanToken, aid]
+            ).catch(() => {});
+            return { alreadyCompleted: false, session: memSession };
+        }
+
+        try {
+            await this.ensureTables();
+            const [rows] = await pool.query(
+                `SELECT session_json, consumed_at, result_json, (expires_at > NOW()) AS not_expired
+                 FROM arena_match_sessions
+                 WHERE match_token = ? AND desafiante_id = ?
+                 LIMIT 1`,
+                [cleanToken, aid]
+            );
+            const row = rows[0];
+            if (!row) {
+                return { alreadyCompleted: false, session: null };
+            }
+
+            if (row.consumed_at !== null) {
+                if (row.result_json) {
+                    try {
+                        const parsedResult = JSON.parse(row.result_json);
+                        return { alreadyCompleted: true, cachedResult: parsedResult };
+                    } catch {
+                        return { alreadyCompleted: false, session: null };
+                    }
+                }
+                return { alreadyCompleted: false, session: null };
+            }
+
+            if (!Number(row.not_expired)) {
+                return { alreadyCompleted: false, session: null };
+            }
+
+            const [claimRes] = await pool.query(
+                `UPDATE arena_match_sessions
+                 SET consumed_at = NOW()
+                 WHERE match_token = ? AND desafiante_id = ? AND consumed_at IS NULL`,
+                [cleanToken, aid]
+            );
+            if (!claimRes || Number(claimRes.affectedRows || 0) <= 0) {
+                const [retryRows] = await pool.query(
+                    `SELECT result_json FROM arena_match_sessions WHERE match_token = ? AND desafiante_id = ? LIMIT 1`,
+                    [cleanToken, aid]
+                );
+                if (retryRows[0]?.result_json) {
+                    try {
+                        return { alreadyCompleted: true, cachedResult: JSON.parse(retryRows[0].result_json) };
+                    } catch {
+                        return { alreadyCompleted: false, session: null };
+                    }
+                }
+                return { alreadyCompleted: false, session: null };
+            }
+
+            try {
+                const parsedSession = JSON.parse(row.session_json);
+                return { alreadyCompleted: false, session: parsedSession };
+            } catch {
+                return { alreadyCompleted: false, session: null };
+            }
+        } catch (err) {
+            console.warn('[ArenaCombat] Aviso ao recuperar sessão persistida:', err?.message);
+            return { alreadyCompleted: false, session: null };
+        }
+    }
+
+    async storeSessionResultPersistent(token, desafianteId, resultData) {
+        const cleanToken = typeof token === 'string' ? token.trim() : '';
+        const aid = Number(desafianteId || 0);
+        if (!cleanToken || !resultData) return;
+
+        this._pruneRecentResults();
+        this.recentResults.set(cleanToken, {
+            desafiante_id: aid,
+            data: resultData,
+            savedAtMs: Date.now()
+        });
+
+        try {
+            await this.ensureTables();
+            await pool.query(
+                `UPDATE arena_match_sessions
+                 SET consumed_at = COALESCE(consumed_at, NOW()), result_json = ?
+                 WHERE match_token = ? AND desafiante_id = ?`,
+                [JSON.stringify(resultData), cleanToken, aid]
+            );
+        } catch (err) {
+            console.warn('[ArenaCombat] Aviso ao salvar cache idempotente da sessão:', err?.message);
+        }
+    }
+
     resetForTests() {
         this.invalidateCache();
         this.pendingMatches.clear();
+        this.recentResults.clear();
     }
 }
 

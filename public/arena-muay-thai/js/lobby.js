@@ -91,17 +91,53 @@
     return `${path}${sep}aluno_id=${encodeURIComponent(queryAlunoId)}`;
   };
 
+  const isTransientNetworkError = (err) => {
+    if (!err) return false;
+    const msg = String(err.message || err || '').toLowerCase();
+    return err.name === 'TypeError'
+      || msg.includes('failed to fetch')
+      || msg.includes('load failed')
+      || msg.includes('networkerror')
+      || msg.includes('network error')
+      || msg.includes('fetch');
+  };
+
   const apiRequest = async (path, options = {}) => {
     const token = getAuthToken();
-    const headers = { ...(options.headers || {}) };
+    const { retryOnNetworkError, headers: rawHeaders, ...fetchRest } = options;
+    const headers = { ...(rawHeaders || {}) };
     if (token) headers['Authorization'] = `Bearer ${token}`;
-    if (options.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
-    const res = await fetch(buildApiUrl(path), { ...options, headers });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || data.success === false) {
-      throw new Error(data.error || `Erro HTTP ${res.status}`);
+    if (fetchRest.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+
+    const method = String(fetchRest.method || 'GET').toUpperCase();
+    const allowRetry = retryOnNetworkError === true || method === 'GET';
+    const maxAttempts = allowRetry ? 3 : 1;
+    const delaysMs = [700, 1600];
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        const res = await fetch(buildApiUrl(path), { ...fetchRest, headers, cache: 'no-store' });
+        if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < maxAttempts - 1) {
+          await new Promise(r => setTimeout(r, delaysMs[attempt] || 1200));
+          continue;
+        }
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.success === false) {
+          throw new Error(data.error || `Erro HTTP ${res.status}`);
+        }
+        return data;
+      } catch (err) {
+        const transient = isTransientNetworkError(err);
+        if (transient && attempt < maxAttempts - 1) {
+          await new Promise(r => setTimeout(r, delaysMs[attempt] || 1200));
+          continue;
+        }
+        if (transient) {
+          throw new Error('Falha de conexão com o servidor. Verifique sua internet e clique em Tentar Salvar Novamente.');
+        }
+        throw err;
+      }
     }
-    return data;
   };
 
   let lobbyData = null;
@@ -109,6 +145,7 @@
   let activeMatch = null;
   let lastOpponentUsed = null;
   let towerState = null;
+  let pendingSavePayload = null;
   let engineCtrl = null;
 
   let titleRafId = null;
@@ -964,6 +1001,8 @@
       btnRematchReset.disabled = false;
       btnRematchReset.textContent = 'Lutar Novamente';
     }
+    const retryBtnReset = document.getElementById('btnRetrySaveMatch');
+    if (retryBtnReset) retryBtnReset.style.display = 'none';
     document.getElementById('resultBossBanner').style.display = 'none';
     document.getElementById('resultTrainingTip').textContent = 'Salvando escalada na Torre do Tatame...';
     showScreen('result');
@@ -971,6 +1010,7 @@
     try {
       const res = await apiRequest('/api/aluno/arena/torre/finalizar', {
         method: 'POST',
+        retryOnNetworkError: true,
         body: JSON.stringify({
           torre_token: t.torre_token,
           andar_alcancado: floorsCleared,
@@ -997,81 +1037,32 @@
     }
   }
 
-  async function handleMatchComplete({ match_token, rounds_vencidos, rounds_perdidos, duracao_segundos, venceu, remaining_hp_ratio, telemetry }) {
-    if (activeMatch && activeMatch.is_tower && towerState) {
-      ['parries', 'checks', 'combos', 'counters', 'dodges', 'perfect_rounds', 'criticos', 'especiais_usados', 'dano_causado'].forEach(k => {
-        towerState.agg[k] += Number(telemetry[k] || 0);
-      });
-      if (venceu) {
-        const cleared = towerState.floorIndex + 1;
-        if (cleared >= towerState.andares.length) {
-          await finalizeTowerRun(5);
-          return;
-        }
-        towerState.floorIndex++;
-        const healBonus = towerState.floorIndex >= 4 ? 0.15 : 0.20;
-        towerState.hpRatio = Math.min(1, Math.max(0.2, Number(remaining_hp_ratio || 0.5) + healBonus));
-        launchCurrentTowerFloor();
-        return;
-      }
-      await finalizeTowerRun(towerState.floorIndex);
-      return;
-    }
-
-    document.getElementById('resultTitle').textContent = venceu ? 'VITÓRIA!' : 'DERROTA!';
-    document.getElementById('resultTitle').className = `result-banner ${venceu ? 'win' : 'lose'}`;
-    document.getElementById('resultScoreText').textContent = `${rounds_vencidos} x ${rounds_perdidos} (${duracao_segundos}s)`;
-    document.getElementById('resParries').textContent = String(telemetry.parries);
-    document.getElementById('resChecks').textContent = String(telemetry.checks);
-    document.getElementById('resCombos').textContent = String(telemetry.combos);
-    document.getElementById('resCounters').textContent = String(telemetry.counters);
-    document.getElementById('resDodges').textContent = String(telemetry.dodges);
-    document.getElementById('resCrits').textContent = String(telemetry.criticos);
-    document.getElementById('resSpecials').textContent = String(telemetry.especiais_usados);
-    document.getElementById('resDamage').textContent = String(telemetry.dano_causado);
-    document.getElementById('resultBossBanner').style.display = 'none';
+  async function submitMatchFinalization(payload) {
     const rankBannerEl = document.getElementById('resultRankingBanner');
     const revBannerEl = document.getElementById('resultRevancheBanner');
     const beltBannerEl = document.getElementById('resultBeltBanner');
     const titlesBannerEl = document.getElementById('resultTitlesBanner');
+    const retryBtn = document.getElementById('btnRetrySaveMatch');
+
     if (rankBannerEl) {
       rankBannerEl.className = 'result-ranking-banner';
       rankBannerEl.style.display = 'none';
     }
-    if (revBannerEl) revBannerEl.style.display = 'none';
-    if (beltBannerEl) beltBannerEl.style.display = 'none';
-    if (titlesBannerEl) titlesBannerEl.style.display = 'none';
-    const btnRematchReset = document.getElementById('btnResultRematch');
-    if (btnRematchReset) {
-      btnRematchReset.disabled = false;
-      btnRematchReset.textContent = 'Lutar Novamente';
-    }
     document.getElementById('resultTrainingTip').textContent = 'Salvando luta e analisando atributos...';
-    showScreen('result');
 
     try {
       const res = await apiRequest('/api/aluno/arena/finalizar', {
         method: 'POST',
-        body: JSON.stringify({
-          match_token,
-          rounds_vencidos,
-          rounds_perdidos,
-          duracao_segundos,
-          parries: telemetry.parries,
-          checks: telemetry.checks,
-          combos: telemetry.combos,
-          counters: telemetry.counters,
-          dodges: telemetry.dodges,
-          perfect_rounds: telemetry.perfect_rounds,
-          socos: telemetry.socos,
-          chutes: telemetry.chutes,
-          joelhos: telemetry.joelhos,
-          clinch: telemetry.clinch,
-          criticos: telemetry.criticos,
-          especiais_usados: telemetry.especiais_usados,
-          dano_causado: telemetry.dano_causado
-        })
+        retryOnNetworkError: true,
+        body: JSON.stringify(payload)
       });
+      pendingSavePayload = null;
+      if (retryBtn) {
+        retryBtn.style.display = 'none';
+        retryBtn.disabled = false;
+        retryBtn.textContent = '🔄 Tentar Salvar Novamente';
+      }
+
       let tipMsg = res.data?.dica_treino || 'Continue treinando no tatame para elevar seus atributos RPG!';
       if (res.data?.partida_id == null && lobbyData?.is_staff_preview) {
         tipMsg += ' (Modo pré-visualização de professor: lutas não alteram o histórico de alunos.)';
@@ -1138,6 +1129,12 @@
       }
       loadLobby().catch(() => {});
     } catch (err) {
+      pendingSavePayload = payload;
+      if (retryBtn) {
+        retryBtn.style.display = 'inline-block';
+        retryBtn.disabled = false;
+        retryBtn.textContent = '🔄 Tentar Salvar Novamente';
+      }
       if (rankBannerEl) {
         rankBannerEl.className = 'result-ranking-banner is-error';
         rankBannerEl.textContent = `⚠️ Não foi possível salvar o resultado desta luta: ${err.message || 'Erro de comunicação'}`;
@@ -1145,6 +1142,77 @@
       }
       document.getElementById('resultTrainingTip').textContent = err.message || 'Luta encerrada.';
     }
+  }
+
+  async function handleMatchComplete({ match_token, rounds_vencidos, rounds_perdidos, duracao_segundos, venceu, remaining_hp_ratio, telemetry }) {
+    if (activeMatch && activeMatch.is_tower && towerState) {
+      ['parries', 'checks', 'combos', 'counters', 'dodges', 'perfect_rounds', 'criticos', 'especiais_usados', 'dano_causado'].forEach(k => {
+        towerState.agg[k] += Number(telemetry[k] || 0);
+      });
+      if (venceu) {
+        const cleared = towerState.floorIndex + 1;
+        if (cleared >= towerState.andares.length) {
+          await finalizeTowerRun(5);
+          return;
+        }
+        towerState.floorIndex++;
+        const healBonus = towerState.floorIndex >= 4 ? 0.15 : 0.20;
+        towerState.hpRatio = Math.min(1, Math.max(0.2, Number(remaining_hp_ratio || 0.5) + healBonus));
+        launchCurrentTowerFloor();
+        return;
+      }
+      await finalizeTowerRun(towerState.floorIndex);
+      return;
+    }
+
+    document.getElementById('resultTitle').textContent = venceu ? 'VITÓRIA!' : 'DERROTA!';
+    document.getElementById('resultTitle').className = `result-banner ${venceu ? 'win' : 'lose'}`;
+    document.getElementById('resultScoreText').textContent = `${rounds_vencidos} x ${rounds_perdidos} (${duracao_segundos}s)`;
+    document.getElementById('resParries').textContent = String(telemetry.parries);
+    document.getElementById('resChecks').textContent = String(telemetry.checks);
+    document.getElementById('resCombos').textContent = String(telemetry.combos);
+    document.getElementById('resCounters').textContent = String(telemetry.counters);
+    document.getElementById('resDodges').textContent = String(telemetry.dodges);
+    document.getElementById('resCrits').textContent = String(telemetry.criticos);
+    document.getElementById('resSpecials').textContent = String(telemetry.especiais_usados);
+    document.getElementById('resDamage').textContent = String(telemetry.dano_causado);
+    document.getElementById('resultBossBanner').style.display = 'none';
+    const revBannerEl = document.getElementById('resultRevancheBanner');
+    const beltBannerEl = document.getElementById('resultBeltBanner');
+    const titlesBannerEl = document.getElementById('resultTitlesBanner');
+    if (revBannerEl) revBannerEl.style.display = 'none';
+    if (beltBannerEl) beltBannerEl.style.display = 'none';
+    if (titlesBannerEl) titlesBannerEl.style.display = 'none';
+    const retryBtn = document.getElementById('btnRetrySaveMatch');
+    if (retryBtn) retryBtn.style.display = 'none';
+    const btnRematchReset = document.getElementById('btnResultRematch');
+    if (btnRematchReset) {
+      btnRematchReset.disabled = false;
+      btnRematchReset.textContent = 'Lutar Novamente';
+    }
+    showScreen('result');
+
+    const payload = {
+      match_token,
+      rounds_vencidos,
+      rounds_perdidos,
+      duracao_segundos,
+      parries: telemetry.parries,
+      checks: telemetry.checks,
+      combos: telemetry.combos,
+      counters: telemetry.counters,
+      dodges: telemetry.dodges,
+      perfect_rounds: telemetry.perfect_rounds,
+      socos: telemetry.socos,
+      chutes: telemetry.chutes,
+      joelhos: telemetry.joelhos,
+      clinch: telemetry.clinch,
+      criticos: telemetry.criticos,
+      especiais_usados: telemetry.especiais_usados,
+      dano_causado: telemetry.dano_causado
+    };
+    pendingSavePayload = payload;
+    await submitMatchFinalization(payload);
   }
 
   engineCtrl = window.ArenaEngine.createController({
@@ -1353,6 +1421,13 @@
   document.getElementById('btnVsBack').addEventListener('click', () => showScreen('lobby'));
   document.getElementById('btnStartFightNow').addEventListener('click', () => {
     if (activeMatch && engineCtrl) engineCtrl.startCombat(activeMatch);
+  });
+  document.getElementById('btnRetrySaveMatch')?.addEventListener('click', async (e) => {
+    if (!pendingSavePayload) return;
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = '⏳ Salvando...';
+    await submitMatchFinalization(pendingSavePayload);
   });
   document.getElementById('btnResultLobby').addEventListener('click', () => { showScreen('lobby'); loadLobby(); });
   document.getElementById('btnResultRematch').addEventListener('click', () => {
