@@ -79,6 +79,9 @@ const CheckinsModule = {
         document.getElementById('faltas-min-filter')?.addEventListener('change', () => {
             this.loadFaltasConsecutivas();
         });
+        document.getElementById('faltas-envio-filter')?.addEventListener('change', () => {
+            this.loadFaltasConsecutivas();
+        });
         document.getElementById('btn-refresh-faltas')?.addEventListener('click', () => {
             this.loadFaltasConsecutivas();
         });
@@ -1429,6 +1432,7 @@ const CheckinsModule = {
         const tbody = document.getElementById('faltas-table-body');
         const status = document.getElementById('faltas-status-filter')?.value || 'ativo';
         const minFaltas = document.getElementById('faltas-min-filter')?.value || '0';
+        const envio = document.getElementById('faltas-envio-filter')?.value || 'todos';
         const busca = document.getElementById('faltas-search-input')?.value?.trim() || '';
 
         if (!silent && tbody) {
@@ -1443,7 +1447,7 @@ const CheckinsModule = {
         }
 
         try {
-            const params = new URLSearchParams({ status, min_faltas: minFaltas });
+            const params = new URLSearchParams({ status, min_faltas: minFaltas, envio });
             if (busca) params.set('busca', busca);
 
             const res = await API.get(`/checkins/faltas-consecutivas?${params.toString()}`);
@@ -1457,7 +1461,7 @@ const CheckinsModule = {
             this.faltasAlertaCfg = resumo.alerta_automatico || null;
 
             const badge = document.getElementById('badge-checkin-faltas-alerta');
-            if (badge && status === 'ativo' && Number(minFaltas) === 0 && !busca) {
+            if (badge && status === 'ativo' && Number(minFaltas) === 0 && envio === 'todos' && !busca) {
                 const alertaCount = Number(resumo.em_alerta || 0);
                 badge.textContent = String(alertaCount);
                 badge.style.display = alertaCount > 0 ? 'inline-block' : 'none';
@@ -1530,9 +1534,26 @@ const CheckinsModule = {
             const ultCheckin = aluno.ultimo_checkin_data ? UI.formatDate(aluno.ultimo_checkin_data) : 'Nunca treinou';
             const phone = aluno.telefone_whatsapp || 'Sem WhatsApp';
             const email = aluno.email || '';
+            const jaEnviada = Boolean(aluno.mensagem_enviada);
+            let enviadoEmFmt = '';
+            if (jaEnviada && aluno.ultimo_aviso_em) {
+                const dtAviso = new Date(aluno.ultimo_aviso_em);
+                if (!Number.isNaN(dtAviso.getTime())) {
+                    enviadoEmFmt = dtAviso.toLocaleString('pt-BR', {
+                        day: '2-digit',
+                        month: '2-digit',
+                        hour: '2-digit',
+                        minute: '2-digit'
+                    });
+                }
+            }
+            const avisoPor = aluno.ultimo_aviso_por ? String(aluno.ultimo_aviso_por) : '';
+            const rowHighlightStyle = jaEnviada
+                ? 'cursor: pointer; box-shadow: inset 3px 0 0 #22c55e; background: rgba(34, 197, 94, 0.05);'
+                : 'cursor: pointer;';
 
             return `
-                <tr class="faltas-row-clickable" data-aluno-id="${safeId}" style="cursor: pointer;" title="Clique para abrir o Dossiê 360° de ${UI.escapeHtml(nome)}">
+                <tr class="faltas-row-clickable" data-aluno-id="${safeId}" style="${rowHighlightStyle}" title="Clique para abrir o Dossiê 360° de ${UI.escapeHtml(nome)}">
                     <td>
                         <div style="display: flex; align-items: center; gap: 10px;">
                             <img src="${avatarUrl}" alt="${UI.escapeHtml(nome)}" style="width: 38px; height: 38px; border-radius: 50%; object-fit: cover; flex-shrink: 0;">
@@ -1563,9 +1584,21 @@ const CheckinsModule = {
                         ${email ? `<div style="font-size: 11px; color: var(--text-muted);">${UI.escapeHtml(email)}</div>` : ''}
                     </td>
                     <td style="text-align: right;">
-                        <button type="button" class="btn btn-secondary btn-sm btn-faltas-msg" data-msg-aluno-id="${safeId}" style="border-color: rgba(34, 197, 94, 0.45); color: #4ade80;">
-                            💬 Enviar Mensagem
-                        </button>
+                        ${jaEnviada ? `
+                            <div style="display: inline-flex; flex-direction: column; align-items: flex-end; gap: 4px;">
+                                <span style="display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(34, 197, 94, 0.16); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.35);">
+                                    ✓ Mensagem enviada${enviadoEmFmt ? ` • ${UI.escapeHtml(enviadoEmFmt)}` : ''}
+                                </span>
+                                ${avisoPor ? `<span style="font-size: 10.5px; color: var(--text-muted);">por ${UI.escapeHtml(avisoPor)}</span>` : ''}
+                                <button type="button" class="btn btn-secondary btn-sm btn-faltas-msg" data-msg-aluno-id="${safeId}" style="opacity: 0.85;">
+                                    ✓ Enviada (Reenviar)
+                                </button>
+                            </div>
+                        ` : `
+                            <button type="button" class="btn btn-secondary btn-sm btn-faltas-msg" data-msg-aluno-id="${safeId}" style="border-color: rgba(34, 197, 94, 0.45); color: #4ade80;">
+                                💬 Enviar Mensagem
+                            </button>
+                        `}
                     </td>
                 </tr>
             `;
@@ -1588,7 +1621,8 @@ const CheckinsModule = {
                 <form id="form-checkin-msg-falta">
                     <div class="modal-body">
                         <input type="hidden" id="msg-falta-aluno-id">
-                        <div id="msg-falta-aluno-resumo" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px;"></div>
+                        <div id="msg-falta-aluno-resumo" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px;"></div>
+                        <div id="msg-falta-already-sent-alert" style="display: none; background: rgba(34, 197, 94, 0.12); border: 1px solid rgba(34, 197, 94, 0.38); color: #86efac; border-radius: 8px; padding: 10px 12px; font-size: 12px; margin-bottom: 12px;"></div>
 
                         <div style="display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 12px;">
                             <label style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: #e2e8f0; cursor: pointer;">
@@ -1630,7 +1664,25 @@ const CheckinsModule = {
         document.body.appendChild(modal);
 
         document.getElementById('form-checkin-msg-falta')?.addEventListener('submit', (e) => this.submitMensagemFalta(e));
+        document.getElementById('msg-falta-wa-web')?.addEventListener('click', () => {
+            this.marcarEnvioWhatsAppWeb();
+        });
         return modal;
+    },
+
+    async marcarEnvioWhatsAppWeb() {
+        const alunoId = Number(document.getElementById('msg-falta-aluno-id')?.value);
+        if (!alunoId) return;
+        const aluno = (this.faltasData || []).find(a => Number(a.id) === alunoId);
+        try {
+            await API.post(`/checkins/faltas-consecutivas/${alunoId}/marcar-enviado`, {
+                faltas: aluno?.faltas_consecutivas || 0,
+                dias_sem_treinar: aluno?.dias_sem_treinar || 0
+            });
+            await this.loadFaltasConsecutivas({ silent: true });
+        } catch {
+            // Não bloqueia abertura do WhatsApp Web
+        }
     },
 
     openModalMensagemFalta(alunoId) {
@@ -1640,8 +1692,34 @@ const CheckinsModule = {
             return;
         }
 
+        if (aluno.mensagem_enviada) {
+            const dtAviso = aluno.ultimo_aviso_em ? new Date(aluno.ultimo_aviso_em) : null;
+            const dtStr = dtAviso && !Number.isNaN(dtAviso.getTime())
+                ? dtAviso.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+                : 'recentemente';
+            const porStr = aluno.ultimo_aviso_por ? ` por ${aluno.ultimo_aviso_por}` : '';
+            if (!confirm(`⚠️ Atenção: Já foi enviada uma mensagem de ausência para ${aluno.nome_completo} em ${dtStr}${porStr}.\n\nDeseja realmente enviar outra mensagem?`)) {
+                return;
+            }
+        }
+
         this.ensureModalMensagemFalta();
         document.getElementById('msg-falta-aluno-id').value = String(Number(aluno.id));
+
+        const alreadyAlertEl = document.getElementById('msg-falta-already-sent-alert');
+        if (alreadyAlertEl) {
+            if (aluno.mensagem_enviada) {
+                const dtAviso = aluno.ultimo_aviso_em ? new Date(aluno.ultimo_aviso_em) : null;
+                const dtStr = dtAviso && !Number.isNaN(dtAviso.getTime())
+                    ? dtAviso.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+                    : 'recentemente';
+                alreadyAlertEl.innerHTML = `<strong>✓ Já notificado:</strong> Último envio em <strong>${UI.escapeHtml(dtStr)}</strong>${aluno.ultimo_aviso_por ? ` por <strong>${UI.escapeHtml(aluno.ultimo_aviso_por)}</strong>` : ''}.`;
+                alreadyAlertEl.style.display = 'block';
+            } else {
+                alreadyAlertEl.style.display = 'none';
+                alreadyAlertEl.innerHTML = '';
+            }
+        }
 
         const resumoEl = document.getElementById('msg-falta-aluno-resumo');
         if (resumoEl) {
@@ -1725,6 +1803,7 @@ const CheckinsModule = {
             });
             UI.showToast(res.message || 'Mensagem enviada com sucesso!', 'success');
             UI.closeModal('modal-checkin-msg-falta');
+            await this.loadFaltasConsecutivas({ silent: true });
         } catch (err) {
             UI.showToast(err.message || 'Erro ao enviar mensagem de ausência.', 'error');
         } finally {

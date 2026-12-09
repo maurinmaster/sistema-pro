@@ -292,6 +292,29 @@ router.post('/enviar-manual', async (req, res) => {
                 if (mailRes.success) emailStats.enviados = 1;
                 else emailStats.falhas = 1;
             }
+
+            if (waStats.enviados > 0 || emailStats.enviados > 0) {
+                try {
+                    const [lastCheckinRows] = await pool.query(
+                        "SELECT DATE_FORMAT(MAX(DATE(data_hora_checkin)), '%Y-%m-%d') AS ultimo_checkin FROM checkins WHERE aluno_id = ? AND status = 'aprovado'",
+                        [alunoId]
+                    );
+                    const ultimoCheckinDb = lastCheckinRows?.[0]?.ultimo_checkin || null;
+                    const canais = [
+                        waStats.enviados > 0 ? 'whatsapp' : null,
+                        emailStats.enviados > 0 ? 'email' : null
+                    ].filter(Boolean).join(',');
+                    await absenceTrackingService.recordAbsenceMessageSent(pool, {
+                        alunoId,
+                        ultimoCheckinData: ultimoCheckinDb,
+                        origem: 'manual_central',
+                        enviadoPorNome: req.user?.nome || 'Admin',
+                        canais
+                    });
+                } catch (recErr) {
+                    console.warn('[MensagensConfig] Aviso ao registrar marcação de envio manual:', recErr.message);
+                }
+            }
         } else {
             // Disparo em massa filtrado por status (ativos, inativos ou todos)
             await whatsappService.ensureWhatsAppColumn();

@@ -930,16 +930,30 @@ router.get('/faltas-consecutivas', authenticateToken, authorizeRoles('admin', 'p
             ? Math.max(0, parseInt(String(req.query.min_faltas), 10))
             : 0;
         const busca = typeof req.query.busca === 'string' ? req.query.busca.trim() : '';
+        const envioParam = typeof req.query.envio === 'string' ? req.query.envio.trim().toLowerCase() : 'todos';
+        const envioFiltro = ['todos', 'nao_enviados', 'enviados'].includes(envioParam) ? envioParam : 'todos';
 
         const nowBr = checkinSmartService.getBrazilNowParts();
         const { students, turmas, status } = await absenceTrackingService.fetchStudentsForAbsenceReport(pool, {
             status: statusParam
         });
-        const ranking = absenceTrackingService.buildAbsenceRanking(students, turmas, {
+
+        const alertsMap = await absenceTrackingService
+            .fetchLatestAbsenceAlertsMap(pool, students.map(s => s.id))
+            .catch(() => new Map());
+
+        const rankingAll = absenceTrackingService.buildAbsenceRanking(students, turmas, {
             hojeIso: nowBr.dateIso,
             minFaltas,
-            busca
+            busca,
+            alertsMap
         });
+
+        const jaNotificados = rankingAll.filter(r => Boolean(r.mensagem_enviada)).length;
+        const pendentesEnvio = rankingAll.length - jaNotificados;
+        const ranking = envioFiltro === 'todos'
+            ? rankingAll
+            : rankingAll.filter(r => (envioFiltro === 'enviados' ? Boolean(r.mensagem_enviada) : !r.mensagem_enviada));
 
         const config = await notificationConfigService.getConfig().catch(() => null);
         const autoRule = config?.regras?.alerta_faltas_consecutivas || {};
@@ -951,6 +965,7 @@ router.get('/faltas-consecutivas', authenticateToken, authorizeRoles('admin', 'p
         res.json({
             success: true,
             status_filtro: status,
+            envio_filtro: envioFiltro,
             data_referencia: nowBr.dateIso,
             count: ranking.length,
             data: ranking,
@@ -958,6 +973,8 @@ router.get('/faltas-consecutivas', authenticateToken, authorizeRoles('admin', 'p
                 total: ranking.length,
                 criticos,
                 em_alerta: emAlerta,
+                ja_notificados: jaNotificados,
+                pendentes_envio: pendentesEnvio,
                 media_faltas: ranking.length > 0 ? Number((somaFaltas / ranking.length).toFixed(1)) : 0,
                 alerta_automatico: {
                     ativo: Boolean(autoRule.ativo),
@@ -1079,18 +1096,90 @@ router.post('/faltas-consecutivas/:alunoId/notificar', authenticateToken, author
             partes.push(emailResult.enviado ? 'E-mail enviado' : `E-mail não enviado (${emailResult.erro || 'indisponível'})`);
         }
 
+        let registroEnvio = null;
+        if (waResult.enviado || emailResult.enviado) {
+            try {
+                const [lastCheckinRows] = await pool.query(
+                    "SELECT DATE_FORMAT(MAX(DATE(data_hora_checkin)), '%Y-%m-%d') AS ultimo_checkin FROM checkins WHERE aluno_id = ? AND status = 'aprovado'",
+                    [alunoId]
+                );
+                const ultimoCheckinDb = lastCheckinRows?.[0]?.ultimo_checkin || null;
+                const canais = [
+                    waResult.enviado ? 'whatsapp' : null,
+                    emailResult.enviado ? 'email' : null
+                ].filter(Boolean).join(',');
+
+                registroEnvio = await absenceTrackingService.recordAbsenceMessageSent(pool, {
+                    alunoId,
+                    ultimoCheckinData: ultimoCheckinDb,
+                    diasSemTreinar: Number(req.body?.dias_sem_treinar || 0),
+                    faltasConsecutivas: Number(req.body?.faltas || 0),
+                    origem: 'manual',
+                    enviadoPorNome: req.user?.nome || 'Equipe',
+                    canais
+                });
+            } catch (recErr) {
+                console.warn('[Checkins] Aviso ao registrar marcação de envio de ausência:', recErr.message);
+            }
+        }
+
         res.json({
             success: true,
             message: `Notificação processada para ${aluno.nome_completo}: ${partes.join(' | ')}.`,
             data: {
                 aluno_id: alunoId,
                 whatsapp: waResult,
-                email: emailResult
+                email: emailResult,
+                mensagem_marcada: Boolean(waResult.enviado || emailResult.enviado),
+                enviado_em: registroEnvio?.enviado_em || null
             }
         });
     } catch (err) {
         console.error('[Checkins] Erro ao notificar ausência:', err);
         res.status(500).json({ success: false, error: 'Erro interno ao enviar mensagem de ausência.' });
+    }
+});
+
+// POST /api/checkins/faltas-consecutivas/:alunoId/marcar-enviado - Marca envio externo (ex.: WhatsApp Web) para evitar duplicidade
+router.post('/faltas-consecutivas/:alunoId/marcar-enviado', authenticateToken, authorizeRoles('admin', 'professor', 'recepcao'), async (req, res) => {
+    const alunoId = parseInt(req.params.alunoId, 10);
+    if (!Number.isInteger(alunoId) || alunoId <= 0) {
+        return res.status(400).json({ success: false, error: 'ID do aluno inválido.' });
+    }
+
+    try {
+        const [rows] = await pool.query(
+            'SELECT id FROM alunos WHERE id = ? AND deleted_at IS NULL LIMIT 1',
+            [alunoId]
+        );
+        if (rows.length === 0) {
+            return res.status(404).json({ success: false, error: 'Aluno não encontrado.' });
+        }
+
+        const [lastCheckinRows] = await pool.query(
+            "SELECT DATE_FORMAT(MAX(DATE(data_hora_checkin)), '%Y-%m-%d') AS ultimo_checkin FROM checkins WHERE aluno_id = ? AND status = 'aprovado'",
+            [alunoId]
+        );
+        const ultimoCheckinDb = lastCheckinRows?.[0]?.ultimo_checkin || null;
+
+        const registro = await absenceTrackingService.recordAbsenceMessageSent(pool, {
+            alunoId,
+            ultimoCheckinData: ultimoCheckinDb,
+            diasSemTreinar: Number(req.body?.dias_sem_treinar || 0),
+            faltasConsecutivas: Number(req.body?.faltas || 0),
+            origem: 'whatsapp_web',
+            enviadoPorNome: req.user?.nome || 'Equipe',
+            canais: 'whatsapp_web'
+        });
+
+        return res.json({
+            success: true,
+            message: 'Envio registrado com sucesso!',
+            data: registro
+        });
+    } catch (err) {
+        console.error('[Checkins] Erro ao marcar envio de ausência:', err);
+        return res.status(500).json({ success: false, error: 'Erro interno ao registrar marcação de envio.' });
     }
 });
 

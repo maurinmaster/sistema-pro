@@ -131,10 +131,32 @@ function buildAbsenceRanking(students = [], turmas = [], options = {}) {
     const hojeIso = checkinSmartService.extractIsoDate(options.hojeIso) || checkinSmartService.getBrazilNowParts().dateIso;
     const minFaltas = Number.isFinite(Number(options.minFaltas)) ? Math.max(0, parseInt(String(options.minFaltas), 10)) : 0;
     const busca = typeof options.busca === 'string' ? options.busca.trim().toLowerCase() : '';
+    const alertsMap = options.alertsMap && typeof options.alertsMap.get === 'function' ? options.alertsMap : null;
+    const envioFiltro = typeof options.envioFiltro === 'string' ? options.envioFiltro.trim().toLowerCase() : 'todos';
 
     return (Array.isArray(students) ? students : [])
-        .map(s => computeStudentAbsenceMetrics(s, { hojeIso, turmas }))
+        .map((s) => {
+            const metrics = computeStudentAbsenceMetrics(s, { hojeIso, turmas });
+            const currentRef = metrics.ultimo_checkin_data || 'sem_checkin';
+            const alert = alertsMap ? alertsMap.get(metrics.id) : null;
+            const sentInCurrentStreak = Boolean(alert && alert.ultimo_checkin_ref === currentRef);
+
+            return {
+                ...metrics,
+                mensagem_enviada: sentInCurrentStreak,
+                ultimo_aviso_em: sentInCurrentStreak ? alert.enviado_em : null,
+                ultimo_aviso_origem: sentInCurrentStreak ? (alert.origem || 'manual') : null,
+                ultimo_aviso_por: sentInCurrentStreak ? (alert.enviado_por_nome || null) : null,
+                ultimo_aviso_canais: sentInCurrentStreak ? (alert.canais || '') : null,
+                total_avisos_ausencia: sentInCurrentStreak ? Number(alert.total_no_ciclo || 1) : 0
+            };
+        })
         .filter(item => item.faltas_consecutivas >= minFaltas)
+        .filter(item => {
+            if (envioFiltro === 'nao_enviados') return !item.mensagem_enviada;
+            if (envioFiltro === 'enviados') return Boolean(item.mensagem_enviada);
+            return true;
+        })
         .filter(item => {
             if (!busca) return true;
             const hay = `${item.nome_completo} ${item.modalidade_nome} ${item.telefone_whatsapp} ${item.email}`.toLowerCase();
@@ -160,11 +182,118 @@ async function ensureAbsenceAlertsTable(pool) {
             ultimo_checkin_ref VARCHAR(20) NOT NULL DEFAULT 'sem_checkin',
             dias_sem_treinar INT NOT NULL DEFAULT 0,
             faltas_consecutivas INT NOT NULL DEFAULT 0,
+            origem VARCHAR(30) NOT NULL DEFAULT 'automatico',
+            enviado_por_nome VARCHAR(120) NULL DEFAULT NULL,
+            canais VARCHAR(60) NULL DEFAULT NULL,
             enviado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
             INDEX idx_aluno_enviado (aluno_id, enviado_em)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
+
+    // Migração segura para tabelas já existentes sem colunas de auditoria de envio
+    try {
+        const [cols] = await pool.query(`
+            SELECT COLUMN_NAME
+            FROM information_schema.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'alertas_faltas_enviados'
+        `);
+        const existingCols = new Set((cols || []).map(c => String(c.COLUMN_NAME || '').toLowerCase()));
+        if (!existingCols.has('origem')) {
+            await pool.query("ALTER TABLE alertas_faltas_enviados ADD COLUMN origem VARCHAR(30) NOT NULL DEFAULT 'automatico' AFTER faltas_consecutivas");
+        }
+        if (!existingCols.has('enviado_por_nome')) {
+            await pool.query("ALTER TABLE alertas_faltas_enviados ADD COLUMN enviado_por_nome VARCHAR(120) NULL DEFAULT NULL AFTER origem");
+        }
+        if (!existingCols.has('canais')) {
+            await pool.query("ALTER TABLE alertas_faltas_enviados ADD COLUMN canais VARCHAR(60) NULL DEFAULT NULL AFTER enviado_por_nome");
+        }
+    } catch (migErr) {
+        console.warn('[AlertaFaltas] Aviso ao migrar colunas de alertas_faltas_enviados:', migErr.message);
+    }
+
     alertsTableChecked = true;
+}
+
+async function recordAbsenceMessageSent(pool, {
+    alunoId,
+    ultimoCheckinData = null,
+    diasSemTreinar = 0,
+    faltasConsecutivas = 0,
+    origem = 'manual',
+    enviadoPorNome = null,
+    canais = ''
+} = {}) {
+    const cleanId = parseInt(String(alunoId || 0), 10);
+    if (!Number.isInteger(cleanId) || cleanId <= 0) {
+        return null;
+    }
+
+    await ensureAbsenceAlertsTable(pool);
+    const ultimoRef = checkinSmartService.extractIsoDate(ultimoCheckinData) || 'sem_checkin';
+    const cleanDias = Math.max(0, parseInt(String(diasSemTreinar || 0), 10) || 0);
+    const cleanFaltas = Math.max(0, parseInt(String(faltasConsecutivas || 0), 10) || 0);
+    const cleanOrigem = String(origem || 'manual').trim().slice(0, 30) || 'manual';
+    const cleanPor = enviadoPorNome ? String(enviadoPorNome).trim().slice(0, 120) : null;
+    const cleanCanais = canais ? String(canais).trim().slice(0, 60) : null;
+
+    await pool.query(
+        `INSERT INTO alertas_faltas_enviados
+         (aluno_id, ultimo_checkin_ref, dias_sem_treinar, faltas_consecutivas, origem, enviado_por_nome, canais)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [cleanId, ultimoRef, cleanDias, cleanFaltas, cleanOrigem, cleanPor, cleanCanais]
+    );
+
+    return {
+        recorded: true,
+        aluno_id: cleanId,
+        ultimo_checkin_ref: ultimoRef,
+        origem: cleanOrigem,
+        enviado_por_nome: cleanPor,
+        canais: cleanCanais,
+        enviado_em: new Date().toISOString()
+    };
+}
+
+async function fetchLatestAbsenceAlertsMap(pool, alunoIds = []) {
+    const cleanIds = Array.from(new Set(
+        (Array.isArray(alunoIds) ? alunoIds : [])
+            .map(id => parseInt(String(id), 10))
+            .filter(id => Number.isInteger(id) && id > 0)
+    ));
+    const map = new Map();
+    if (cleanIds.length === 0) return map;
+
+    await ensureAbsenceAlertsTable(pool);
+    const placeholders = cleanIds.map(() => '?').join(', ');
+    const [rows] = await pool.query(
+        `SELECT aluno_id, ultimo_checkin_ref, origem, enviado_por_nome, canais, enviado_em
+         FROM alertas_faltas_enviados
+         WHERE aluno_id IN (${placeholders})
+         ORDER BY enviado_em DESC, id DESC`,
+        cleanIds
+    );
+
+    for (const row of (rows || [])) {
+        const aid = Number(row.aluno_id);
+        const ref = String(row.ultimo_checkin_ref || 'sem_checkin');
+        if (!map.has(aid)) {
+            map.set(aid, {
+                ultimo_checkin_ref: ref,
+                origem: row.origem || 'manual',
+                enviado_por_nome: row.enviado_por_nome || null,
+                canais: row.canais || '',
+                enviado_em: row.enviado_em,
+                total_no_ciclo: 1
+            });
+        } else {
+            const cur = map.get(aid);
+            if (cur.ultimo_checkin_ref === ref) {
+                cur.total_no_ciclo = Number(cur.total_no_ciclo || 1) + 1;
+            }
+        }
+    }
+
+    return map;
 }
 
 async function fetchStudentsForAbsenceReport(pool, { status = 'ativo' } = {}) {
@@ -268,17 +397,21 @@ async function runAutomaticAbsenceAlerts(pool, options = {}) {
     const toNotify = eligible.filter(item => !recentSet.has(item.id)).slice(0, maxBatch);
     const sentIds = [];
 
+    const canaisAuto = [
+        rule.aluno_whatsapp ? 'whatsapp' : null,
+        rule.aluno_email ? 'email' : null
+    ].filter(Boolean).join(',');
+
     for (const student of toNotify) {
-        await pool.query(
-            `INSERT INTO alertas_faltas_enviados (aluno_id, ultimo_checkin_ref, dias_sem_treinar, faltas_consecutivas)
-             VALUES (?, ?, ?, ?)`,
-            [
-                student.id,
-                student.ultimo_checkin_data || 'sem_checkin',
-                student.dias_sem_treinar,
-                student.faltas_consecutivas
-            ]
-        );
+        await recordAbsenceMessageSent(pool, {
+            alunoId: student.id,
+            ultimoCheckinData: student.ultimo_checkin_data,
+            diasSemTreinar: student.dias_sem_treinar,
+            faltasConsecutivas: student.faltas_consecutivas,
+            origem: 'automatico',
+            enviadoPorNome: 'Automático',
+            canais: canaisAuto || 'automatico'
+        });
 
         await notificationConfigService.dispatchEvent('alerta_faltas_consecutivas', {
             alunoId: student.id,
@@ -333,6 +466,8 @@ module.exports = {
     computeStudentAbsenceMetrics,
     buildAbsenceRanking,
     ensureAbsenceAlertsTable,
+    recordAbsenceMessageSent,
+    fetchLatestAbsenceAlertsMap,
     fetchStudentsForAbsenceReport,
     runAutomaticAbsenceAlerts,
     startAbsenceAlertScheduler

@@ -4504,7 +4504,7 @@ test('Check-in Fora da Grade, Registro Avulso/Particular e Agrupamento Único de
     assert.ok(dashboardJsSrc.includes('is_avulso_agrupado'));
     assert.ok(indexHtmlSrc.includes('id="checkin-outside-schedule-alert"'));
     assert.ok(indexHtmlSrc.includes('id="checkin-tipo-avulso"'));
-    assert.ok(indexHtmlSrc.includes('checkins.js?v=2.4'));
+    assert.ok(indexHtmlSrc.includes('checkins.js?v=2.5'));
     assert.ok(indexHtmlSrc.includes('dashboard.js?v=1.6'));
 });
 
@@ -6627,6 +6627,23 @@ test('Check-in & Mensagens Automáticas: Faltas em sequência (Dossiê 360), ale
     assert.equal(ranking[2].id, 1);
     assert.equal(ranking[2].faltas_consecutivas, 0);
 
+    // 1b. Marcação de mensagem enviada por sequência de faltas e reset ao fazer novo check-in
+    const alertsMapSample = new Map([
+        [2, { ultimo_checkin_ref: '2026-11-25', origem: 'manual', enviado_por_nome: 'Admin', canais: 'whatsapp', enviado_em: '2026-12-08T15:00:00Z', total_no_ciclo: 1 }],
+        [3, { ultimo_checkin_ref: '2026-11-01', origem: 'automatico', enviado_por_nome: 'Automático', canais: 'email', enviado_em: '2026-11-10T15:00:00Z', total_no_ciclo: 1 }]
+    ]);
+    const rankingMarked = absenceTrackingService.buildAbsenceRanking([
+        { id: 2, nome_completo: 'Aluno Muito Faltoso', status: 'ativo', modalidade_id: 2, ultimo_checkin_data: '2026-11-25', data_cadastro: '2026-01-01' },
+        { id: 3, nome_completo: 'Aluno Voltou e Faltou de Novo', status: 'ativo', modalidade_id: 2, ultimo_checkin_data: '2026-12-04', data_cadastro: '2026-01-01' }
+    ], turmasSample, { hojeIso: '2026-12-10', alertsMap: alertsMapSample });
+    assert.equal(rankingMarked.find(r => r.id === 2).mensagem_enviada, true, 'Deve marcar quando o último check-in coincide com a referência do envio');
+    assert.equal(rankingMarked.find(r => r.id === 2).ultimo_aviso_por, 'Admin');
+    assert.equal(rankingMarked.find(r => r.id === 3).mensagem_enviada, false, 'Novo check-in após o envio deve resetar a marcação para o novo ciclo de faltas');
+    assert.equal(absenceTrackingService.buildAbsenceRanking([
+        { id: 2, nome_completo: 'Aluno Muito Faltoso', status: 'ativo', modalidade_id: 2, ultimo_checkin_data: '2026-11-25', data_cadastro: '2026-01-01' },
+        { id: 3, nome_completo: 'Aluno Voltou e Faltou de Novo', status: 'ativo', modalidade_id: 2, ultimo_checkin_data: '2026-12-04', data_cadastro: '2026-01-01' }
+    ], turmasSample, { hojeIso: '2026-12-10', alertsMap: alertsMapSample, envioFiltro: 'nao_enviados' }).map(r => r.id).join(','), '3');
+
     // 2. Testes de API, RBAC, notificação direta, alerta automático X dias e envio para Inativos
     const origPoolQuery = pool.query;
     const origGetConfig = notificationConfigService.getConfig.bind(notificationConfigService);
@@ -6704,6 +6721,7 @@ test('Check-in & Mensagens Automáticas: Faltas em sequência (Dossiê 360), ale
     ];
 
     const sentAlertsLog = [];
+    const sentAlertsRecords = [];
     const autoDispatched = [];
     const manualWaCalls = [];
     const manualEmailCalls = [];
@@ -6750,6 +6768,13 @@ test('Check-in & Mensagens Automáticas: Faltas em sequência (Dossiê 360), ale
         if (upper.includes('CREATE TABLE IF NOT EXISTS ALERTAS_FALTAS_ENVIADOS')) {
             return [{}];
         }
+        if (upper.includes("TABLE_NAME = 'ALERTAS_FALTAS_ENVIADOS'")) {
+            return [[
+                { COLUMN_NAME: 'origem' },
+                { COLUMN_NAME: 'enviado_por_nome' },
+                { COLUMN_NAME: 'canais' }
+            ]];
+        }
         if (upper.includes('FROM ALUNOS A') && upper.includes('ULTIMO_CHECKIN_DATA')) {
             let list = dbAlunos;
             if (upper.includes("A.STATUS = 'ATIVO'")) list = dbAlunos.filter(a => a.status === 'ativo');
@@ -6759,12 +6784,32 @@ test('Check-in & Mensagens Automáticas: Faltas em sequência (Dossiê 360), ale
         if (upper.includes('FROM TURMAS') && upper.includes('ATIVO = 1')) {
             return [[{ id: 1, modalidade_id: 2, dias_semana: 'SEG,TER,QUA,QUI,SEX' }]];
         }
+        if (upper.includes('MAX(DATE(DATA_HORA_CHECKIN))') && upper.includes('FROM CHECKINS')) {
+            const aid = Number(params[0]);
+            const found = dbAlunos.find(a => a.id === aid);
+            return [[{ ultimo_checkin: found?.ultimo_checkin_data || null }]];
+        }
         if (upper.includes('SELECT DISTINCT ALUNO_ID FROM ALERTAS_FALTAS_ENVIADOS')) {
             return [sentAlertsLog.map(id => ({ aluno_id: id }))];
         }
+        if (upper.includes('FROM ALERTAS_FALTAS_ENVIADOS') && upper.includes('WHERE ALUNO_ID IN')) {
+            const targetIds = new Set(params.map(Number));
+            return [[...sentAlertsRecords].reverse().filter(r => targetIds.has(r.aluno_id))];
+        }
         if (upper.includes('INSERT INTO ALERTAS_FALTAS_ENVIADOS')) {
-            sentAlertsLog.push(Number(params[0]));
-            return [{ insertId: sentAlertsLog.length }];
+            const rec = {
+                aluno_id: Number(params[0]),
+                ultimo_checkin_ref: String(params[1] || 'sem_checkin'),
+                dias_sem_treinar: Number(params[2] || 0),
+                faltas_consecutivas: Number(params[3] || 0),
+                origem: String(params[4] || 'manual'),
+                enviado_por_nome: params[5] || null,
+                canais: params[6] || '',
+                enviado_em: new Date().toISOString()
+            };
+            sentAlertsLog.push(rec.aluno_id);
+            sentAlertsRecords.push(rec);
+            return [{ insertId: sentAlertsRecords.length }];
         }
         if (upper.includes('FROM ALUNOS') && upper.includes('WHERE ID = ?')) {
             const aid = Number(params[0]);
@@ -6827,9 +6872,37 @@ test('Check-in & Mensagens Automáticas: Faltas em sequência (Dossiê 360), ale
             })
         });
         assert.equal(notifyRes.status, 200);
+        const notifyBody = await notifyRes.json();
+        assert.equal(notifyBody.data.mensagem_marcada, true);
         assert.equal(manualWaCalls.length, 1);
         assert.equal(manualEmailCalls.length, 1);
         assert.ok(manualWaCalls[0].text.includes('12 faltas'));
+
+        // Após o envio manual, GET /api/checkins/faltas-consecutivas deve marcar o aluno #10 como mensagem_enviada = true
+        const faltasAfterNotifyRes = await fetch(`${baseUrl}/api/checkins/faltas-consecutivas?status=ativo`, {
+            headers: { Authorization: `Bearer ${adminToken}` }
+        });
+        assert.equal(faltasAfterNotifyRes.status, 200);
+        const faltasAfterNotifyBody = await faltasAfterNotifyRes.json();
+        const aluno10Row = faltasAfterNotifyBody.data.find(a => a.id === 10);
+        assert.equal(aluno10Row.mensagem_enviada, true);
+        assert.equal(aluno10Row.ultimo_aviso_origem, 'manual');
+        assert.equal(aluno10Row.ultimo_aviso_por, 'Admin');
+
+        // Marcação de envio externo via WhatsApp Web (RBAC + gravação)
+        assert.equal((await fetch(`${baseUrl}/api/checkins/faltas-consecutivas/10/marcar-enviado`, { method: 'POST' })).status, 401);
+        assert.equal((await fetch(`${baseUrl}/api/checkins/faltas-consecutivas/10/marcar-enviado`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${alunoToken}`, 'Content-Type': 'application/json' },
+            body: '{}'
+        })).status, 403);
+        const marcarWaRes = await fetch(`${baseUrl}/api/checkins/faltas-consecutivas/10/marcar-enviado`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${profToken}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ faltas: 12, dias_sem_treinar: 20 })
+        });
+        assert.equal(marcarWaRes.status, 200);
+        assert.equal((await marcarWaRes.json()).data.origem, 'whatsapp_web');
 
         // Envio em massa filtrado por status: alunos_inativos vs alunos_ativos vs todos_alunos_geral
         const inativosRes = await fetch(`${baseUrl}/api/mensagens-config/enviar-manual`, {
@@ -6862,7 +6935,18 @@ test('Check-in & Mensagens Automáticas: Faltas em sequência (Dossiê 360), ale
         assert.equal(todosGeralRes.status, 200);
         assert.equal(bulkQueueCalls[1].recipients.length, 3);
 
-        // Execução do alerta automático de faltas (somente aluno #10 elegível >= 5 dias; 2ª execução respeita cooldown)
+        // Se o aluno #10 já recebeu aviso manual recente, o alerta automático também respeita e não duplica
+        const execSkipManualRes = await fetch(`${baseUrl}/api/mensagens-config/faltas-automaticas/executar`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+            body: '{}'
+        });
+        assert.equal(execSkipManualRes.status, 200);
+        assert.equal((await execSkipManualRes.json()).data.notified, 0, 'Não deve enviar automático se equipe já notificou recentemente');
+
+        // Execução do alerta automático de faltas sem envio prévio (somente aluno #10 elegível >= 5 dias; 2ª execução respeita cooldown)
+        sentAlertsLog.length = 0;
+        sentAlertsRecords.length = 0;
         const exec1Res = await fetch(`${baseUrl}/api/mensagens-config/faltas-automaticas/executar`, {
             method: 'POST',
             headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
@@ -6909,11 +6993,15 @@ test('Check-in & Mensagens Automáticas: Faltas em sequência (Dossiê 360), ale
     assert.ok(indexHtml.includes('value="alunos_inativos"'));
     assert.ok(indexHtml.includes('value="alunos_ativos"'));
     assert.ok(indexHtml.includes('value="todos_alunos_geral"'));
-    assert.ok(indexHtml.includes('/js/checkins.js?v=2.4'));
+    assert.ok(indexHtml.includes('id="faltas-envio-filter"'));
+    assert.ok(indexHtml.includes('/js/checkins.js?v=2.5'));
     assert.ok(indexHtml.includes('/js/mensagens-config.js?v=1.6'));
     assert.ok(checkinsJs.includes('loadFaltasConsecutivas'));
     assert.ok(checkinsJs.includes('AlunoDetalhesModule.openDossier'));
     assert.ok(checkinsJs.includes('openModalMensagemFalta'));
+    assert.ok(checkinsJs.includes('mensagem_enviada'));
+    assert.ok(checkinsJs.includes('marcar-enviado'));
+    assert.ok(checkinsJs.includes('msg-falta-already-sent-alert'));
     assert.ok(msgConfigJs.includes('dias_sem_treino'));
     assert.ok(msgConfigJs.includes('runAutomaticAbsenceCheck'));
     assert.ok(msgConfigJs.includes('alunos_inativos'));
