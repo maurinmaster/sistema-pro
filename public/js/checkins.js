@@ -12,13 +12,17 @@ const CheckinsModule = {
     armedUndoTimer: null,
     inFlightStudents: new Set(),
     inFlightUndoCheckins: new Set(),
+    activeSubTab: 'chamada',
+    faltasData: [],
+    faltasAlertaCfg: null,
 
     async init() {
         this.bindEvents();
         if (!API.getToken()) return;
         await Promise.all([
             this.loadTurmas(),
-            this.loadSmartBoard()
+            this.loadSmartBoard(),
+            this.loadFaltasConsecutivas({ silent: true })
         ]);
     },
 
@@ -55,6 +59,49 @@ const CheckinsModule = {
         document.getElementById('btn-refresh-smart-checkins')?.addEventListener('click', () => {
             this.loadSmartBoard();
         });
+
+        // Submenu de Presenças: Chamada Inteligente vs Faltas em Sequência
+        document.querySelectorAll('[data-checkin-tab]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const tab = btn.getAttribute('data-checkin-tab') || 'chamada';
+                this.switchSubTab(tab);
+            });
+        });
+
+        let faltasSearchTimer = null;
+        document.getElementById('faltas-search-input')?.addEventListener('input', () => {
+            clearTimeout(faltasSearchTimer);
+            faltasSearchTimer = setTimeout(() => this.loadFaltasConsecutivas(), 220);
+        });
+        document.getElementById('faltas-status-filter')?.addEventListener('change', () => {
+            this.loadFaltasConsecutivas();
+        });
+        document.getElementById('faltas-min-filter')?.addEventListener('change', () => {
+            this.loadFaltasConsecutivas();
+        });
+        document.getElementById('btn-refresh-faltas')?.addEventListener('click', () => {
+            this.loadFaltasConsecutivas();
+        });
+
+        const faltasTbody = document.getElementById('faltas-table-body');
+        if (faltasTbody) {
+            faltasTbody.addEventListener('click', (e) => {
+                const msgBtn = e.target.closest('.btn-faltas-msg[data-msg-aluno-id]');
+                if (msgBtn) {
+                    e.stopPropagation();
+                    const aid = Number(msgBtn.getAttribute('data-msg-aluno-id'));
+                    if (aid) this.openModalMensagemFalta(aid);
+                    return;
+                }
+
+                const row = e.target.closest('tr.faltas-row-clickable[data-aluno-id]');
+                if (!row) return;
+                const alunoId = Number(row.getAttribute('data-aluno-id'));
+                if (alunoId && window.AlunoDetalhesModule) {
+                    AlunoDetalhesModule.openDossier(alunoId);
+                }
+            });
+        }
 
         // Autocomplete digitável no Modal Manual
         const alunoSearchInput = document.getElementById('checkin-aluno-search');
@@ -1356,6 +1403,335 @@ const CheckinsModule = {
             printWin.document.close();
         } catch (err) {
             UI.showToast(err.message || 'Erro ao gerar relatório para impressão.', 'error');
+        }
+    },
+
+    switchSubTab(tab) {
+        const isFaltas = tab === 'faltas';
+        this.activeSubTab = isFaltas ? 'faltas' : 'chamada';
+
+        const btnChamada = document.getElementById('btn-tab-checkin-chamada');
+        const btnFaltas = document.getElementById('btn-tab-checkin-faltas');
+        const paneChamada = document.getElementById('checkin-tab-chamada');
+        const paneFaltas = document.getElementById('checkin-tab-faltas');
+
+        if (btnChamada) btnChamada.classList.toggle('active', !isFaltas);
+        if (btnFaltas) btnFaltas.classList.toggle('active', isFaltas);
+        if (paneChamada) paneChamada.style.display = isFaltas ? 'none' : 'block';
+        if (paneFaltas) paneFaltas.style.display = isFaltas ? 'block' : 'none';
+
+        if (isFaltas) {
+            this.loadFaltasConsecutivas();
+        }
+    },
+
+    async loadFaltasConsecutivas({ silent = false } = {}) {
+        const tbody = document.getElementById('faltas-table-body');
+        const status = document.getElementById('faltas-status-filter')?.value || 'ativo';
+        const minFaltas = document.getElementById('faltas-min-filter')?.value || '0';
+        const busca = document.getElementById('faltas-search-input')?.value?.trim() || '';
+
+        if (!silent && tbody) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="6" style="text-align: center; padding: 30px; color: var(--text-muted);">
+                        <div class="spinner" style="margin: 0 auto 8px;"></div>
+                        Calculando faltas em sequência...
+                    </td>
+                </tr>
+            `;
+        }
+
+        try {
+            const params = new URLSearchParams({ status, min_faltas: minFaltas });
+            if (busca) params.set('busca', busca);
+
+            const res = await API.get(`/checkins/faltas-consecutivas?${params.toString()}`);
+            if (!res?.success) {
+                throw new Error(res?.error || 'Falha ao consultar faltas em sequência.');
+            }
+
+            const lista = Array.isArray(res.data) ? res.data : [];
+            const resumo = res.resumo || {};
+            this.faltasData = lista;
+            this.faltasAlertaCfg = resumo.alerta_automatico || null;
+
+            const badge = document.getElementById('badge-checkin-faltas-alerta');
+            if (badge && status === 'ativo' && Number(minFaltas) === 0 && !busca) {
+                const alertaCount = Number(resumo.em_alerta || 0);
+                badge.textContent = String(alertaCount);
+                badge.style.display = alertaCount > 0 ? 'inline-block' : 'none';
+            }
+
+            const kpiTotal = document.getElementById('faltas-kpi-total');
+            const kpiCriticos = document.getElementById('faltas-kpi-criticos');
+            const kpiAlerta = document.getElementById('faltas-kpi-alerta');
+            const kpiAuto = document.getElementById('faltas-kpi-auto-status');
+
+            if (kpiTotal) kpiTotal.textContent = String(Number(resumo.total || lista.length));
+            if (kpiCriticos) kpiCriticos.textContent = String(Number(resumo.criticos || 0));
+            if (kpiAlerta) kpiAlerta.textContent = String(Number(resumo.em_alerta || 0));
+            if (kpiAuto) {
+                const auto = resumo.alerta_automatico;
+                if (auto && auto.ativo) {
+                    kpiAuto.innerHTML = `<span style="color: #4ade80;">Ativo (${Number(auto.dias_sem_treino || 7)}+ dias)</span>`;
+                } else {
+                    kpiAuto.innerHTML = `<span style="color: #94a3b8;">Desativado (ative em Mensagens)</span>`;
+                }
+            }
+
+            this.renderFaltasTable(lista);
+        } catch (err) {
+            if (!silent) {
+                UI.showToast(err.message || 'Erro ao carregar faltas em sequência.', 'error');
+                if (tbody) {
+                    tbody.innerHTML = `
+                        <tr>
+                            <td colspan="6" style="text-align: center; padding: 28px; color: #fca5a5;">
+                                ${UI.escapeHtml(err.message || 'Falha ao carregar faltas em sequência.')}
+                            </td>
+                        </tr>
+                    `;
+                }
+            }
+        }
+    },
+
+    renderFaltasTable(lista = []) {
+        const tbody = document.getElementById('faltas-table-body');
+        if (!tbody) return;
+
+        if (!Array.isArray(lista) || lista.length === 0) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="6" style="text-align: center; padding: 32px; color: var(--text-muted);">
+                        Nenhum aluno encontrado para os filtros selecionados.
+                    </td>
+                </tr>
+            `;
+            return;
+        }
+
+        const riskBadgeMap = {
+            critico: { bg: 'rgba(239, 68, 68, 0.18)', color: '#fca5a5', border: 'rgba(239, 68, 68, 0.45)', label: 'Crítico' },
+            alerta: { bg: 'rgba(245, 158, 11, 0.18)', color: '#fcd34d', border: 'rgba(245, 158, 11, 0.45)', label: 'Alerta' },
+            atencao: { bg: 'rgba(56, 189, 248, 0.16)', color: '#7dd3fc', border: 'rgba(56, 189, 248, 0.35)', label: 'Atenção' },
+            ok: { bg: 'rgba(34, 197, 94, 0.14)', color: '#4ade80', border: 'rgba(34, 197, 94, 0.3)', label: 'Regular' }
+        };
+
+        tbody.innerHTML = lista.map((aluno) => {
+            const safeId = Number(aluno.id);
+            const nome = aluno.nome_completo || 'Aluno';
+            const fallbackAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(nome)}&background=0284c7&color=fff`;
+            const avatarUrl = UI.getSafeImageUrl(aluno.foto_perfil_url, fallbackAvatar);
+            const risk = riskBadgeMap[aluno.nivel_risco] || riskBadgeMap.ok;
+            const faltas = Number(aluno.faltas_consecutivas || 0);
+            const dias = Number(aluno.dias_sem_treinar || 0);
+            const ultCheckin = aluno.ultimo_checkin_data ? UI.formatDate(aluno.ultimo_checkin_data) : 'Nunca treinou';
+            const phone = aluno.telefone_whatsapp || 'Sem WhatsApp';
+            const email = aluno.email || '';
+
+            return `
+                <tr class="faltas-row-clickable" data-aluno-id="${safeId}" style="cursor: pointer;" title="Clique para abrir o Dossiê 360° de ${UI.escapeHtml(nome)}">
+                    <td>
+                        <div style="display: flex; align-items: center; gap: 10px;">
+                            <img src="${avatarUrl}" alt="${UI.escapeHtml(nome)}" style="width: 38px; height: 38px; border-radius: 50%; object-fit: cover; flex-shrink: 0;">
+                            <div>
+                                <div style="font-weight: 700; color: #fff; font-size: 13.5px;">${UI.escapeHtml(nome)}</div>
+                                <div style="font-size: 11.5px; color: var(--text-muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                                    <span>${UI.escapeHtml(aluno.modalidade_nome || 'Geral')}</span>
+                                    <span>•</span>
+                                    ${UI.renderStatusBadge(aluno.status || 'ativo')}
+                                </div>
+                            </div>
+                        </div>
+                    </td>
+                    <td>
+                        <span style="display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-weight: 800; font-size: 12px; background: ${risk.bg}; color: ${risk.color}; border: 1px solid ${risk.border};">
+                            ${faltas} falta${faltas === 1 ? '' : 's'}
+                            <span style="font-weight: 600; opacity: 0.85;">(${risk.label})</span>
+                        </span>
+                    </td>
+                    <td>
+                        <strong style="color: ${dias >= 7 ? '#fbbf24' : '#e2e8f0'};">${dias} dia${dias === 1 ? '' : 's'}</strong>
+                    </td>
+                    <td>
+                        <span style="font-size: 12.5px; color: ${aluno.ultimo_checkin_data ? '#cbd5e1' : '#fca5a5'};">${UI.escapeHtml(ultCheckin)}</span>
+                    </td>
+                    <td>
+                        <div style="font-size: 12px; color: #e2e8f0;">${UI.escapeHtml(phone)}</div>
+                        ${email ? `<div style="font-size: 11px; color: var(--text-muted);">${UI.escapeHtml(email)}</div>` : ''}
+                    </td>
+                    <td style="text-align: right;">
+                        <button type="button" class="btn btn-secondary btn-sm btn-faltas-msg" data-msg-aluno-id="${safeId}" style="border-color: rgba(34, 197, 94, 0.45); color: #4ade80;">
+                            💬 Enviar Mensagem
+                        </button>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+    },
+
+    ensureModalMensagemFalta() {
+        let modal = document.getElementById('modal-checkin-msg-falta');
+        if (modal) return modal;
+
+        modal = document.createElement('div');
+        modal.className = 'modal-overlay';
+        modal.id = 'modal-checkin-msg-falta';
+        modal.innerHTML = `
+            <div class="modal-box" style="max-width: 520px;">
+                <div class="modal-header">
+                    <h3>Enviar Mensagem de Ausência</h3>
+                    <button type="button" class="modal-close" onclick="UI.closeModal('modal-checkin-msg-falta')">&times;</button>
+                </div>
+                <form id="form-checkin-msg-falta">
+                    <div class="modal-body">
+                        <input type="hidden" id="msg-falta-aluno-id">
+                        <div id="msg-falta-aluno-resumo" style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px;"></div>
+
+                        <div style="display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 12px;">
+                            <label style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: #e2e8f0; cursor: pointer;">
+                                <input type="checkbox" id="msg-falta-wa" checked style="accent-color: #22c55e;">
+                                <span>Enviar via WhatsApp</span>
+                            </label>
+                            <label style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: #e2e8f0; cursor: pointer;">
+                                <input type="checkbox" id="msg-falta-email" checked style="accent-color: #38bdf8;">
+                                <span>Enviar via E-mail</span>
+                            </label>
+                            <label style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: #e2e8f0; cursor: pointer;">
+                                <input type="checkbox" id="msg-falta-link" checked style="accent-color: #f97316;">
+                                <span>Incluir link do portal</span>
+                            </label>
+                        </div>
+
+                        <div class="form-group" style="margin-bottom: 10px;">
+                            <label class="form-label" for="msg-falta-titulo">Assunto / Título</label>
+                            <input type="text" id="msg-falta-titulo" class="form-input" maxlength="120" value="Sentimos sua falta nos treinos!" required>
+                        </div>
+
+                        <div class="form-group" style="margin: 0;">
+                            <label class="form-label" for="msg-falta-texto">Mensagem</label>
+                            <textarea id="msg-falta-texto" class="form-input" rows="6" maxlength="1500" style="resize: vertical;" required></textarea>
+                        </div>
+                    </div>
+                    <div class="modal-footer" style="justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+                        <a id="msg-falta-wa-web" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" style="text-decoration: none; display: none;">
+                            Abrir WhatsApp Web
+                        </a>
+                        <div style="display: flex; gap: 8px; margin-left: auto;">
+                            <button type="button" class="btn btn-secondary" onclick="UI.closeModal('modal-checkin-msg-falta')">Cancelar</button>
+                            <button type="submit" class="btn btn-success" id="btn-enviar-msg-falta">Enviar Agora</button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        `;
+        document.body.appendChild(modal);
+
+        document.getElementById('form-checkin-msg-falta')?.addEventListener('submit', (e) => this.submitMensagemFalta(e));
+        return modal;
+    },
+
+    openModalMensagemFalta(alunoId) {
+        const aluno = (this.faltasData || []).find(a => Number(a.id) === Number(alunoId));
+        if (!aluno) {
+            UI.showToast('Aluno não encontrado na listagem atual.', 'warning');
+            return;
+        }
+
+        this.ensureModalMensagemFalta();
+        document.getElementById('msg-falta-aluno-id').value = String(Number(aluno.id));
+
+        const resumoEl = document.getElementById('msg-falta-aluno-resumo');
+        if (resumoEl) {
+            resumoEl.innerHTML = `
+                <div style="font-weight: 700; color: #fff; font-size: 14px;">${UI.escapeHtml(aluno.nome_completo)}</div>
+                <div style="font-size: 12px; color: var(--text-muted); margin-top: 3px;">
+                    <strong style="color: #fca5a5;">${Number(aluno.faltas_consecutivas || 0)} falta(s) seguidas</strong> •
+                    ${Number(aluno.dias_sem_treinar || 0)} dia(s) sem treinar •
+                    Último check-in: <strong>${UI.escapeHtml(aluno.ultimo_checkin_data ? UI.formatDate(aluno.ultimo_checkin_data) : 'Nunca treinou')}</strong>
+                </div>
+            `;
+        }
+
+        const primeiroNome = String(aluno.nome_completo || 'Atleta').trim().split(/\s+/)[0];
+        const rawTpl = this.faltasAlertaCfg?.mensagem_padrao
+            || '🥊 *PRO COMBATE — Sentimos sua falta nos treinos!*\n\nOlá, *{nome}*!\nNotamos que você está há *{dias_sem_treinar} dias* ({faltas} aulas seguidas) sem treinar.\nEstá tudo bem? Conte com nossa equipe para retomar seus treinos!\n\nAcesse seu portal: {link}';
+
+        const previewMsg = rawTpl
+            .split('{nome}').join(primeiroNome)
+            .split('{faltas}').join(String(Number(aluno.faltas_consecutivas || 0)))
+            .split('{dias_sem_treinar}').join(String(Number(aluno.dias_sem_treinar || 0)))
+            .split('{ultimo_checkin}').join(aluno.ultimo_checkin_data ? UI.formatDate(aluno.ultimo_checkin_data) : 'Sem registro');
+
+        const textoEl = document.getElementById('msg-falta-texto');
+        if (textoEl) textoEl.value = previewMsg;
+
+        const digits = String(aluno.telefone_whatsapp || '').replace(/\D/g, '');
+        const waDigits = digits.length >= 10
+            ? ((digits.length === 10 || digits.length === 11) && !digits.startsWith('55') ? `55${digits}` : digits)
+            : '';
+        const waWebEl = document.getElementById('msg-falta-wa-web');
+        if (waWebEl) {
+            const rawWaUrl = waDigits ? `https://wa.me/${waDigits}?text=${encodeURIComponent(previewMsg)}` : '';
+            const safeUrl = rawWaUrl ? UI.sanitizeUrl(rawWaUrl) : '';
+            if (safeUrl) {
+                waWebEl.href = safeUrl;
+                waWebEl.style.display = 'inline-flex';
+            } else {
+                waWebEl.style.display = 'none';
+            }
+        }
+
+        UI.openModal('modal-checkin-msg-falta');
+    },
+
+    async submitMensagemFalta(e) {
+        e.preventDefault();
+        const alunoId = Number(document.getElementById('msg-falta-aluno-id')?.value);
+        const enviar_whatsapp = document.getElementById('msg-falta-wa')?.checked === true;
+        const enviar_email = document.getElementById('msg-falta-email')?.checked === true;
+        const incluir_link = document.getElementById('msg-falta-link')?.checked !== false;
+        const titulo = (document.getElementById('msg-falta-titulo')?.value || '').trim();
+        const mensagem = (document.getElementById('msg-falta-texto')?.value || '').trim();
+
+        if (!alunoId || !mensagem) {
+            UI.showToast('Preencha a mensagem antes de enviar.', 'warning');
+            return;
+        }
+        if (!enviar_whatsapp && !enviar_email) {
+            UI.showToast('Selecione WhatsApp e/ou E-mail.', 'warning');
+            return;
+        }
+
+        const aluno = (this.faltasData || []).find(a => Number(a.id) === alunoId);
+        const btn = document.getElementById('btn-enviar-msg-falta');
+        if (btn) {
+            btn.disabled = true;
+            btn.textContent = 'Enviando...';
+        }
+
+        try {
+            const res = await API.post(`/checkins/faltas-consecutivas/${alunoId}/notificar`, {
+                enviar_whatsapp,
+                enviar_email,
+                incluir_link,
+                titulo,
+                mensagem,
+                faltas: aluno?.faltas_consecutivas || 0,
+                dias_sem_treinar: aluno?.dias_sem_treinar || 0,
+                ultimo_checkin: aluno?.ultimo_checkin_data || 'Sem registro'
+            });
+            UI.showToast(res.message || 'Mensagem enviada com sucesso!', 'success');
+            UI.closeModal('modal-checkin-msg-falta');
+        } catch (err) {
+            UI.showToast(err.message || 'Erro ao enviar mensagem de ausência.', 'error');
+        } finally {
+            if (btn) {
+                btn.disabled = false;
+                btn.textContent = 'Enviar Agora';
+            }
         }
     }
 };

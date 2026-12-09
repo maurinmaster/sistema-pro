@@ -7,6 +7,7 @@ const whatsappService = require('../services/whatsappService');
 const { whatsappBulkQueueService } = require('../services/whatsappBulkQueueService');
 const notificationConfigService = require('../services/notificationConfigService');
 const messageLogService = require('../services/messageLogService');
+const absenceTrackingService = require('../services/absenceTrackingService');
 const { authenticateToken, authorizeRoles } = require('../middlewares/auth');
 
 // Todas as rotas de configuração e disparo manual nesta página exigem perfil admin
@@ -185,7 +186,7 @@ router.post('/enviar-manual', async (req, res) => {
         const titulo = typeof req.body?.titulo === 'string' ? req.body.titulo.trim() : '';
         const mensagem = typeof req.body?.mensagem === 'string' ? req.body.mensagem.trim() : '';
 
-        if (!['todos_alunos', 'aluno', 'admin'].includes(destinoTipo)) {
+        if (!['todos_alunos', 'alunos_ativos', 'alunos_inativos', 'todos_alunos_geral', 'aluno', 'admin'].includes(destinoTipo)) {
             return res.status(400).json({ success: false, error: 'Tipo de destinatário inválido.' });
         }
         if (!enviarWhatsapp && !enviarEmail) {
@@ -292,11 +293,25 @@ router.post('/enviar-manual', async (req, res) => {
                 else emailStats.falhas = 1;
             }
         } else {
-            // todos_alunos
+            // Disparo em massa filtrado por status (ativos, inativos ou todos)
             await whatsappService.ensureWhatsAppColumn();
+            let whereStatusSql = "status = 'ativo' AND deleted_at IS NULL";
+            if (destinoTipo === 'alunos_inativos') {
+                whereStatusSql = "status = 'inativo' AND deleted_at IS NULL";
+            } else if (destinoTipo === 'todos_alunos_geral') {
+                whereStatusSql = 'deleted_at IS NULL';
+            }
+
             const [alunos] = await pool.query(
-                "SELECT id, nome_completo, email, telefone_whatsapp, COALESCE(receber_whatsapp, 1) AS receber_whatsapp FROM alunos WHERE status = 'ativo' AND deleted_at IS NULL"
+                `SELECT id, nome_completo, email, telefone_whatsapp, COALESCE(receber_whatsapp, 1) AS receber_whatsapp FROM alunos WHERE ${whereStatusSql}`
             );
+
+            if (alunos.length === 0) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Nenhum aluno encontrado para o filtro selecionado.'
+                });
+            }
 
             if (enviarWhatsapp) {
                 if (whatsappService.status !== 'connected' || !whatsappService.sock) {
@@ -349,7 +364,7 @@ router.post('/enviar-manual', async (req, res) => {
                 }
             }
 
-            if (publicarNoPortal) {
+            if (publicarNoPortal && destinoTipo !== 'alunos_inativos') {
                 try {
                     const portalDesc = notificationConfigService.stripWhatsAppFormatting(
                         notificationConfigService.renderTemplate(mensagem, { nome: 'Atleta' }, { includeLink, portalUrl })
@@ -666,6 +681,36 @@ router.post('/pendentes/:usuarioId/ativar', async (req, res) => {
         res.status(500).json({ success: false, error: 'Erro interno ao ativar cadastro.' });
     } finally {
         conn.release();
+    }
+});
+
+// POST /api/mensagens-config/faltas-automaticas/executar - Executa imediatamente a varredura de faltas consecutivas
+router.post('/faltas-automaticas/executar', async (req, res) => {
+    try {
+        const result = await absenceTrackingService.runAutomaticAbsenceAlerts(pool, { force: true });
+        if (result.skipped && result.reason === 'disabled') {
+            return res.status(400).json({
+                success: false,
+                error: 'Ative o serviço "Alerta Automático de Faltas Consecutivas" e clique em Salvar Configurações antes de executar.'
+            });
+        }
+        if (result.skipped && result.reason === 'no_channels') {
+            return res.status(400).json({
+                success: false,
+                error: 'Marque pelo menos um canal de envio (WhatsApp ou E-mail) no Alerta Automático de Faltas.'
+            });
+        }
+
+        res.json({
+            success: true,
+            message: result.notified > 0
+                ? `${result.notified} alerta(s) automático(s) de falta enviado(s) com sucesso!`
+                : `Verificação concluída (${result.checked} analisados, ${result.eligible} elegíveis >= ${result.dias_sem_treino} dias, 0 novos envios fora do intervalo de reenvio).`,
+            data: result
+        });
+    } catch (err) {
+        console.error('[MensagensConfig] Erro ao executar alerta automático de faltas:', err);
+        res.status(500).json({ success: false, error: 'Erro interno ao executar alerta automático de faltas.' });
     }
 });
 

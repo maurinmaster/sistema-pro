@@ -312,6 +312,9 @@ if (process.env.NODE_ENV !== 'test') {
 
         guiaInterativoConfigService.ensureTables().catch(() => {});
         arenaCombatService.ensureTables().catch(() => {});
+
+        const absenceTrackingService = require('./services/absenceTrackingService');
+        absenceTrackingService.startAbsenceAlertScheduler(pool);
     }, 1500);
     if (typeof bootstrapTimer.unref === 'function') {
         bootstrapTimer.unref();

@@ -4,6 +4,10 @@ const pool = require('../db/connection');
 const { authenticateToken, authorizeRoles } = require('../middlewares/auth');
 const { evaluateCheckinEligibility } = require('../services/domainRules');
 const checkinSmartService = require('../services/checkinSmartService');
+const absenceTrackingService = require('../services/absenceTrackingService');
+const notificationConfigService = require('../services/notificationConfigService');
+const whatsappService = require('../services/whatsappService');
+const emailService = require('../services/emailService');
 
 const ALLOWED_METHODS = new Set(['app_aluno', 'manual_professor', 'reconhecimento_facial']);
 let checkinsAvulsoColEnsured = false;
@@ -915,6 +919,178 @@ router.delete('/turmas/:id', authenticateToken, authorizeRoles('admin', 'profess
     } catch (err) {
         console.error('Erro ao remover turma:', err);
         res.status(500).json({ success: false, error: 'Erro interno ao remover turma.' });
+    }
+});
+
+// GET /api/checkins/faltas-consecutivas - Ranking de alunos com mais faltas em sequência
+router.get('/faltas-consecutivas', authenticateToken, authorizeRoles('admin', 'professor', 'recepcao'), async (req, res) => {
+    try {
+        const statusParam = typeof req.query.status === 'string' ? req.query.status.trim().toLowerCase() : 'ativo';
+        const minFaltas = Number.isFinite(Number(req.query.min_faltas))
+            ? Math.max(0, parseInt(String(req.query.min_faltas), 10))
+            : 0;
+        const busca = typeof req.query.busca === 'string' ? req.query.busca.trim() : '';
+
+        const nowBr = checkinSmartService.getBrazilNowParts();
+        const { students, turmas, status } = await absenceTrackingService.fetchStudentsForAbsenceReport(pool, {
+            status: statusParam
+        });
+        const ranking = absenceTrackingService.buildAbsenceRanking(students, turmas, {
+            hojeIso: nowBr.dateIso,
+            minFaltas,
+            busca
+        });
+
+        const config = await notificationConfigService.getConfig().catch(() => null);
+        const autoRule = config?.regras?.alerta_faltas_consecutivas || {};
+
+        const criticos = ranking.filter(r => r.nivel_risco === 'critico').length;
+        const emAlerta = ranking.filter(r => ['critico', 'alerta'].includes(r.nivel_risco)).length;
+        const somaFaltas = ranking.reduce((acc, r) => acc + Number(r.faltas_consecutivas || 0), 0);
+
+        res.json({
+            success: true,
+            status_filtro: status,
+            data_referencia: nowBr.dateIso,
+            count: ranking.length,
+            data: ranking,
+            resumo: {
+                total: ranking.length,
+                criticos,
+                em_alerta: emAlerta,
+                media_faltas: ranking.length > 0 ? Number((somaFaltas / ranking.length).toFixed(1)) : 0,
+                alerta_automatico: {
+                    ativo: Boolean(autoRule.ativo),
+                    dias_sem_treino: Number(autoRule.dias_sem_treino || 7),
+                    intervalo_reenvio_dias: Number(autoRule.intervalo_reenvio_dias || 7),
+                    mensagem_padrao: autoRule.mensagem_aluno || ''
+                }
+            }
+        });
+    } catch (err) {
+        console.error('[Checkins] Erro ao consultar faltas consecutivas:', err);
+        res.status(500).json({ success: false, error: 'Erro interno ao consultar faltas em sequência.' });
+    }
+});
+
+// POST /api/checkins/faltas-consecutivas/:alunoId/notificar - Envia mensagem direta de ausência para um aluno
+router.post('/faltas-consecutivas/:alunoId/notificar', authenticateToken, authorizeRoles('admin', 'professor', 'recepcao'), async (req, res) => {
+    const alunoId = parseInt(req.params.alunoId, 10);
+    if (!Number.isInteger(alunoId) || alunoId <= 0) {
+        return res.status(400).json({ success: false, error: 'ID do aluno inválido.' });
+    }
+
+    const enviarWhatsapp = req.body?.enviar_whatsapp !== false;
+    const enviarEmail = Boolean(req.body?.enviar_email);
+    const incluirLink = req.body?.incluir_link !== false;
+    const titulo = typeof req.body?.titulo === 'string' && req.body.titulo.trim()
+        ? req.body.titulo.trim().slice(0, 120)
+        : 'Sentimos sua falta nos treinos!';
+    const rawMensagem = typeof req.body?.mensagem === 'string' ? req.body.mensagem.trim() : '';
+
+    if (!enviarWhatsapp && !enviarEmail) {
+        return res.status(400).json({ success: false, error: 'Selecione pelo menos um canal (WhatsApp ou E-mail).' });
+    }
+    if (!rawMensagem || rawMensagem.length > 1500) {
+        return res.status(400).json({ success: false, error: 'Informe uma mensagem válida (até 1500 caracteres).' });
+    }
+
+    try {
+        await whatsappService.ensureWhatsAppColumn().catch(() => {});
+        const [rows] = await pool.query(
+            `SELECT id, nome_completo, email, telefone_whatsapp, COALESCE(receber_whatsapp, 1) AS receber_whatsapp
+             FROM alunos
+             WHERE id = ? AND deleted_at IS NULL
+             LIMIT 1`,
+            [alunoId]
+        );
+
+        if (rows.length === 0) {
+            return res.status(404).json({ success: false, error: 'Aluno não encontrado.' });
+        }
+
+        const aluno = rows[0];
+        const primeiroNome = String(aluno.nome_completo || '').trim().split(/\s+/)[0] || 'Atleta';
+        const config = await notificationConfigService.getConfig().catch(() => ({ portal_url: 'https://gestor.procombate.com' }));
+        const portalUrl = config?.portal_url || 'https://gestor.procombate.com';
+
+        const rendered = notificationConfigService.renderTemplate(
+            rawMensagem,
+            {
+                nome: primeiroNome,
+                nome_completo: aluno.nome_completo,
+                email: aluno.email || '',
+                telefone: aluno.telefone_whatsapp || '',
+                faltas: req.body?.faltas !== undefined ? String(req.body.faltas) : '',
+                dias_sem_treinar: req.body?.dias_sem_treinar !== undefined ? String(req.body.dias_sem_treinar) : '',
+                ultimo_checkin: req.body?.ultimo_checkin ? String(req.body.ultimo_checkin) : ''
+            },
+            { includeLink: incluirLink, portalUrl }
+        );
+
+        const waResult = { enviado: false, ignorado: false, erro: null };
+        const emailResult = { enviado: false, erro: null };
+
+        if (enviarWhatsapp) {
+            if (aluno.receber_whatsapp === 0) {
+                waResult.ignorado = true;
+                waResult.erro = 'Aluno optou por não receber WhatsApp.';
+            } else {
+                const waRes = await whatsappService.sendTextMessage(
+                    aluno.telefone_whatsapp,
+                    rendered,
+                    'alerta_falta_manual',
+                    { simulateTyping: true }
+                );
+                if (waRes?.success) waResult.enviado = true;
+                else if (waRes?.skipped) {
+                    waResult.ignorado = true;
+                    waResult.erro = waRes.reason || 'WhatsApp indisponível.';
+                } else {
+                    waResult.erro = waRes?.error || 'Falha ao enviar WhatsApp.';
+                }
+            }
+        }
+
+        if (enviarEmail) {
+            if (!aluno.email || !String(aluno.email).includes('@')) {
+                emailResult.erro = 'Aluno não possui e-mail válido cadastrado.';
+            } else {
+                const mailRes = await emailService.sendNotificationEmail({
+                    toEmail: aluno.email,
+                    nomeDestinatario: aluno.nome_completo,
+                    badgeText: 'FREQUÊNCIA',
+                    titulo,
+                    assunto: `${titulo} — PRO COMBATE`,
+                    mensagem: notificationConfigService.stripWhatsAppFormatting(rendered),
+                    ctaLabel: incluirLink ? 'Acessar gestor.procombate.com' : '',
+                    ctaUrl: incluirLink ? portalUrl : ''
+                });
+                if (mailRes?.success || mailRes?.sent) emailResult.enviado = true;
+                else emailResult.erro = mailRes?.error || 'Falha no envio do e-mail.';
+            }
+        }
+
+        const partes = [];
+        if (enviarWhatsapp) {
+            partes.push(waResult.enviado ? 'WhatsApp enviado' : `WhatsApp não enviado (${waResult.erro || 'indisponível'})`);
+        }
+        if (enviarEmail) {
+            partes.push(emailResult.enviado ? 'E-mail enviado' : `E-mail não enviado (${emailResult.erro || 'indisponível'})`);
+        }
+
+        res.json({
+            success: true,
+            message: `Notificação processada para ${aluno.nome_completo}: ${partes.join(' | ')}.`,
+            data: {
+                aluno_id: alunoId,
+                whatsapp: waResult,
+                email: emailResult
+            }
+        });
+    } catch (err) {
+        console.error('[Checkins] Erro ao notificar ausência:', err);
+        res.status(500).json({ success: false, error: 'Erro interno ao enviar mensagem de ausência.' });
     }
 });
 

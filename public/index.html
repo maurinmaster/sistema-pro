@@ -513,7 +513,30 @@
                 <!-- SEÇÃO 3: CONTROLE DE PRESENÇAS / CHECK-IN  -->
                 <!-- ========================================== -->
                 <section class="view-section" id="view-checkins">
-                    <div class="checkin-smart-toolbar">
+                    <div class="financeiro-tabs-nav" style="margin-bottom: 18px;">
+                        <button type="button" class="financeiro-tab-btn active" id="btn-tab-checkin-chamada"
+                            data-checkin-tab="chamada">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M9 11l3 3L22 4" />
+                                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+                            </svg>
+                            <span>Chamada Inteligente</span>
+                        </button>
+                        <button type="button" class="financeiro-tab-btn" id="btn-tab-checkin-faltas"
+                            data-checkin-tab="faltas">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                                <line x1="12" y1="9" x2="12" y2="13" />
+                                <line x1="12" y1="17" x2="12.01" y2="17" />
+                            </svg>
+                            <span>Faltas em Sequência</span>
+                            <span id="badge-checkin-faltas-alerta"
+                                style="display: none; background: #ef4444; color: #fff; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; margin-left: 6px;">0</span>
+                        </button>
+                    </div>
+
+                    <div id="checkin-tab-chamada">
+                        <div class="checkin-smart-toolbar">
                         <div class="checkin-smart-title-wrap">
                             <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
                                 <h3 style="font-family: var(--font-heading); font-size: 18px; margin: 0;">Chamada
@@ -579,6 +602,83 @@
                         </div>
                         <div class="checkin-photo-grid" id="checkin-registered-grid">
                             <div class="checkin-grid-empty">Nenhum check-in registrado na data selecionada.</div>
+                        </div>
+                    </div>
+                    </div>
+
+                    <!-- SUBMENU: FALTAS EM SEQUÊNCIA -->
+                    <div id="checkin-tab-faltas" style="display: none;">
+                        <div class="checkin-smart-toolbar" style="margin-bottom: 16px;">
+                            <div class="checkin-smart-title-wrap">
+                                <h3 style="font-family: var(--font-heading); font-size: 18px; margin: 0;">
+                                    Faltas em Sequência &amp; Retenção de Alunos
+                                </h3>
+                                <p style="font-size: 12px; color: var(--text-muted); margin: 3px 0 0 0;">
+                                    Sempre ordenado dos alunos com <strong>mais faltas consecutivas</strong> para o topo • Clique na linha para abrir o Dossiê 360°
+                                </p>
+                            </div>
+                            <div class="checkin-toolbar-actions">
+                                <input type="text" id="faltas-search-input" class="form-input"
+                                    placeholder="Buscar aluno ou modalidade..." style="min-width: 190px;">
+                                <select id="faltas-status-filter" class="form-select" style="width: auto;">
+                                    <option value="ativo" selected>Alunos Ativos</option>
+                                    <option value="inativo">Alunos Inativos</option>
+                                    <option value="todos">Todos os Alunos</option>
+                                </select>
+                                <select id="faltas-min-filter" class="form-select" style="width: auto;">
+                                    <option value="0" selected>Todas (mais faltas primeiro)</option>
+                                    <option value="3">3+ faltas seguidas</option>
+                                    <option value="5">5+ faltas seguidas</option>
+                                    <option value="7">7+ faltas seguidas</option>
+                                    <option value="10">10+ faltas seguidas</option>
+                                </select>
+                                <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-faltas">
+                                    ↻ Atualizar
+                                </button>
+                            </div>
+                        </div>
+
+                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px;">
+                            <div class="card" style="padding: 14px 16px;">
+                                <div style="font-size: 11px; color: var(--text-muted); text-transform: uppercase;">Alunos Listados</div>
+                                <div id="faltas-kpi-total" style="font-size: 22px; font-weight: 800; color: #fff; margin-top: 4px;">0</div>
+                            </div>
+                            <div class="card" style="padding: 14px 16px; border-color: rgba(239, 68, 68, 0.35);">
+                                <div style="font-size: 11px; color: #fca5a5; text-transform: uppercase;">Risco Crítico (10+ faltas / 15+ dias)</div>
+                                <div id="faltas-kpi-criticos" style="font-size: 22px; font-weight: 800; color: #ef4444; margin-top: 4px;">0</div>
+                            </div>
+                            <div class="card" style="padding: 14px 16px; border-color: rgba(245, 158, 11, 0.35);">
+                                <div style="font-size: 11px; color: #fcd34d; text-transform: uppercase;">Em Alerta (5+ faltas / 7+ dias)</div>
+                                <div id="faltas-kpi-alerta" style="font-size: 22px; font-weight: 800; color: #f59e0b; margin-top: 4px;">0</div>
+                            </div>
+                            <div class="card" style="padding: 14px 16px;">
+                                <div style="font-size: 11px; color: var(--text-muted); text-transform: uppercase;">Mensagem Automática de Faltas</div>
+                                <div id="faltas-kpi-auto-status" style="font-size: 13px; font-weight: 700; color: #94a3b8; margin-top: 6px;">Carregando...</div>
+                            </div>
+                        </div>
+
+                        <div class="card" style="padding: 0; overflow: hidden;">
+                            <div class="table-responsive">
+                                <table class="data-table" id="tabela-faltas-consecutivas" style="width: 100%; border-collapse: collapse;">
+                                    <thead>
+                                        <tr>
+                                            <th>Aluno</th>
+                                            <th>Faltas em Sequência</th>
+                                            <th>Dias sem Treinar</th>
+                                            <th>Último Check-in</th>
+                                            <th>Contato</th>
+                                            <th style="text-align: right;">Ação</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="faltas-table-body">
+                                        <tr>
+                                            <td colspan="6" style="text-align: center; padding: 28px; color: var(--text-muted);">
+                                                Selecione a aba para carregar o ranking de faltas...
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
                         </div>
                     </div>
                 </section>
@@ -1815,10 +1915,14 @@
                                     <div class="form-group" style="margin: 0;">
                                         <label class="form-label" for="msg-manual-destino">Destinatário</label>
                                         <select id="msg-manual-destino" class="form-select">
-                                            <option value="todos_alunos">Todos os Alunos Ativos</option>
-                                            <option value="aluno">Um Aluno Específico</option>
+                                            <option value="alunos_ativos">Somente Alunos Ativos</option>
+                                            <option value="alunos_inativos">Somente Alunos Inativos</option>
+                                            <option value="todos_alunos_geral">Todos os Alunos (Ativos e Inativos)</option>
+                                            <option value="aluno">Um Aluno Específico (Ativo ou Inativo)</option>
                                             <option value="admin">Administrador(es) Configurados</option>
                                         </select>
+                                        <span id="msg-manual-destino-count"
+                                            style="font-size: 11px; color: var(--text-muted); display: block; margin-top: 4px;"></span>
                                     </div>
                                     <div class="form-group" id="msg-manual-aluno-wrap"
                                         style="margin: 0; display: none;">
@@ -5317,14 +5421,14 @@
     <script src="/js/aluno-detalhes.js?v=3.2"></script>
     <script src="/js/alunos.js?v=6.2"></script>
     <script src="/js/dashboard.js?v=1.6"></script>
-    <script src="/js/checkins.js?v=2.3"></script>
+    <script src="/js/checkins.js?v=2.4"></script>
     <script src="/js/graduacoes.js?v=1.1"></script>
     <script src="/js/planos.js?v=5.2"></script>
     <script src="/js/wiki.js?v=5.0"></script>
     <script src="/js/arena-admin.js?v=1.1"></script>
     <script src="/js/missoes.js?v=1.1"></script>
     <script src="/js/exames.js?v=4.3"></script>
-    <script src="/js/mensagens-config.js?v=1.5"></script>
+    <script src="/js/mensagens-config.js?v=1.6"></script>
     <script src="/js/equipe.js?v=1.1"></script>
     <script src="/js/app.js?v=4.5"></script>
 </body>

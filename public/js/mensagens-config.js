@@ -73,6 +73,12 @@ const MensagensConfigModule = {
                 if (e.target.type === 'checkbox') {
                     this.config.regras[key][field] = e.target.checked;
                     this.updateServiceCardPreview(key);
+                } else if (e.target.type === 'number') {
+                    const min = Number(e.target.min || 1);
+                    const max = Number(e.target.max || 90);
+                    const val = Math.min(max, Math.max(min, parseInt(e.target.value, 10) || min));
+                    e.target.value = String(val);
+                    this.config.regras[key][field] = val;
                 }
             });
 
@@ -80,11 +86,24 @@ const MensagensConfigModule = {
                 const key = e.target.getAttribute('data-event-key');
                 const field = e.target.getAttribute('data-field');
                 if (!key || !field || !this.config?.regras?.[key]) return;
+                if (e.target.type === 'number') {
+                    const parsed = parseInt(e.target.value, 10);
+                    if (!Number.isNaN(parsed) && parsed > 0) {
+                        this.config.regras[key][field] = parsed;
+                    }
+                    return;
+                }
                 this.config.regras[key][field] = e.target.value;
                 this.updateServiceCardPreview(key);
             });
 
             listEl.addEventListener('click', (e) => {
+                const runAbsenceBtn = e.target.closest('[data-run-absence-check]');
+                if (runAbsenceBtn) {
+                    this.runAutomaticAbsenceCheck(runAbsenceBtn);
+                    return;
+                }
+
                 const varBtn = e.target.closest('[data-insert-var]');
                 if (varBtn) {
                     const key = varBtn.getAttribute('data-event-key');
@@ -116,7 +135,10 @@ const MensagensConfigModule = {
             const alunoWrap = document.getElementById('msg-manual-aluno-wrap');
             const portalWrap = document.getElementById('msg-manual-portal-wrap');
             if (alunoWrap) alunoWrap.style.display = val === 'aluno' ? 'block' : 'none';
-            if (portalWrap) portalWrap.style.display = val === 'todos_alunos' ? 'flex' : 'none';
+            if (portalWrap) {
+                portalWrap.style.display = ['todos_alunos', 'alunos_ativos', 'todos_alunos_geral'].includes(val) ? 'flex' : 'none';
+            }
+            this.updateManualDestinoCount();
             this.updateAntiBanVisibility();
         });
         document.getElementById('msg-manual-wa')?.addEventListener('change', () => this.updateAntiBanVisibility());
@@ -353,7 +375,10 @@ const MensagensConfigModule = {
             conquista: '🥊 Primeira Luta',
             categoria: 'Lutas',
             descricao: 'Realizou sua primeira luta oficial representando a equipe.',
-            professor: 'Prof. Mauro'
+            professor: 'Prof. Mauro',
+            faltas: '6',
+            dias_sem_treinar: '10',
+            ultimo_checkin: '28/11/2026'
         };
 
         let text = String(template || '');
@@ -485,6 +510,30 @@ const MensagensConfigModule = {
                 </div>
             ` : '';
 
+            const schedulePanelHtml = ev.supportsScheduleConfig ? `
+                <div style="background: rgba(249, 115, 22, 0.08); border: 1px solid rgba(249, 115, 22, 0.32); border-radius: 10px; padding: 14px; margin-bottom: 12px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+                        <label style="display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 700; color: #ffffff; cursor: pointer;">
+                            <input type="checkbox" data-event-key="${keySafe}" data-field="ativo" ${rule.ativo ? 'checked' : ''} style="width: 17px; height: 17px; accent-color: #f97316;">
+                            <span>Ativar envio automático por dias sem treinar</span>
+                        </label>
+                        <button type="button" class="btn btn-secondary btn-sm" data-run-absence-check="1" style="border-color: rgba(56, 189, 248, 0.4); color: #38bdf8;">
+                            ▶ Executar Verificação Agora
+                        </button>
+                    </div>
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-top: 12px;">
+                        <div class="form-group" style="margin: 0;">
+                            <label style="font-size: 12px; color: #cbd5e1; font-weight: 600;">Enviar após quantos dias sem treinar?</label>
+                            <input type="number" class="form-input" min="1" max="90" data-event-key="${keySafe}" data-field="dias_sem_treino" value="${Number(rule.dias_sem_treino || 7)}">
+                        </div>
+                        <div class="form-group" style="margin: 0;">
+                            <label style="font-size: 12px; color: #cbd5e1; font-weight: 600;">Intervalo mínimo para reenvio (dias)</label>
+                            <input type="number" class="form-input" min="1" max="60" data-event-key="${keySafe}" data-field="intervalo_reenvio_dias" value="${Number(rule.intervalo_reenvio_dias || 7)}">
+                        </div>
+                    </div>
+                </div>
+            ` : '';
+
             return `
                 <div class="card" style="padding: 18px;">
                     <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px;">
@@ -506,6 +555,8 @@ const MensagensConfigModule = {
                             </button>
                         </div>
                     </div>
+
+                    ${schedulePanelHtml}
 
                     <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 12px;">
                         <span style="font-size: 11px; color: var(--text-muted);">Variáveis disponíveis (clique para inserir):</span>
@@ -616,20 +667,64 @@ const MensagensConfigModule = {
         previewEl.textContent = this.renderSamplePreview(texto, incluirLink);
     },
 
+    async runAutomaticAbsenceCheck(btn = null) {
+        const originalText = btn ? btn.textContent : '▶ Executar Verificação Agora';
+        if (btn) {
+            btn.disabled = true;
+            btn.textContent = 'Verificando...';
+        }
+        try {
+            await this.saveConfig();
+            const res = await API.post('/mensagens-config/faltas-automaticas/executar', {});
+            UI.showToast(res.message || 'Verificação automática concluída!', 'success');
+        } catch (err) {
+            UI.showToast(err.message || 'Erro ao executar verificação de faltas.', 'error');
+        } finally {
+            if (btn) {
+                btn.disabled = false;
+                btn.textContent = originalText;
+            }
+        }
+    },
+
+    isBulkDestino(val) {
+        return ['todos_alunos', 'alunos_ativos', 'alunos_inativos', 'todos_alunos_geral'].includes(val);
+    },
+
+    updateManualDestinoCount() {
+        const countEl = document.getElementById('msg-manual-destino-count');
+        const destino = document.getElementById('msg-manual-destino')?.value || 'alunos_ativos';
+        if (!countEl || !this.manualAlunosCounts) return;
+
+        const c = this.manualAlunosCounts;
+        if (destino === 'alunos_ativos' || destino === 'todos_alunos') {
+            countEl.textContent = `Destinatários estimados: ${c.ativos} aluno(s) ativo(s).`;
+        } else if (destino === 'alunos_inativos') {
+            countEl.textContent = `Destinatários estimados: ${c.inativos} aluno(s) inativo(s).`;
+        } else if (destino === 'todos_alunos_geral') {
+            countEl.textContent = `Destinatários estimados: ${c.total} aluno(s) (${c.ativos} ativos + ${c.inativos} inativos).`;
+        } else {
+            countEl.textContent = '';
+        }
+    },
+
     async loadManualAlunos() {
         const select = document.getElementById('msg-manual-aluno-id');
         if (!select) return;
 
         try {
-            let lista = (window.AlunosModule && Array.isArray(AlunosModule.alunosData) && AlunosModule.alunosData.length > 0)
-                ? AlunosModule.alunosData
-                : [];
-            if (lista.length === 0) {
-                const res = await API.get('/alunos?status=ativo');
-                if (res?.success && Array.isArray(res.data)) {
-                    lista = res.data;
-                }
+            let lista = [];
+            const res = await API.get('/alunos');
+            if (res?.success && Array.isArray(res.data)) {
+                lista = res.data;
+            } else if (window.AlunosModule && Array.isArray(AlunosModule.alunosData) && AlunosModule.alunosData.length > 0) {
+                lista = AlunosModule.alunosData;
             }
+
+            const ativos = lista.filter(a => String(a?.status || '').toLowerCase() === 'ativo').length;
+            const inativos = lista.filter(a => String(a?.status || '').toLowerCase() === 'inativo').length;
+            this.manualAlunosCounts = { ativos, inativos, total: lista.length };
+            this.updateManualDestinoCount();
 
             select.innerHTML = `<option value="">-- Selecione um aluno --</option>`;
             const ordenados = [...lista]
@@ -639,8 +734,9 @@ const MensagensConfigModule = {
             for (const aluno of ordenados) {
                 const opt = document.createElement('option');
                 opt.value = String(aluno.id);
+                const statusTag = String(aluno.status || 'ativo').toUpperCase();
                 const contato = aluno.telefone_whatsapp || aluno.email || 'sem contato';
-                opt.textContent = `${aluno.nome_completo} (${contato})`;
+                opt.textContent = `${aluno.nome_completo} [${statusTag}] (${contato})`;
                 select.appendChild(opt);
             }
         } catch (err) {
@@ -651,9 +747,9 @@ const MensagensConfigModule = {
     updateAntiBanVisibility() {
         const box = document.getElementById('msg-manual-antiban-box');
         if (!box) return;
-        const destino = document.getElementById('msg-manual-destino')?.value || 'todos_alunos';
+        const destino = document.getElementById('msg-manual-destino')?.value || 'alunos_ativos';
         const waChecked = document.getElementById('msg-manual-wa')?.checked === true;
-        box.style.display = (destino === 'todos_alunos' && waChecked) ? 'block' : 'none';
+        box.style.display = (this.isBulkDestino(destino) && waChecked) ? 'block' : 'none';
     },
 
     stopWaQueuePolling() {
@@ -817,7 +913,7 @@ const MensagensConfigModule = {
 
     async submitManualMessage() {
         const btn = document.getElementById('btn-enviar-msg-manual');
-        const destinoTipo = document.getElementById('msg-manual-destino')?.value || 'todos_alunos';
+        const destinoTipo = document.getElementById('msg-manual-destino')?.value || 'alunos_ativos';
         const alunoId = document.getElementById('msg-manual-aluno-id')?.value || '';
         const enviarWhatsapp = document.getElementById('msg-manual-wa')?.checked === true;
         const enviarEmail = document.getElementById('msg-manual-email')?.checked === true;
@@ -848,13 +944,14 @@ const MensagensConfigModule = {
         }
 
         try {
+            const isBulk = this.isBulkDestino(destinoTipo);
             const res = await API.post('/mensagens-config/enviar-manual', {
                 destino_tipo: destinoTipo,
                 aluno_id: destinoTipo === 'aluno' ? Number(alunoId) : null,
                 enviar_whatsapp: enviarWhatsapp,
                 enviar_email: enviarEmail,
                 incluir_link: incluirLink,
-                publicar_no_portal: destinoTipo === 'todos_alunos' && publicarNoPortal,
+                publicar_no_portal: ['todos_alunos', 'alunos_ativos', 'todos_alunos_geral'].includes(destinoTipo) && publicarNoPortal,
                 modo_envio: modoEnvio,
                 personalizar_saudacao: personalizarSaudacao,
                 apenas_horario_comercial: apenasHorarioComercial,
@@ -866,7 +963,7 @@ const MensagensConfigModule = {
                 throw new Error(res?.error || 'Falha ao enviar mensagem.');
             }
             UI.showToast(res.message || 'Mensagem enviada com sucesso!', 'success');
-            if (res.data?.whatsapp_queue || (destinoTipo === 'todos_alunos' && enviarWhatsapp)) {
+            if (res.data?.whatsapp_queue || (isBulk && enviarWhatsapp)) {
                 await this.loadWaQueueStatus(true);
             }
         } catch (err) {

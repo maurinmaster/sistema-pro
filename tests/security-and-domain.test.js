@@ -4314,7 +4314,7 @@ test('WhatsApp Envio em Massa Pausado (Anti-Bloqueio): Fila Sequencial, Pausa/Re
     assert.ok(indexHtml.includes('id="btn-wa-queue-pause"'));
     assert.ok(indexHtml.includes('id="btn-wa-queue-resume"'));
     assert.ok(indexHtml.includes('id="btn-wa-queue-cancel"'));
-    assert.ok(indexHtml.includes('mensagens-config.js?v=1.5'));
+    assert.ok(indexHtml.includes('mensagens-config.js?v=1.6'));
     assert.ok(msgJs.includes('loadWaQueueStatus'));
     assert.ok(BULK_PROFILES.seguro && BULK_PROFILES.ultra_seguro && BULK_PROFILES.moderado);
 });
@@ -4504,7 +4504,7 @@ test('Check-in Fora da Grade, Registro Avulso/Particular e Agrupamento Único de
     assert.ok(dashboardJsSrc.includes('is_avulso_agrupado'));
     assert.ok(indexHtmlSrc.includes('id="checkin-outside-schedule-alert"'));
     assert.ok(indexHtmlSrc.includes('id="checkin-tipo-avulso"'));
-    assert.ok(indexHtmlSrc.includes('checkins.js?v=2.3'));
+    assert.ok(indexHtmlSrc.includes('checkins.js?v=2.4'));
     assert.ok(indexHtmlSrc.includes('dashboard.js?v=1.6'));
 });
 
@@ -6567,6 +6567,358 @@ test('Regras de Domínio & Segurança da API: Deduplicação de notificações e
         asaasService.isConfigured = origIsConfigured;
         global.fetch = origFetch;
     }
+});
+
+test('Check-in & Mensagens Automáticas: Faltas em sequência (Dossiê 360), alerta por X dias e filtro Ativos/Inativos', async () => {
+    const jwt = require('jsonwebtoken');
+    const pool = require('../db/connection');
+    const absenceTrackingService = require('../services/absenceTrackingService');
+    const notificationConfigService = require('../services/notificationConfigService');
+    const whatsappService = require('../services/whatsappService');
+    const emailService = require('../services/emailService');
+    const { whatsappBulkQueueService } = require('../services/whatsappBulkQueueService');
+
+    // 1. Regras puras: cálculo de faltas consecutivas e ordenação decrescente (mais faltas no topo)
+    // Referência: Quinta 2026-12-10; turmas SEG,QUA,SEX
+    const turmasSample = [
+        { id: 1, modalidade_id: 2, dias_semana: 'SEG,QUA,SEX' }
+    ];
+    const ranking = absenceTrackingService.buildAbsenceRanking([
+        {
+            id: 1,
+            nome_completo: 'Aluno Presente Hoje',
+            status: 'ativo',
+            modalidade_id: 2,
+            modalidade_nome: 'Muay Thai',
+            ultimo_checkin_data: '2026-12-10',
+            data_cadastro: '2026-01-01',
+            total_checkins: 20
+        },
+        {
+            id: 2,
+            nome_completo: 'Aluno Muito Faltoso',
+            status: 'ativo',
+            modalidade_id: 2,
+            modalidade_nome: 'Muay Thai',
+            ultimo_checkin_data: '2026-11-25', // faltou SEX 27, SEG 30, QUA 02, SEX 04, SEG 07, QUA 09 = 6 faltas, 15 dias
+            data_cadastro: '2026-01-01',
+            total_checkins: 10
+        },
+        {
+            id: 3,
+            nome_completo: 'Aluno Médio Faltoso',
+            status: 'ativo',
+            modalidade_id: 2,
+            modalidade_nome: 'Muay Thai',
+            ultimo_checkin_data: '2026-12-04', // faltou SEG 07, QUA 09 = 2 faltas, 6 dias
+            data_cadastro: '2026-01-01',
+            total_checkins: 15
+        }
+    ], turmasSample, { hojeIso: '2026-12-10' });
+
+    assert.equal(ranking.length, 3);
+    assert.equal(ranking[0].id, 2);
+    assert.equal(ranking[0].faltas_consecutivas, 6);
+    assert.equal(ranking[0].dias_sem_treinar, 15);
+    assert.equal(ranking[0].nivel_risco, 'critico');
+    assert.equal(ranking[1].id, 3);
+    assert.equal(ranking[1].faltas_consecutivas, 2);
+    assert.equal(ranking[1].dias_sem_treinar, 6);
+    assert.equal(ranking[2].id, 1);
+    assert.equal(ranking[2].faltas_consecutivas, 0);
+
+    // 2. Testes de API, RBAC, notificação direta, alerta automático X dias e envio para Inativos
+    const origPoolQuery = pool.query;
+    const origGetConfig = notificationConfigService.getConfig.bind(notificationConfigService);
+    const origSaveConfig = notificationConfigService.saveConfig.bind(notificationConfigService);
+    const origDispatchEvent = notificationConfigService.dispatchEvent.bind(notificationConfigService);
+    const origSendWaText = whatsappService.sendTextMessage;
+    const origEnsureWaCol = whatsappService.ensureWhatsAppColumn;
+    const origSendNotifEmail = emailService.sendNotificationEmail;
+    const origSendBulkEmails = emailService.sendBulkNotificationEmails;
+    const origEnqueueCampaign = whatsappBulkQueueService.enqueueCampaign;
+    const origWaStatus = whatsappService.status;
+    const origWaSock = whatsappService.sock;
+
+    let savedConfig = {
+        ...notificationConfigService.buildDefaultConfig(),
+        regras: {
+            ...notificationConfigService.buildDefaultConfig().regras,
+            alerta_faltas_consecutivas: {
+                ...notificationConfigService.buildDefaultConfig().regras.alerta_faltas_consecutivas,
+                ativo: true,
+                dias_sem_treino: 5,
+                intervalo_reenvio_dias: 7,
+                aluno_whatsapp: true,
+                aluno_email: true
+            }
+        }
+    };
+
+    const dbAlunos = [
+        {
+            id: 10,
+            nome_completo: 'Aluno Atrasado Ativo',
+            status: 'ativo',
+            foto_perfil_url: null,
+            telefone_whatsapp: '(11) 98888-1111',
+            email: 'atrasado@test.com',
+            receber_whatsapp: 1,
+            data_cadastro: '2026-01-01',
+            reativado_em: null,
+            modalidade_id: 2,
+            modalidade_nome: 'Muay Thai',
+            ultimo_checkin_data: '2026-01-10', // centenas de dias atrás -> elegível >= 5 dias
+            total_checkins: 5
+        },
+        {
+            id: 11,
+            nome_completo: 'Aluno Recente Ativo',
+            status: 'ativo',
+            foto_perfil_url: null,
+            telefone_whatsapp: '(11) 97777-2222',
+            email: 'recente@test.com',
+            receber_whatsapp: 1,
+            data_cadastro: new Date().toISOString().slice(0, 10),
+            reativado_em: null,
+            modalidade_id: 2,
+            modalidade_nome: 'Muay Thai',
+            ultimo_checkin_data: new Date().toISOString().slice(0, 10), // hoje -> 0 dias
+            total_checkins: 8
+        },
+        {
+            id: 12,
+            nome_completo: 'Aluno Inativo Teste',
+            status: 'inativo',
+            foto_perfil_url: null,
+            telefone_whatsapp: '(11) 96666-3333',
+            email: 'inativo@test.com',
+            receber_whatsapp: 1,
+            data_cadastro: '2026-01-01',
+            reativado_em: null,
+            modalidade_id: 2,
+            modalidade_nome: 'Muay Thai',
+            ultimo_checkin_data: '2026-01-05',
+            total_checkins: 2
+        }
+    ];
+
+    const sentAlertsLog = [];
+    const autoDispatched = [];
+    const manualWaCalls = [];
+    const manualEmailCalls = [];
+    const bulkQueriesCaptured = [];
+    const bulkQueueCalls = [];
+
+    notificationConfigService.getConfig = async () => savedConfig;
+    notificationConfigService.saveConfig = async (payload) => {
+        savedConfig = notificationConfigService.validateAndNormalizeConfig(payload, savedConfig);
+        return savedConfig;
+    };
+    notificationConfigService.dispatchEvent = async (eventKey, ctx = {}) => {
+        autoDispatched.push({ eventKey, alunoId: ctx.alunoId, variables: ctx.variables });
+        return { ok: true };
+    };
+
+    whatsappService.ensureWhatsAppColumn = async () => {};
+    whatsappService.status = 'connected';
+    whatsappService.sock = { mock: true };
+    whatsappService.sendTextMessage = async (phone, text, tipo) => {
+        manualWaCalls.push({ phone, text, tipo });
+        return { success: true };
+    };
+    emailService.sendNotificationEmail = async (opts) => {
+        manualEmailCalls.push(opts);
+        return { success: true };
+    };
+    emailService.sendBulkNotificationEmails = async (list) => ({
+        total_destinatarios: list.length,
+        enviados: list.length,
+        falhas: 0
+    });
+    whatsappBulkQueueService.enqueueCampaign = (opts) => {
+        bulkQueueCalls.push(opts);
+        return {
+            queued: true,
+            ignorados: 0,
+            campaign: { total_fila: opts.recipients.length, ignorados: 0, titulo: opts.titulo }
+        };
+    };
+
+    pool.query = async (sql, params = []) => {
+        const upper = String(sql).toUpperCase();
+        if (upper.includes('CREATE TABLE IF NOT EXISTS ALERTAS_FALTAS_ENVIADOS')) {
+            return [{}];
+        }
+        if (upper.includes('FROM ALUNOS A') && upper.includes('ULTIMO_CHECKIN_DATA')) {
+            let list = dbAlunos;
+            if (upper.includes("A.STATUS = 'ATIVO'")) list = dbAlunos.filter(a => a.status === 'ativo');
+            else if (upper.includes("A.STATUS = 'INATIVO'")) list = dbAlunos.filter(a => a.status === 'inativo');
+            return [list];
+        }
+        if (upper.includes('FROM TURMAS') && upper.includes('ATIVO = 1')) {
+            return [[{ id: 1, modalidade_id: 2, dias_semana: 'SEG,TER,QUA,QUI,SEX' }]];
+        }
+        if (upper.includes('SELECT DISTINCT ALUNO_ID FROM ALERTAS_FALTAS_ENVIADOS')) {
+            return [sentAlertsLog.map(id => ({ aluno_id: id }))];
+        }
+        if (upper.includes('INSERT INTO ALERTAS_FALTAS_ENVIADOS')) {
+            sentAlertsLog.push(Number(params[0]));
+            return [{ insertId: sentAlertsLog.length }];
+        }
+        if (upper.includes('FROM ALUNOS') && upper.includes('WHERE ID = ?')) {
+            const aid = Number(params[0]);
+            const found = dbAlunos.find(a => a.id === aid);
+            return [found ? [{ ...found }] : []];
+        }
+        if (upper.includes('FROM ALUNOS WHERE')) {
+            bulkQueriesCaptured.push(sql);
+            if (upper.includes("STATUS = 'INATIVO'")) {
+                return [dbAlunos.filter(a => a.status === 'inativo')];
+            }
+            if (upper.includes("STATUS = 'ATIVO'")) {
+                return [dbAlunos.filter(a => a.status === 'ativo')];
+            }
+            return [dbAlunos];
+        }
+        return [[]];
+    };
+
+    const secret = process.env.JWT_SECRET || 'test_secret';
+    const adminToken = jwt.sign({ id: 1, cargo: 'admin', nome: 'Admin' }, secret, { expiresIn: '1h' });
+    const profToken = jwt.sign({ id: 2, cargo: 'professor', nome: 'Prof' }, secret, { expiresIn: '1h' });
+    const alunoToken = jwt.sign({ id: 10, aluno_id: 10, cargo: 'aluno', nome: 'Aluno' }, secret, { expiresIn: '1h' });
+
+    const server = app.listen(0);
+    const { port } = server.address();
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+        // RBAC GET /api/checkins/faltas-consecutivas
+        assert.equal((await fetch(`${baseUrl}/api/checkins/faltas-consecutivas`)).status, 401);
+        assert.equal((await fetch(`${baseUrl}/api/checkins/faltas-consecutivas`, { headers: { Authorization: `Bearer ${alunoToken}` } })).status, 403);
+
+        const faltasRes = await fetch(`${baseUrl}/api/checkins/faltas-consecutivas?status=ativo`, {
+            headers: { Authorization: `Bearer ${profToken}` }
+        });
+        assert.equal(faltasRes.status, 200);
+        const faltasBody = await faltasRes.json();
+        assert.equal(faltasBody.success, true);
+        assert.equal(faltasBody.data.length, 2);
+        assert.equal(faltasBody.data[0].id, 10, 'Aluno com mais faltas deve vir sempre em primeiro');
+        assert.ok(faltasBody.data[0].faltas_consecutivas >= faltasBody.data[1].faltas_consecutivas);
+
+        // Envio direto de mensagem pela tela de Faltas em Sequência
+        assert.equal((await fetch(`${baseUrl}/api/checkins/faltas-consecutivas/10/notificar`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${alunoToken}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mensagem: 'Oi' })
+        })).status, 403);
+
+        const notifyRes = await fetch(`${baseUrl}/api/checkins/faltas-consecutivas/10/notificar`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                enviar_whatsapp: true,
+                enviar_email: true,
+                mensagem: 'Olá {nome}, sentimos sua falta ({faltas} faltas)!',
+                faltas: 12,
+                dias_sem_treinar: 20
+            })
+        });
+        assert.equal(notifyRes.status, 200);
+        assert.equal(manualWaCalls.length, 1);
+        assert.equal(manualEmailCalls.length, 1);
+        assert.ok(manualWaCalls[0].text.includes('12 faltas'));
+
+        // Envio em massa filtrado por status: alunos_inativos vs alunos_ativos vs todos_alunos_geral
+        const inativosRes = await fetch(`${baseUrl}/api/mensagens-config/enviar-manual`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                destino_tipo: 'alunos_inativos',
+                enviar_whatsapp: true,
+                enviar_email: true,
+                titulo: 'Volte a treinar!',
+                mensagem: 'Olá {nome}, queremos você de volta!'
+            })
+        });
+        assert.equal(inativosRes.status, 200);
+        const inativosBody = await inativosRes.json();
+        assert.equal(inativosBody.data.whatsapp.total_fila, 1);
+        assert.equal(bulkQueueCalls[0].recipients[0].id, 12);
+
+        const todosGeralRes = await fetch(`${baseUrl}/api/mensagens-config/enviar-manual`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                destino_tipo: 'todos_alunos_geral',
+                enviar_whatsapp: true,
+                enviar_email: false,
+                titulo: 'Aviso Geral',
+                mensagem: 'Olá {nome}, recado geral!'
+            })
+        });
+        assert.equal(todosGeralRes.status, 200);
+        assert.equal(bulkQueueCalls[1].recipients.length, 3);
+
+        // Execução do alerta automático de faltas (somente aluno #10 elegível >= 5 dias; 2ª execução respeita cooldown)
+        const exec1Res = await fetch(`${baseUrl}/api/mensagens-config/faltas-automaticas/executar`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+            body: '{}'
+        });
+        assert.equal(exec1Res.status, 200);
+        const exec1Body = await exec1Res.json();
+        assert.equal(exec1Body.data.notified, 1);
+        assert.deepEqual(exec1Body.data.ids, [10]);
+        assert.equal(autoDispatched.length, 1);
+        assert.equal(autoDispatched[0].eventKey, 'alerta_faltas_consecutivas');
+
+        const exec2Res = await fetch(`${baseUrl}/api/mensagens-config/faltas-automaticas/executar`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+            body: '{}'
+        });
+        assert.equal(exec2Res.status, 200);
+        const exec2Body = await exec2Res.json();
+        assert.equal(exec2Body.data.notified, 0, 'Cooldown deve evitar reenvio duplicado dentro do intervalo');
+    } finally {
+        server.close();
+        pool.query = origPoolQuery;
+        notificationConfigService.getConfig = origGetConfig;
+        notificationConfigService.saveConfig = origSaveConfig;
+        notificationConfigService.dispatchEvent = origDispatchEvent;
+        whatsappService.sendTextMessage = origSendWaText;
+        whatsappService.ensureWhatsAppColumn = origEnsureWaCol;
+        whatsappService.status = origWaStatus;
+        whatsappService.sock = origWaSock;
+        emailService.sendNotificationEmail = origSendNotifEmail;
+        emailService.sendBulkNotificationEmails = origSendBulkEmails;
+        whatsappBulkQueueService.enqueueCampaign = origEnqueueCampaign;
+    }
+
+    // 3. Contratos e compilação frontend
+    const checkinsJs = fs.readFileSync(path.join(__dirname, '../public/js/checkins.js'), 'utf8');
+    const msgConfigJs = fs.readFileSync(path.join(__dirname, '../public/js/mensagens-config.js'), 'utf8');
+    const indexHtml = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+
+    assert.ok(indexHtml.includes('id="btn-tab-checkin-faltas"'));
+    assert.ok(indexHtml.includes('id="checkin-tab-faltas"'));
+    assert.ok(indexHtml.includes('id="faltas-table-body"'));
+    assert.ok(indexHtml.includes('value="alunos_inativos"'));
+    assert.ok(indexHtml.includes('value="alunos_ativos"'));
+    assert.ok(indexHtml.includes('value="todos_alunos_geral"'));
+    assert.ok(indexHtml.includes('/js/checkins.js?v=2.4'));
+    assert.ok(indexHtml.includes('/js/mensagens-config.js?v=1.6'));
+    assert.ok(checkinsJs.includes('loadFaltasConsecutivas'));
+    assert.ok(checkinsJs.includes('AlunoDetalhesModule.openDossier'));
+    assert.ok(checkinsJs.includes('openModalMensagemFalta'));
+    assert.ok(msgConfigJs.includes('dias_sem_treino'));
+    assert.ok(msgConfigJs.includes('runAutomaticAbsenceCheck'));
+    assert.ok(msgConfigJs.includes('alunos_inativos'));
+    assert.doesNotThrow(() => new Function(checkinsJs), 'checkins.js deve compilar sem erros de sintaxe');
+    assert.doesNotThrow(() => new Function(msgConfigJs), 'mensagens-config.js deve compilar sem erros de sintaxe');
 });
 
 test.after(async () => {

@@ -239,6 +239,28 @@ const EVENT_CATALOG = [
             mensagem_aluno: '🔐 *PRO COMBATE — Senha Atualizada*\n\nOlá, *{nome}*!\nSua senha de acesso ao Portal do Aluno ({email}) foi redefinida pela administração.\nCaso necessário, acesse o portal pelo link abaixo ou entre em contato com a recepção.',
             mensagem_admin: ''
         }
+    },
+    {
+        key: 'alerta_faltas_consecutivas',
+        categoria: 'Frequência & Retenção',
+        titulo: 'Alerta Automático de Faltas Consecutivas',
+        descricao: 'Disparado automaticamente quando um aluno ativo fica X dias sem treinar (ativação e dias configuráveis abaixo).',
+        supportsAluno: true,
+        supportsAdmin: true,
+        supportsScheduleConfig: true,
+        variaveis: ['{nome}', '{faltas}', '{dias_sem_treinar}', '{ultimo_checkin}', '{link}'],
+        defaults: {
+            ativo: false,
+            dias_sem_treino: 7,
+            intervalo_reenvio_dias: 7,
+            aluno_whatsapp: true,
+            aluno_email: true,
+            admin_whatsapp: false,
+            admin_email: false,
+            incluir_link: true,
+            mensagem_aluno: '🥊 *PRO COMBATE — Sentimos sua falta nos treinos!*\n\nOlá, *{nome}*!\nNotamos que você está há *{dias_sem_treinar} dias* ({faltas} aulas seguidas) sem comparecer ao tatame.\nEstá tudo bem? Conte com nossa equipe se precisar ajustar horários ou retomar sua rotina de treinos!\n\nAcesse seu portal: {link}',
+            mensagem_admin: '⚠️ *Alerta de Faltas Consecutivas*\n\n• *Aluno:* {nome}\n• *Dias sem treinar:* {dias_sem_treinar} dia(s)\n• *Faltas seguidas:* {faltas} aula(s)\n• *Último check-in:* {ultimo_checkin}'
+        }
     }
 ];
 
@@ -291,6 +313,13 @@ const MANUAL_PRESETS = [
         titulo: 'Nova Conquista no PRO COMBATE!',
         incluir_link: true,
         mensagem: '🥊 *PRO COMBATE — Parabéns pela Conquista, {nome}!*\n\nSeu esforço dentro e fora do ringue foi reconhecido! Confira sua nova conquista no seu Portal do Aluno:\n{link}'
+    },
+    {
+        id: 'reativacao_inativos',
+        nome: 'Reativação de Alunos Inativos (Volte a Treinar)',
+        titulo: 'Sentimos sua falta na PRO COMBATE!',
+        incluir_link: true,
+        mensagem: '🥋 *PRO COMBATE — Hora de voltar ao tatame, {nome}!*\n\nSentimos muito a sua falta nos treinos! Preparamos um retorno especial para você retomar sua evolução conosco.\nResponda esta mensagem ou acesse o portal para reativar seu plano:\n{link}'
     }
 ];
 
@@ -403,6 +432,11 @@ class NotificationConfigService {
             };
 
             regras[ev.key] = {
+                ...(ev.supportsScheduleConfig ? {
+                    ativo: toBool(inc.ativo, cur.ativo),
+                    dias_sem_treino: Math.min(90, Math.max(1, parseInt(String(inc.dias_sem_treino !== undefined ? inc.dias_sem_treino : (cur.dias_sem_treino || 7)), 10) || 7)),
+                    intervalo_reenvio_dias: Math.min(60, Math.max(1, parseInt(String(inc.intervalo_reenvio_dias !== undefined ? inc.intervalo_reenvio_dias : (cur.intervalo_reenvio_dias || 7)), 10) || 7))
+                } : {}),
                 aluno_whatsapp: ev.supportsAluno ? toBool(inc.aluno_whatsapp, cur.aluno_whatsapp) : false,
                 aluno_email: ev.supportsAluno ? toBool(inc.aluno_email, cur.aluno_email) : false,
                 admin_whatsapp: ev.supportsAdmin ? toBool(inc.admin_whatsapp, cur.admin_whatsapp) : false,
@@ -586,6 +620,9 @@ class NotificationConfigService {
 
             const config = await this.getConfig();
             const rule = config.regras?.[eventKey] || eventMeta.defaults;
+            if (eventMeta.supportsScheduleConfig && !rule.ativo && !context.forceDispatch) {
+                return { skipped: true, reason: 'rule_inactive' };
+            }
             const portalUrl = config.portal_url || DEFAULT_PORTAL_URL;
             const includeLink = Boolean(config.incluir_link_padrao && rule.incluir_link);
 
