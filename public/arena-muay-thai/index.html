@@ -5,24 +5,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <title>Arena 8-Bit PRO COMBATE — Muay Thai</title>
 <link rel="stylesheet" href="/guia-interativo-muay-thai/fonts/fonts.css" />
-<link rel="stylesheet" href="/arena-muay-thai/css/arena.css?v=1.5" />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Press+Start+2P&family=Silkscreen:wght@400;700&display=swap" />
+<link rel="stylesheet" href="/arena-muay-thai/css/arena.css?v=1.6" />
 </head>
 <body class="is-title">
 <div class="arena-shell">
   <header class="top-bar">
-    <div class="brand-title">
-      <span style="font-size: 28px;">🥊</span>
-      <div>
-        <h1>ARENA PRO COMBATE 8-BIT</h1>
-        <small>Seus atributos vêm da avaliação oficial do professor</small>
-      </div>
+    <div class="brand-title" title="Seus atributos vêm da avaliação oficial do professor">
+      <span class="brand-icon" aria-hidden="true">🥊</span>
+      <h1>ARENA PRO COMBATE 8-BIT</h1>
     </div>
     <div class="top-actions">
       <span class="pill-badge" id="quotaBadge">Lutas hoje: --/--</span>
-      <button type="button" class="btn-8bit" id="btnBackToTitle">🎸 Início</button>
-      <a href="/arena-muay-thai/guia.html" class="btn-8bit cyan" id="btnOpenArenaGuide" style="text-decoration: none;">📖 Guia do Jogo</a>
-      <button type="button" class="btn-8bit" id="btnSoundToggle">🔊 Som: ON</button>
-      <button type="button" class="btn-8bit" id="btnRefreshLobby">↻ Atualizar</button>
+      <button type="button" class="btn-8bit btn-header-compact" id="btnBackToTitle" title="Início">🎸<span class="action-lbl"> Início</span></button>
+      <a href="/arena-muay-thai/guia.html" class="btn-8bit cyan btn-header-compact" id="btnOpenArenaGuide" style="text-decoration: none;" title="Guia do Jogo">📖<span class="action-lbl"> Guia</span></a>
+      <button type="button" class="btn-8bit btn-header-compact" id="btnSoundToggle" title="Alternar som">🔊<span class="action-lbl"> Som: ON</span></button>
+      <button type="button" class="btn-8bit btn-header-compact" id="btnRefreshLobby" title="Atualizar">↻<span class="action-lbl"> Atualizar</span></button>
     </div>
   </header>
 
@@ -61,80 +59,99 @@
     </div>
 
     <div class="lobby-grid" id="lobbyMainContent" style="display: none;">
-      <!-- Ficha do Jogador -->
-      <aside class="card">
-        <div class="fighter-head">
-          <canvas id="playerPreviewCanvas" class="mini-preview-canvas" width="72" height="72"></canvas>
-          <div style="min-width: 0; flex: 1;">
-            <strong id="playerNameLabel" style="font-size: 16px; display: block;">Atleta</strong>
-            <span id="playerBeltLabel" style="font-size: 12px; color: var(--cyan); display: block;">Prajied</span>
-            <span id="playerRankTag" class="rank-tag" style="margin-top: 4px;">Rank --</span>
+      <!-- HUD Compacto do Lutador -->
+      <aside class="card fighter-hud-card">
+        <div class="hud-top-grid">
+          <div class="hud-avatar-col">
+            <div class="hud-avatar-frame">
+              <canvas id="playerPreviewCanvas" class="mini-preview-canvas" width="72" height="72"></canvas>
+            </div>
+          </div>
+          <div class="hud-main-col">
+            <div class="hud-identity-row">
+              <strong id="playerNameLabel" class="hud-player-name">Atleta</strong>
+              <span id="playerBeltLabel" class="hud-belt-label">Prajied</span>
+              <span id="playerRankTag" class="rank-tag">RANK --</span>
+            </div>
+            <div id="playerPilaresBars" class="hud-pillars-compact"></div>
           </div>
         </div>
 
-        <div id="playerArchetypeBox" style="font-size: 12px; color: #cbd5e1; margin-bottom: 6px;"></div>
-        <div id="playerSpecialBox" style="font-size: 11.5px; color: #fde68a; margin-bottom: 8px;"></div>
-        <div id="playerRitmoBox" style="margin-bottom: 10px;"></div>
-        <div id="playerPilaresBars"></div>
-        <div class="derived-grid" id="playerDerivedStats"></div>
-        <div id="playerEvolutionBonuses" style="margin-top: 10px; font-size: 11.5px; color: #cbd5e1; background: #0b1120; border: 1px solid #243047; border-radius: 10px; padding: 8px 10px; line-height: 1.45;"></div>
+        <button type="button" class="btn-8bit hud-drawer-toggle" id="btnToggleFighterDrawer" aria-expanded="false">
+          📊 VER FICHA &amp; BÔNUS ▾
+        </button>
 
-        <div class="rule-note" id="playerEvalNote">
-          Seus atributos evoluem com sua graduação, avaliação RPG do professor, presença e tarefas desafio!
+        <div id="fighterDetailsDrawer" class="fighter-details-drawer" style="display: none;">
+          <div id="playerArchetypeBox" class="drawer-info-line"></div>
+          <div id="playerSpecialBox" class="drawer-info-line is-gold"></div>
+          <div id="playerRitmoBox" class="drawer-ritmo-box"></div>
+          <div class="derived-grid" id="playerDerivedStats"></div>
+          <div id="playerEvolutionBonuses" class="drawer-evo-box"></div>
+          <div class="rule-note" id="playerEvalNote">
+            Seus atributos evoluem com sua graduação, avaliação RPG do professor, presença e tarefas desafio!
+          </div>
+          <label class="hud-challenge-opt">
+            <input type="checkbox" id="chkAceitarDesafios" checked>
+            <span>Permitir que colegas me desafiem na Arena</span>
+          </label>
         </div>
-
-        <label style="display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 12px; color: #cbd5e1; cursor: pointer;">
-          <input type="checkbox" id="chkAceitarDesafios" checked style="width: 16px; height: 16px; accent-color: #22c55e;">
-          <span>Permitir que colegas me desafiem na Arena</span>
-        </label>
       </aside>
 
-      <!-- Lista de Adversários / Revanches / Ranking -->
-      <main class="card">
+      <!-- Lista de Modos / Adversários / Revanches / Ranking -->
+      <main class="card lobby-main-card">
+        <div class="modes-carousel-wrap">
+          <div class="modes-carousel" id="arenaModesCarousel">
+            <div class="belt-banner mode-card" id="beltChampionBanner" style="display: none;">
+              <div class="mode-card-top">
+                <div id="beltChampionAvatar"></div>
+                <div class="mode-card-text">
+                  <strong id="beltChampionTitle">👑 Rei do Ringue</strong>
+                  <span id="beltChampionInfo">Cinturão vago! Vença PvP para conquistar!</span>
+                </div>
+              </div>
+              <button type="button" class="btn-8bit primary mode-card-btn" id="btnChallengeBeltHolder" style="display: none;">👑 Desafiar</button>
+            </div>
+
+            <div class="tower-banner mode-card" id="towerArcadeBanner">
+              <div class="mode-card-text">
+                <strong class="mode-title-purple">🏯 Torre do Tatame</strong>
+                <span id="towerPersonalBest">5 andares arcade • Chefe MD3!</span>
+              </div>
+              <button type="button" class="btn-8bit cyan mode-card-btn" id="btnStartTower">🏯 Subir Torre</button>
+            </div>
+
+            <div class="boss-banner mode-card" id="weeklyBossBanner" style="display: none;">
+              <div class="mode-card-text">
+                <strong id="weeklyBossTitle">👑 Boss Semanal</strong>
+                <span id="weeklyBossInfo">Desafio oficial do professor</span>
+                <div class="boss-winners-strip" id="weeklyBossWinners"></div>
+              </div>
+              <button type="button" class="btn-8bit primary mode-card-btn" id="btnStartWeeklyBoss">⚔️ Enfrentar</button>
+            </div>
+
+            <div class="sparring-banner mode-card" id="sparringBanner">
+              <div class="mode-card-text">
+                <strong class="mode-title-gold">🥋 Sparring IA</strong>
+                <span>Treine defesa, parry e combos sem risco</span>
+              </div>
+              <button type="button" class="btn-8bit primary mode-card-btn" id="btnStartSparring">🥊 Lutar IA</button>
+            </div>
+          </div>
+        </div>
+
         <div class="tabs-bar">
-          <button type="button" class="tab-btn active" data-lobby-tab="desafiar">⚔️ Desafiar Colegas</button>
+          <button type="button" class="tab-btn active" data-lobby-tab="desafiar">⚔️ Desafiar</button>
           <button type="button" class="tab-btn" data-lobby-tab="revanches">🔥 Revanches <span id="revanchesCountBadge"></span></button>
-          <button type="button" class="tab-btn" data-lobby-tab="ranking" id="tabRankingBtn">🏆 Ranking (30d)</button>
-          <button type="button" class="tab-btn" data-lobby-tab="maestria">🏅 Maestria &amp; Visual</button>
+          <button type="button" class="tab-btn" data-lobby-tab="ranking" id="tabRankingBtn">🏆 Ranking</button>
+          <button type="button" class="tab-btn" data-lobby-tab="maestria">🏅 Maestria</button>
         </div>
 
         <div id="tab-desafiar">
-          <div class="belt-banner" id="beltChampionBanner" style="display: none;">
-            <div style="display: flex; align-items: center; gap: 10px; flex: 1; min-width: 210px;">
-              <div id="beltChampionAvatar"></div>
-              <div>
-                <strong id="beltChampionTitle" style="font-size: 14px; color: #fde047; display: block;">👑 Rei do Ringue — Cinturão da Academia</strong>
-                <span id="beltChampionInfo" style="font-size: 12px; color: #f8fafc;">Cinturão vago! Vença uma luta PvP para conquistar!</span>
-              </div>
-            </div>
-            <button type="button" class="btn-8bit primary" id="btnChallengeBeltHolder" style="display: none;">👑 Desafiar Campeão</button>
-          </div>
-
-          <div class="tower-banner" id="towerArcadeBanner">
-            <div style="flex: 1; min-width: 200px;">
-              <strong style="font-size: 14px; color: #c4b5fd; display: block;">🏯 Torre do Tatame (Arcade 5 Andares)</strong>
-              <span id="towerPersonalBest" style="font-size: 12px; color: #cbd5e1;">Enfrente 5 adversários em sequência sem descanso total!</span>
-            </div>
-            <button type="button" class="btn-8bit cyan" id="btnStartTower">🏯 Subir Torre</button>
-          </div>
-
-          <div class="boss-banner" id="weeklyBossBanner" style="display: none;">
-            <div style="flex: 1; min-width: 200px;">
-              <strong id="weeklyBossTitle" style="font-size: 14px; color: #fecaca; display: block;">👑 Desafio do Professor — Boss Semanal</strong>
-              <span id="weeklyBossInfo" style="font-size: 12px; color: #f8fafc;">Enfrente o mestre convidado da semana</span>
-              <div class="boss-winners-strip" id="weeklyBossWinners"></div>
-            </div>
-            <button type="button" class="btn-8bit primary" id="btnStartWeeklyBoss">Desafiar Boss</button>
-          </div>
-          <div class="sparring-banner" id="sparringBanner">
-            <div>
-              <strong style="font-size: 14px; color: #fde68a; display: block;">🥋 Sparring de Treino (IA Oficial)</strong>
-              <span style="font-size: 12px; color: #cbd5e1;">Teste sua evolução e treine timing de defesa/contra-ataque</span>
-            </div>
-            <button type="button" class="btn-8bit primary" id="btnStartSparring">Lutar Sparring IA</button>
+          <div class="search-rules-row">
+            <input type="text" class="search-input" id="opponentSearchInput" placeholder="Buscar colega por nome ou faixa...">
+            <button type="button" class="btn-8bit rules-help-btn" id="btnToggleRulesTooltip" aria-expanded="false" title="Ver regras da Arena">?</button>
           </div>
           <div class="arena-rules-strip" id="arenaRulesStrip" style="display: none;"></div>
-          <input type="text" class="search-input" id="opponentSearchInput" placeholder="Buscar colega por nome ou faixa...">
           <div class="opponents-list" id="opponentsList"></div>
         </div>
 
@@ -303,6 +320,6 @@
 <script src="/arena-muay-thai/js/sound.js?v=1.1"></script>
 <script src="/arena-muay-thai/js/sprites.js?v=1.1"></script>
 <script src="/arena-muay-thai/js/engine.js?v=1.2"></script>
-<script src="/arena-muay-thai/js/lobby.js?v=1.7"></script>
+<script src="/arena-muay-thai/js/lobby.js?v=1.8"></script>
 </body>
 </html>

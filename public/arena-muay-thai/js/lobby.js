@@ -60,6 +60,39 @@
     return `<div class="${sizeCls}" style="border-color:${borderCol};"><span class="fighter-avatar-fallback">${initials}</span>${imgTag}</div>`;
   };
 
+  const formatShortAiLabel = (raw) => {
+    const txt = String(raw || '').toLowerCase();
+    if (!txt || txt.includes('equilibrad')) return 'IA: EQUILIBRADA';
+    if (txt.includes('press') || txt.includes('clinch')) return 'IA: PRESSÃO';
+    if (txt.includes('tátic') || txt.includes('tatic') || txt.includes('contra')) return 'IA: TÁTICA';
+    if (txt.includes('veloc') || txt.includes('acelerad') || txt.includes('precis')) return 'IA: VELOZ';
+    if (txt.includes('agress')) return 'IA: AGRESSIVA';
+    return `IA: ${String(raw).trim().split(/\s+/).slice(0, 2).join(' ').toUpperCase()}`;
+  };
+
+  const paintPixelOpponentAvatars = (containerEl) => {
+    if (!containerEl || typeof drawPixelFighter !== 'function') return;
+    containerEl.querySelectorAll('canvas.pixel-opponent-canvas').forEach((canvas) => {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      drawPixelFighter(ctx, {
+        x: 23,
+        y: 42,
+        dir: -1,
+        scale: 0.9,
+        prajiedCor: canvas.getAttribute('data-prajied') || '#e2e8f0',
+        luvaCor: canvas.getAttribute('data-luva') || '#ef4444',
+        tomPele: canvas.getAttribute('data-pele') || 'branca',
+        genero: canvas.getAttribute('data-genero') || 'M',
+        shortEstilo: canvas.getAttribute('data-short') || 'padrao',
+        isBeltHolder: canvas.getAttribute('data-belt') === '1',
+        showMongkon: true,
+        emRitmoTreino: canvas.getAttribute('data-ritmo') === '1'
+      });
+    });
+  };
+
   const getAuthToken = () => {
     return localStorage.getItem('auth_token') || localStorage.getItem('kaizen_token') || localStorage.getItem('token') || '';
   };
@@ -290,7 +323,11 @@
     document.getElementById('quotaBadge').textContent = `Lutas hoje: ${q.lutas_hoje}/${q.limite_diario}`;
     document.getElementById('playerNameLabel').textContent = p.nome_curto;
     document.getElementById('playerBeltLabel').textContent = p.prajied_nome;
-    document.getElementById('playerRankTag').textContent = `Rank ${p.rank} • ${p.rank_titulo}`;
+    const rankTagEl = document.getElementById('playerRankTag');
+    if (rankTagEl) {
+      rankTagEl.textContent = `RANK ${p.rank}`;
+      rankTagEl.title = p.rank_titulo || `Rank ${p.rank}`;
+    }
     document.getElementById('playerArchetypeBox').innerHTML = `Arquétipo: <strong style="color:${escapeHtml(p.arquetipo?.cor || '#38bdf8')}">${escapeHtml(p.arquetipo?.titulo || 'Equilibrado')}</strong>`;
     document.getElementById('playerSpecialBox').innerHTML = `Especial: <strong style="color:${escapeHtml(p.especial_assinatura?.cor || '#ffe34d')}">${escapeHtml(p.especial_assinatura?.nome || 'Golpe do Tigre')}</strong>`;
     document.getElementById('playerRitmoBox').innerHTML = p.em_ritmo_treino
@@ -377,8 +414,8 @@
       const bestAndar = Number(p.torre_melhor_andar || 0);
       const bestTempo = Number(p.torre_melhor_tempo_seg || 0);
       towerBestEl.textContent = bestAndar > 0
-        ? `Seu recorde: Andar ${bestAndar}/5 (${bestTempo}s) • +20% HP por vitória • Chefe Final em MD3!`
-        : '5 andares de dificuldade progressiva (+20% HP por vitória e Chefe Final em MD3)!';
+        ? `Recorde: ${bestAndar}/5 (${bestTempo}s) • Chefe MD3!`
+        : '5 andares progressivos • Chefe MD3!';
     }
 
     const regras = lobbyData.regras || {};
@@ -390,7 +427,8 @@
     const periodoRanking = Number(regras.periodo_ranking_dias || 30);
     const tabRankingBtn = document.getElementById('tabRankingBtn');
     if (tabRankingBtn) {
-      tabRankingBtn.textContent = `🏆 Ranking (${periodoRanking}d)`;
+      tabRankingBtn.textContent = '🏆 Ranking';
+      tabRankingBtn.title = `Ranking da Temporada (${periodoRanking} dias)`;
     }
     const rankingRuleBanner = document.getElementById('rankingRuleBanner');
     if (rankingRuleBanner) {
@@ -398,6 +436,7 @@
     }
 
     const rulesStrip = document.getElementById('arenaRulesStrip');
+    const rulesBtn = document.getElementById('btnToggleRulesTooltip');
     if (rulesStrip) {
       const ruleMsgs = [];
       const oppLimit = Number(regras.limite_lutas_por_oponente_dia ?? 1);
@@ -423,7 +462,14 @@
         || Boolean(regras.exigir_avaliacao_rpg && !p.avaliado_pelo_professor);
       rulesStrip.className = `arena-rules-strip${isAlert ? ' is-alert' : ''}`;
       rulesStrip.textContent = `📜 Regras da Arena: ${ruleMsgs.join(' • ')}`;
-      rulesStrip.style.display = 'block';
+      if (rulesBtn) {
+        rulesBtn.classList.toggle('has-alert', isAlert);
+        rulesBtn.title = `Regras da Arena: ${ruleMsgs.join(' • ')}`;
+        const isExpanded = rulesBtn.getAttribute('aria-expanded') === 'true';
+        rulesStrip.style.display = isExpanded ? 'block' : 'none';
+      } else {
+        rulesStrip.style.display = isAlert ? 'block' : 'none';
+      }
     }
 
     const boss = lobbyData.boss_semanal;
@@ -471,58 +517,82 @@
     listEl.innerHTML = rows.map(a => {
       const pts = Number(a.pontos_se_vencer || 0);
       const rewardCls = pts >= 18 ? 'high' : (pts <= 8 ? 'low' : 'mid');
-      const evalLabel = a.avaliado_pelo_professor ? `Rank ${escapeHtml(a.rank)}` : 'Sem avaliação';
       const blocked = a.pode_desafiar_hoje === false;
       let blockLabel = '';
-      let btnLabel = a.revanche_pendente ? '🔥 Revanche' : '⚔️ Desafiar';
       if (blocked) {
         if (a.codigo_bloqueio === 'limite_por_oponente_dia') {
-          blockLabel = `Já lutou hoje (${Number(a.lutas_hoje_contra || 0)}/${oppLimit})`;
-          btnLabel = '✅ Já lutou hoje';
+          blockLabel = `HOJE ${Number(a.lutas_hoje_contra || 0)}/${oppLimit}`;
         } else if (a.codigo_bloqueio === 'oponente_sem_avaliacao_bloqueado') {
-          blockLabel = 'Sem Avaliação RPG';
-          btnLabel = '🔒 Bloqueado';
+          blockLabel = 'SEM RPG';
         } else if (a.codigo_bloqueio === 'checkin_obrigatorio') {
-          blockLabel = 'Requer check-in';
-          btnLabel = '🔒 Check-in';
+          blockLabel = 'CHECK-IN';
         } else if (a.codigo_bloqueio === 'exige_avaliacao_rpg') {
-          blockLabel = 'Requer Avaliação RPG';
-          btnLabel = '🔒 Bloqueado';
+          blockLabel = 'SEM RPG';
         } else {
-          blockLabel = 'Limite diário';
-          btnLabel = '🔒 Limite';
+          blockLabel = 'LIMITE';
         }
       }
       const h2hTotal = Number(a.h2h?.total || 0);
       const streak = Number(a.streak_atual || 0);
       const bounty = Number(a.bounty_bonus || 0);
       const revBonus = Number(a.revanche_bonus || 0);
+      const hasBonusHighlight = !blocked && (
+        h2hTotal > 0 || bounty > 0 || Boolean(a.revanche_pendente) || Boolean(a.is_belt_holder) || pts >= 18
+      );
+      const btnLabel = blocked
+        ? (a.codigo_bloqueio === 'limite_por_oponente_dia' ? '✅ JÁ LUTOU' : '🔒 BLOQ.')
+        : (a.revanche_pendente ? '🔥 REVANCHE' : '⚔️ DESAFIAR');
+
+      const rankBadge = a.avaliado_pelo_professor
+        ? `<span class="opp-badge is-rank">RANK ${escapeHtml(a.rank)}</span>`
+        : `<span class="opp-badge">NV. 1</span>`;
+      const aiBadge = `<span class="opp-badge is-ai">${escapeHtml(formatShortAiLabel(a.estilo_ia))}</span>`;
+
+      const borderCol = sanitizeColor(a.prajied_cor, '#f5b800');
+      const luvaCol = sanitizeColor(a.luva_cor, '#e62429');
+      const tomPele = escapeHtml(a.tom_pele || 'branca');
+      const genero = a.genero === 'F' ? 'F' : 'M';
+      const shortEst = escapeHtml(a.short_equipado || 'padrao');
+
       return `
       <div class="opponent-row">
         <div class="opponent-left">
-          ${renderAvatarHtml(a.foto_url, a.nome_curto || a.nome_completo, a.prajied_cor, false)}
+          <canvas
+            class="fighter-avatar pixel-opponent-canvas"
+            width="46"
+            height="46"
+            style="border-color:${borderCol};"
+            data-prajied="${borderCol}"
+            data-luva="${luvaCol}"
+            data-pele="${tomPele}"
+            data-genero="${genero}"
+            data-short="${shortEst}"
+            data-belt="${a.is_belt_holder ? '1' : '0'}"
+            data-ritmo="${a.em_ritmo_treino ? '1' : '0'}"
+            title="${escapeHtml(a.prajied_nome)}">
+          </canvas>
           <div class="opponent-meta">
-            <strong>${a.is_belt_holder ? '👑 ' : ''}${escapeHtml(a.nome_curto)} ${a.em_ritmo_treino ? '🔥' : ''}${a.is_maior_rival ? ' ⚔️Rival' : ''}</strong>
-            <div class="opponent-sub">${escapeHtml(a.prajied_nome)} • ${evalLabel} • IA: ${escapeHtml(a.estilo_ia)}${a.titulo_arena_equipado ? ` • 🏅 ${escapeHtml(a.titulo_arena_equipado)}` : ''}</div>
-            <div class="mini-attrs">
-              <span class="mini-attr-pill">FOR ${Number(a.pilares.forca).toFixed(0)}</span>
-              <span class="mini-attr-pill">AGI ${Number(a.pilares.agilidade).toFixed(0)}</span>
-              <span class="mini-attr-pill">DES ${Number(a.pilares.destreza).toFixed(0)}</span>
-              <span class="mini-attr-pill">VIT ${Number(a.pilares.vitalidade).toFixed(0)}</span>
-              <span class="mini-attr-pill">INT ${Number(a.pilares.inteligencia).toFixed(0)}</span>
-              ${pts > 0 ? `<span class="reward-pill ${rewardCls}">🏆 +${pts}${bounty > 0 ? `+${bounty}` : ''} pts</span>` : ''}
-              ${a.revanche_pendente ? `<span class="revanche-status-pill is-pending-loss">🔥 Revanche${revBonus > 0 ? ` (+${revBonus} pts)` : ''}</span>` : ''}
-              ${h2hTotal > 0 ? `<span class="h2h-pill">Placar ${Number(a.h2h.vitorias)}x${Number(a.h2h.derrotas)}</span>` : ''}
-              ${streak >= 3 ? `<span class="streak-pill">🔥 ${streak} seguidas</span>` : ''}
+            <strong>${a.is_belt_holder ? '👑 ' : ''}${escapeHtml(a.nome_curto)}${a.em_ritmo_treino ? ' 🔥' : ''}${a.is_maior_rival ? ' ⚔️RIVAL' : ''}</strong>
+            <div class="opp-badges-row">
+              ${rankBadge}
+              ${aiBadge}
+              ${pts > 0 ? `<span class="reward-pill ${rewardCls}">+${pts}${bounty > 0 ? `+${bounty}` : ''} PTS</span>` : ''}
+              ${a.revanche_pendente ? `<span class="revanche-status-pill is-pending-loss">🔥 REVANCHE${revBonus > 0 ? ` +${revBonus}` : ''}</span>` : ''}
+              ${h2hTotal > 0 ? `<span class="h2h-pill">PLACAR ${Number(a.h2h.vitorias)}x${Number(a.h2h.derrotas)}</span>` : ''}
+              ${streak >= 3 ? `<span class="streak-pill">🔥 ${streak}X</span>` : ''}
               ${a.dna_label ? `<span class="dna-pill">🧬 ${escapeHtml(a.dna_label)}</span>` : ''}
               ${blocked && blockLabel ? `<span class="blocked-pill">${escapeHtml(blockLabel)}</span>` : ''}
             </div>
+            <div class="opp-attrs-line">
+              FOR ${Number(a.pilares.forca).toFixed(0)}<span class="attr-sep">|</span>AGI ${Number(a.pilares.agilidade).toFixed(0)}<span class="attr-sep">|</span>DES ${Number(a.pilares.destreza).toFixed(0)}<span class="attr-sep">|</span>VIT ${Number(a.pilares.vitalidade).toFixed(0)}<span class="attr-sep">|</span>INT ${Number(a.pilares.inteligencia).toFixed(0)}
+            </div>
           </div>
         </div>
-        <button type="button" class="btn-8bit ${blocked ? '' : 'primary'}" data-challenge-id="${Number(a.id)}" ${blocked ? 'disabled' : ''} title="${escapeHtml(a.motivo_bloqueio || 'Desafiar colega')}">${btnLabel}</button>
+        <button type="button" class="btn-8bit ${blocked ? '' : 'primary'}${hasBonusHighlight ? ' has-bonus-glow' : ''}" data-challenge-id="${Number(a.id)}" ${blocked ? 'disabled' : ''} title="${escapeHtml(a.motivo_bloqueio || 'Desafiar colega')}">${btnLabel}</button>
       </div>
     `;
     }).join('');
+    paintPixelOpponentAvatars(listEl);
   }
 
   function renderRevancheRow(r) {
@@ -1104,7 +1174,11 @@
     const label = Sound8Bit.muted ? '🔇 Som: OFF' : '🔊 Som: ON';
     const b1 = document.getElementById('btnSoundToggle');
     const b2 = document.getElementById('btnFightSoundToggle');
-    if (b1) b1.textContent = label;
+    if (b1) {
+      b1.innerHTML = Sound8Bit.muted
+        ? '🔇<span class="action-lbl"> Som: OFF</span>'
+        : '🔊<span class="action-lbl"> Som: ON</span>';
+    }
     if (b2) b2.textContent = label;
     syncTitleRockUi();
   };
@@ -1184,6 +1258,23 @@
     showScreen('lobby');
   });
   document.getElementById('btnRefreshLobby').addEventListener('click', () => loadLobby());
+  document.getElementById('btnToggleFighterDrawer')?.addEventListener('click', (e) => {
+    const btn = e.currentTarget;
+    const drawer = document.getElementById('fighterDetailsDrawer');
+    if (!drawer) return;
+    const nextOpen = drawer.style.display === 'none';
+    drawer.style.display = nextOpen ? 'block' : 'none';
+    btn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+    btn.textContent = nextOpen ? '📊 OCULTAR FICHA & BÔNUS ▴' : '📊 VER FICHA & BÔNUS ▾';
+  });
+  document.getElementById('btnToggleRulesTooltip')?.addEventListener('click', (e) => {
+    const btn = e.currentTarget;
+    const strip = document.getElementById('arenaRulesStrip');
+    if (!strip) return;
+    const nextOpen = strip.style.display === 'none';
+    strip.style.display = nextOpen ? 'block' : 'none';
+    btn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+  });
 
   document.querySelectorAll('[data-lobby-tab]').forEach(btn => {
     btn.addEventListener('click', () => {
