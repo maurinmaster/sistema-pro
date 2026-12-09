@@ -15,7 +15,7 @@
     <!-- CSS Design Tokens & Components -->
     <link rel="stylesheet" href="/css/variables.css?v=3.7">
     <link rel="stylesheet" href="/css/animations.css?v=3.7">
-    <link rel="stylesheet" href="/css/style.css?v=6.7">
+    <link rel="stylesheet" href="/css/style.css?v=6.8">
     <link rel="stylesheet" href="/css/components.css?v=4.0">
     <link rel="stylesheet" href="/css/responsive.css?v=4.6">
 </head>
@@ -1720,15 +1720,14 @@
                 <!-- SEÇÃO 8: CONFIGURAÇÕES DE ENVIO DE MENSAGENS (ADMIN)     -->
                 <!-- ======================================================== -->
                 <section class="view-section" id="view-mensagens">
-                    <!-- Cabeçalho de Ações e Conexão WhatsApp -->
+                    <!-- Cabeçalho Limpo e Focado -->
                     <div
-                        style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 16px;">
+                        style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; flex-wrap: wrap; gap: 14px;">
                         <div>
                             <h2 style="font-size: 20px; font-weight: 800; color: var(--text-primary); margin: 0;">
-                                Configurações de Envio de Mensagens</h2>
+                                Central de Mensagens &amp; Automação</h2>
                             <p style="font-size: 13px; color: var(--text-muted); margin: 4px 0 0 0;">
-                                Escolha os serviços que notificam Alunos e Admin por WhatsApp/E-mail, edite textos
-                                predefinidos e envie o link do sistema
+                                Escolha o que enviar no automático, dispare comunicados manuais ou acompanhe o histórico
                             </p>
                         </div>
                         <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
@@ -1737,107 +1736,104 @@
                                 WhatsApp: Verificando...
                             </span>
                             <button type="button" class="btn btn-secondary btn-sm" id="btn-msg-abrir-whatsapp">
-                                Configurar WhatsApp (QR Code)
-                            </button>
-                            <button type="button" class="btn btn-secondary btn-sm" id="btn-msg-restaurar-tudo">
-                                Restaurar Padrões
+                                📱 QR Code WhatsApp
                             </button>
                             <button type="button" class="btn btn-primary" id="btn-msg-salvar-config">
-                                Salvar Configurações
+                                💾 Salvar Alterações
                             </button>
                         </div>
                     </div>
 
-                    <!-- Card: Configurações Gerais, Link do Portal e Destinatários Admin -->
-                    <div class="card" style="padding: 20px; margin-bottom: 20px;">
-                        <h3 style="font-size: 15px; font-weight: 700; color: #ffffff; margin: 0 0 14px 0;">
-                            Configurações Gerais, Link da Página &amp; Contatos do Administrador
-                        </h3>
-                        <div
-                            style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px;">
-                            <div class="form-group" style="margin: 0;">
-                                <label class="form-label" for="msg-cfg-portal-url">Link da Página / Portal</label>
-                                <input type="url" id="msg-cfg-portal-url" class="form-input"
-                                    value="https://gestor.procombate.com" placeholder="https://gestor.procombate.com">
-                                <label
-                                    style="display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; color: var(--text-secondary); cursor: pointer;">
-                                    <input type="checkbox" id="msg-cfg-incluir-link" checked
-                                        style="width: 15px; height: 15px; accent-color: #f97316; cursor: pointer;">
-                                    <span>Incluir link da página (gestor.procombate.com) automaticamente</span>
-                                </label>
-                            </div>
-                            <div class="form-group" style="margin: 0;">
-                                <label class="form-label" for="msg-cfg-admin-whatsapp">WhatsApp do Admin para
-                                    Alertas</label>
-                                <input type="text" id="msg-cfg-admin-whatsapp" class="form-input"
-                                    placeholder="(11) 99999-9999 (separe vários por vírgula)">
-                                <span
-                                    style="font-size: 11px; color: var(--text-muted); display: block; margin-top: 4px;">Recebe
-                                    alertas marcados para Admin (novos cadastros, pagamentos, recusas, etc.).</span>
-                            </div>
-                            <div class="form-group" style="margin: 0;">
-                                <label class="form-label" for="msg-cfg-admin-email">E-mail do Admin para Alertas</label>
-                                <input type="text" id="msg-cfg-admin-email" class="form-input"
-                                    placeholder="admin@procombate.com (separe vários por vírgula)">
-                                <span
-                                    style="font-size: 11px; color: var(--text-muted); display: block; margin-top: 4px;">Recebe
-                                    alertas por e-mail quando habilitados nos serviços abaixo.</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Abas Internas: Serviços Automáticos vs Envio Avulso / Link vs Log de Envios -->
-                    <div style="display: flex; gap: 10px; margin-bottom: 18px; flex-wrap: wrap;">
-                        <button type="button" class="btn btn-primary" id="btn-tab-msg-servicos">
-                            Menu de Serviços &amp; Textos Predefinidos
+                    <!-- Navegação Limpa por Tarefas (4 Abas) -->
+                    <div class="financeiro-tabs-nav" style="margin-bottom: 18px;">
+                        <button type="button" class="financeiro-tab-btn active" id="btn-tab-msg-servicos">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <rect x="3" y="4" width="18" height="14" rx="3" />
+                                <path d="M8 20h8" />
+                                <path d="M12 18v2" />
+                            </svg>
+                            <span>Automáticas (Regras)</span>
                         </button>
-                        <button type="button" class="btn btn-secondary" id="btn-tab-msg-manual">
-                            Enviar Mensagem Avulsa / Link do Sistema
+                        <button type="button" class="financeiro-tab-btn" id="btn-tab-msg-manual">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <line x1="22" y1="2" x2="11" y2="13" />
+                                <polygon points="22 2 15 22 11 13 2 9 22 2" />
+                            </svg>
+                            <span>Enviar Mensagem / Link</span>
                         </button>
-                        <button type="button" class="btn btn-secondary" id="btn-tab-msg-logs">
-                            Log de Envios &amp; Cadastros Pendentes
+                        <button type="button" class="financeiro-tab-btn" id="btn-tab-msg-logs">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                                <polyline points="14 2 14 8 20 8" />
+                                <line x1="16" y1="13" x2="8" y2="13" />
+                                <line x1="16" y1="17" x2="8" y2="17" />
+                            </svg>
+                            <span>Histórico &amp; Pendentes</span>
                             <span id="badge-msg-pendentes"
                                 style="display: none; margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: #ef4444; color: #ffffff; font-size: 11px; font-weight: 700;">0</span>
                         </button>
+                        <button type="button" class="financeiro-tab-btn" id="btn-tab-msg-geral">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <circle cx="12" cy="12" r="3" />
+                                <path
+                                    d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                            </svg>
+                            <span>Contatos &amp; Padrões</span>
+                        </button>
                     </div>
 
-                    <!-- ABA 1: MENU DE SERVIÇOS AUTOMÁTICOS -->
+                    <!-- ABA 1: MENSAGENS AUTOMÁTICAS (LISTA COMPACTA EXPANSÍVEL) -->
                     <div id="tab-msg-servicos">
-                        <div class="wa-antiban-box" id="msg-servicos-antiban-banner" style="margin-bottom: 14px;">
-                            <strong style="font-size: 13px; color: #4ade80; display: block; margin-bottom: 4px;">
-                                🛡️ Proteção Anti-Bloqueio Ativa nas Automáticas
-                            </strong>
-                            <p style="font-size: 12px; color: #cbd5e1; margin: 0; line-height: 1.5;">
-                                Todas as notificações automáticas no WhatsApp (Novo Cadastro, Pagamento, Matrícula,
-                                Avaliações, etc.) saem <strong>1 por vez</strong> com <strong>simulação de digitação
-                                    proporcional</strong> e intervalo seguro de <strong>4–8s</strong>. Convites de Exame
-                                em lote utilizam pausas estendidas (15–30s + descanso a cada 10 envios).
-                            </p>
-                        </div>
-                        <div class="card" style="padding: 14px 18px; margin-bottom: 16px;">
-                            <div
-                                style="display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between;">
-                                <div style="display: flex; gap: 8px; flex-wrap: wrap;" id="msg-filtro-publico-bar">
-                                    <button type="button" class="btn btn-primary btn-sm" data-msg-filter="todos">Todos
-                                        os Serviços</button>
-                                    <button type="button" class="btn btn-secondary btn-sm" data-msg-filter="aluno">Para
-                                        Alunos</button>
-                                    <button type="button" class="btn btn-secondary btn-sm" data-msg-filter="admin">Para
-                                        Admin</button>
-                                </div>
-                                <div style="min-width: 240px; flex: 1; max-width: 360px;">
-                                    <input type="text" id="msg-filtro-busca" class="form-input"
-                                        placeholder="Filtrar serviço por nome ou categoria...">
-                                </div>
+                        <!-- Resumo Rápido das Regras Ativas -->
+                        <div class="msg-kpi-grid" id="msg-servicos-summary-bar">
+                            <div class="msg-kpi-card">
+                                <span class="msg-kpi-label">Regras Ativas</span>
+                                <strong class="msg-kpi-value" id="msg-kpi-regras-ativas">0 / 0</strong>
                             </div>
+                            <div class="msg-kpi-card">
+                                <span class="msg-kpi-label">Via WhatsApp</span>
+                                <strong class="msg-kpi-value" style="color: #4ade80;" id="msg-kpi-wa-ativas">0</strong>
+                            </div>
+                            <div class="msg-kpi-card">
+                                <span class="msg-kpi-label">Via E-mail</span>
+                                <strong class="msg-kpi-value" style="color: #38bdf8;" id="msg-kpi-email-ativas">0</strong>
+                            </div>
+                            <button type="button" class="msg-kpi-card is-clickable" id="msg-kpi-faltas-card"
+                                title="Clique para abrir a configuração automática de faltas por X dias">
+                                <span class="msg-kpi-label">Alerta Automático de Faltas ↗</span>
+                                <strong class="msg-kpi-value" style="font-size: 14px;" id="msg-kpi-faltas-status">Carregando...</strong>
+                            </button>
                         </div>
 
-                        <div id="lista-servicos-mensagens" style="display: flex; flex-direction: column; gap: 14px;">
+                        <div class="wa-antiban-box msg-antiban-slim" id="msg-servicos-antiban-banner">
+                            <span>🛡️ <strong>Anti-Bloqueio Ativo:</strong> Envios automáticos no WhatsApp saem 1 por vez com digitação simulada e intervalo seguro de 4–8s.</span>
+                        </div>
+
+                        <div class="card" style="padding: 14px 16px; margin-bottom: 14px;">
+                            <div
+                                style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-bottom: 10px;">
+                                <div style="display: flex; gap: 6px; flex-wrap: wrap;" id="msg-filtro-publico-bar">
+                                    <button type="button" class="btn btn-primary btn-sm" data-msg-filter="todos">Todas</button>
+                                    <button type="button" class="btn btn-secondary btn-sm" data-msg-filter="aluno">Para Alunos</button>
+                                    <button type="button" class="btn btn-secondary btn-sm" data-msg-filter="admin">Alertas Admin</button>
+                                </div>
+                                <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; flex: 1; justify-content: flex-end; min-width: 240px;">
+                                    <input type="text" id="msg-filtro-busca" class="form-input"
+                                        placeholder="Buscar serviço..." style="max-width: 260px;">
+                                    <button type="button" class="btn btn-secondary btn-sm" id="btn-msg-toggle-all-cards">
+                                        Expandir Textos
+                                    </button>
+                                </div>
+                            </div>
+                            <div id="msg-filtro-categoria-bar" style="display: flex; gap: 6px; flex-wrap: wrap;"></div>
+                        </div>
+
+                        <div id="lista-servicos-mensagens" style="display: flex; flex-direction: column; gap: 10px;">
                             <!-- Renderizado dinamicamente via MensagensConfigModule -->
                         </div>
                     </div>
 
-                    <!-- ABA 2: ENVIO MANUAL / LINK DO PORTAL COM TEXTOS PREDEFINIDOS -->
+                    <!-- ABA 2: ENVIO MANUAL / LINK DO PORTAL (GUIADO EM 3 PASSOS) -->
                     <div id="tab-msg-manual" style="display: none;">
                         <div class="card wa-queue-panel" id="msg-wa-queue-panel"
                             style="display: none; margin-bottom: 16px;">
@@ -1907,142 +1903,153 @@
                         </div>
 
                         <div class="card" style="padding: 20px;">
-                            <h3 style="font-size: 16px; font-weight: 700; color: #ffffff; margin: 0 0 14px 0;">
-                                Envio Rápido de Mensagem ou Link (gestor.procombate.com)
-                            </h3>
                             <form id="form-msg-manual">
-                                <div
-                                    style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-bottom: 14px;">
-                                    <div class="form-group" style="margin: 0;">
-                                        <label class="form-label" for="msg-manual-preset">Texto Predefinido</label>
-                                        <select id="msg-manual-preset" class="form-select"></select>
+                                <!-- PASSO 1 -->
+                                <div class="msg-step-block">
+                                    <div class="msg-step-head">
+                                        <span class="msg-step-badge">1</span>
+                                        <div>
+                                            <strong>Quem vai receber &amp; modelo pronto</strong>
+                                            <small>Escolha entre ativos, inativos, um aluno específico ou comece de um modelo</small>
+                                        </div>
                                     </div>
-                                    <div class="form-group" style="margin: 0;">
-                                        <label class="form-label" for="msg-manual-destino">Destinatário</label>
-                                        <select id="msg-manual-destino" class="form-select">
-                                            <option value="alunos_ativos">Somente Alunos Ativos</option>
-                                            <option value="alunos_inativos">Somente Alunos Inativos</option>
-                                            <option value="todos_alunos_geral">Todos os Alunos (Ativos e Inativos)</option>
-                                            <option value="aluno">Um Aluno Específico (Ativo ou Inativo)</option>
-                                            <option value="admin">Administrador(es) Configurados</option>
-                                        </select>
-                                        <span id="msg-manual-destino-count"
-                                            style="font-size: 11px; color: var(--text-muted); display: block; margin-top: 4px;"></span>
-                                    </div>
-                                    <div class="form-group" id="msg-manual-aluno-wrap"
-                                        style="margin: 0; display: none;">
-                                        <label class="form-label" for="msg-manual-aluno-id">Selecionar Aluno</label>
-                                        <select id="msg-manual-aluno-id" class="form-select"></select>
-                                    </div>
-                                </div>
-
-                                <div
-                                    style="display: flex; gap: 18px; flex-wrap: wrap; padding: 12px 14px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; margin-bottom: 14px;">
-                                    <label
-                                        style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: #ffffff; cursor: pointer;">
-                                        <input type="checkbox" id="msg-manual-wa" checked
-                                            style="width: 16px; height: 16px; accent-color: #22c55e;">
-                                        <span>Enviar via WhatsApp (Baileys)</span>
-                                    </label>
-                                    <label
-                                        style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: #ffffff; cursor: pointer;">
-                                        <input type="checkbox" id="msg-manual-email" checked
-                                            style="width: 16px; height: 16px; accent-color: #38bdf8;">
-                                        <span>Enviar via E-mail</span>
-                                    </label>
-                                    <label
-                                        style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: #ffffff; cursor: pointer;">
-                                        <input type="checkbox" id="msg-manual-incluir-link" checked
-                                            style="width: 16px; height: 16px; accent-color: #f97316;">
-                                        <span>Incluir link da página (gestor.procombate.com)</span>
-                                    </label>
-                                    <label id="msg-manual-portal-wrap"
-                                        style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: #ffffff; cursor: pointer;">
-                                        <input type="checkbox" id="msg-manual-publicar-portal"
-                                            style="width: 16px; height: 16px; accent-color: #eab308;">
-                                        <span>Publicar também na Caixa de Avisos do Portal</span>
-                                    </label>
-                                </div>
-
-                                <div id="msg-manual-antiban-box" class="wa-antiban-box" style="margin-bottom: 14px;">
                                     <div
-                                        style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
-                                        <strong style="font-size: 13px; color: #4ade80;">
-                                            🛡️ Proteção Anti-Bloqueio Meta (Envio Pausado)
-                                        </strong>
-                                        <span id="msg-manual-quota-info" style="font-size: 12px; color: #cbd5e1;">
-                                            Cota diária segura: 0 / 150 envios
-                                        </span>
+                                        style="display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px;">
+                                        <div class="form-group" style="margin: 0;">
+                                            <label class="form-label" for="msg-manual-destino">Destinatário</label>
+                                            <select id="msg-manual-destino" class="form-select">
+                                                <option value="alunos_ativos">Somente Alunos Ativos</option>
+                                                <option value="alunos_inativos">Somente Alunos Inativos</option>
+                                                <option value="todos_alunos_geral">Todos os Alunos (Ativos e Inativos)</option>
+                                                <option value="aluno">Um Aluno Específico (Ativo ou Inativo)</option>
+                                                <option value="admin">Administrador(es) Configurados</option>
+                                            </select>
+                                            <span id="msg-manual-destino-count"
+                                                style="font-size: 11px; color: #38bdf8; display: block; margin-top: 4px; font-weight: 600;"></span>
+                                        </div>
+                                        <div class="form-group" id="msg-manual-aluno-wrap"
+                                            style="margin: 0; display: none;">
+                                            <label class="form-label" for="msg-manual-aluno-id">Selecionar Aluno</label>
+                                            <select id="msg-manual-aluno-id" class="form-select"></select>
+                                        </div>
+                                        <div class="form-group" style="margin: 0;">
+                                            <label class="form-label" for="msg-manual-preset">Texto Predefinido</label>
+                                            <select id="msg-manual-preset" class="form-select"></select>
+                                        </div>
                                     </div>
-                                    <div class="form-group" style="margin-bottom: 10px;">
-                                        <label class="form-label" for="msg-manual-modo-envio">Ritmo de Disparo no
-                                            WhatsApp</label>
-                                        <select id="msg-manual-modo-envio" class="form-select">
-                                            <option value="seguro" selected>Seguro — 15–30s por msg + pausa de 2–3 min a
-                                                cada 10 envios (Recomendado)</option>
-                                            <option value="ultra_seguro">Ultra Seguro — 25–45s por msg + pausa de 3–4
-                                                min a cada 8 envios (Número Novo)</option>
-                                            <option value="moderado">Moderado — 8–16s por msg + pausa de 1–1,5 min a
-                                                cada 12 envios (Número Antigo)</option>
-                                        </select>
-                                    </div>
-                                    <div style="display: flex; gap: 18px; flex-wrap: wrap;">
-                                        <label
-                                            style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #e2e8f0; cursor: pointer;">
-                                            <input type="checkbox" id="msg-manual-personalizar-saudacao" checked
-                                                style="width: 15px; height: 15px; accent-color: #22c55e;">
-                                            <span>Personalizar saudação com 1º nome automaticamente (evita mensagens
-                                                idênticas)</span>
-                                        </label>
-                                        <label
-                                            style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #e2e8f0; cursor: pointer;">
-                                            <input type="checkbox" id="msg-manual-horario-comercial"
-                                                style="width: 15px; height: 15px; accent-color: #38bdf8;">
-                                            <span>Pausar automaticamente fora do horário comercial (08h às 21h)</span>
-                                        </label>
-                                    </div>
-                                    <p style="font-size: 11.5px; color: #94a3b8; margin: 8px 0 0 0;">
-                                        Os envios ocorrem em segundo plano, um por vez, com simulação de digitação,
-                                        deduplicação de telefones e pausa automática após 3 falhas seguidas.
-                                    </p>
                                 </div>
 
-                                <div class="form-group" style="margin-bottom: 14px;">
-                                    <label class="form-label" for="msg-manual-titulo">Título / Assunto</label>
-                                    <input type="text" id="msg-manual-titulo" class="form-input" required
-                                        maxlength="120" placeholder="Assunto da mensagem ou do e-mail">
-                                </div>
+                                <!-- PASSO 2 -->
+                                <div class="msg-step-block">
+                                    <div class="msg-step-head">
+                                        <span class="msg-step-badge">2</span>
+                                        <div>
+                                            <strong>Canais de envio &amp; proteção anti-bloqueio</strong>
+                                            <small>Defina por onde enviar e se deseja publicar na caixa de avisos</small>
+                                        </div>
+                                    </div>
+                                    <div
+                                        style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px;">
+                                        <label class="msg-toggle-pill is-wa">
+                                            <input type="checkbox" id="msg-manual-wa" checked>
+                                            <span>WhatsApp (Baileys)</span>
+                                        </label>
+                                        <label class="msg-toggle-pill is-email">
+                                            <input type="checkbox" id="msg-manual-email" checked>
+                                            <span>E-mail</span>
+                                        </label>
+                                        <label class="msg-toggle-pill is-link">
+                                            <input type="checkbox" id="msg-manual-incluir-link" checked>
+                                            <span>Incluir link do sistema</span>
+                                        </label>
+                                        <label id="msg-manual-portal-wrap" class="msg-toggle-pill is-admin">
+                                            <input type="checkbox" id="msg-manual-publicar-portal">
+                                            <span>Publicar nos Avisos do Portal</span>
+                                        </label>
+                                    </div>
 
-                                <div
-                                    style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-bottom: 16px;">
-                                    <div class="form-group" style="margin: 0;">
+                                    <div id="msg-manual-antiban-box" class="wa-antiban-box" style="margin-bottom: 0;">
                                         <div
-                                            style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                                            <label class="form-label" for="msg-manual-texto" style="margin: 0;">Mensagem
-                                                (use {nome} e {link})</label>
-                                            <button type="button" class="btn btn-secondary btn-sm"
-                                                id="btn-msg-manual-inserir-link"
-                                                style="padding: 3px 8px; font-size: 11px;">
-                                                + Inserir Link gestor.procombate.com
-                                            </button>
+                                            style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
+                                            <strong style="font-size: 13px; color: #4ade80;">
+                                                🛡️ Proteção Anti-Bloqueio Meta (Envio em Lote)
+                                            </strong>
+                                            <span id="msg-manual-quota-info" style="font-size: 12px; color: #cbd5e1;">
+                                                Cota diária segura: 0 / 150 envios
+                                            </span>
                                         </div>
-                                        <textarea id="msg-manual-texto" class="form-input" rows="7" required
-                                            maxlength="2500" style="resize: vertical; font-family: inherit;"></textarea>
-                                    </div>
-                                    <div>
-                                        <label class="form-label"
-                                            style="display: block; margin-bottom: 6px;">Pré-visualização da
-                                            Mensagem</label>
-                                        <div id="msg-manual-preview"
-                                            style="background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 14px; font-size: 13px; color: #e2e8f0; white-space: pre-wrap; min-height: 158px; line-height: 1.55;">
+                                        <div class="form-group" style="margin-bottom: 10px;">
+                                            <label class="form-label" for="msg-manual-modo-envio">Ritmo de Disparo no WhatsApp</label>
+                                            <select id="msg-manual-modo-envio" class="form-select">
+                                                <option value="seguro" selected>Seguro — 15–30s por msg + pausa de 2–3 min a
+                                                    cada 10 envios (Recomendado)</option>
+                                                <option value="ultra_seguro">Ultra Seguro — 25–45s por msg + pausa de 3–4
+                                                    min a cada 8 envios (Número Novo)</option>
+                                                <option value="moderado">Moderado — 8–16s por msg + pausa de 1–1,5 min a
+                                                    cada 12 envios (Número Antigo)</option>
+                                            </select>
+                                        </div>
+                                        <div style="display: flex; gap: 18px; flex-wrap: wrap;">
+                                            <label
+                                                style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #e2e8f0; cursor: pointer;">
+                                                <input type="checkbox" id="msg-manual-personalizar-saudacao" checked
+                                                    style="width: 15px; height: 15px; accent-color: #22c55e;">
+                                                <span>Personalizar saudação com 1º nome automaticamente</span>
+                                            </label>
+                                            <label
+                                                style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #e2e8f0; cursor: pointer;">
+                                                <input type="checkbox" id="msg-manual-horario-comercial"
+                                                    style="width: 15px; height: 15px; accent-color: #38bdf8;">
+                                                <span>Pausar fora do horário comercial (08h às 21h)</span>
+                                            </label>
                                         </div>
                                     </div>
                                 </div>
 
-                                <div style="display: flex; justify-content: flex-end; gap: 10px;">
-                                    <button type="submit" class="btn btn-primary" id="btn-enviar-msg-manual">
-                                        Enviar Mensagem Agora
-                                    </button>
+                                <!-- PASSO 3 -->
+                                <div class="msg-step-block" style="margin-bottom: 0; border-bottom: none; padding-bottom: 0;">
+                                    <div class="msg-step-head">
+                                        <span class="msg-step-badge">3</span>
+                                        <div>
+                                            <strong>Escreva e confira a pré-visualização</strong>
+                                            <small>Use <code>{nome}</code> para o primeiro nome e <code>{link}</code> para a URL do portal</small>
+                                        </div>
+                                    </div>
+                                    <div class="form-group" style="margin-bottom: 12px;">
+                                        <label class="form-label" for="msg-manual-titulo">Título / Assunto</label>
+                                        <input type="text" id="msg-manual-titulo" class="form-input" required
+                                            maxlength="120" placeholder="Assunto da mensagem ou do e-mail">
+                                    </div>
+
+                                    <div
+                                        style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-bottom: 16px;">
+                                        <div class="form-group" style="margin: 0;">
+                                            <div
+                                                style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                                                <label class="form-label" for="msg-manual-texto" style="margin: 0;">Texto da Mensagem</label>
+                                                <button type="button" class="btn btn-secondary btn-sm"
+                                                    id="btn-msg-manual-inserir-link"
+                                                    style="padding: 3px 8px; font-size: 11px;">
+                                                    + Inserir {link}
+                                                </button>
+                                            </div>
+                                            <textarea id="msg-manual-texto" class="form-input" rows="7" required
+                                                maxlength="2500" style="resize: vertical; font-family: inherit;"></textarea>
+                                        </div>
+                                        <div>
+                                            <label class="form-label"
+                                                style="display: block; margin-bottom: 6px;">Como o aluno vai receber</label>
+                                            <div id="msg-manual-preview"
+                                                style="background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 14px; font-size: 13px; color: #e2e8f0; white-space: pre-wrap; min-height: 158px; line-height: 1.55;">
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div style="display: flex; justify-content: flex-end; gap: 10px;">
+                                        <button type="submit" class="btn btn-primary" id="btn-enviar-msg-manual">
+                                            🚀 Enviar Mensagem Agora
+                                        </button>
+                                    </div>
                                 </div>
                             </form>
                         </div>
@@ -2067,7 +2074,7 @@
                                     <input type="text" id="msg-pendentes-busca" class="form-input"
                                         placeholder="Buscar nome, e-mail ou WhatsApp..." style="min-width: 230px;">
                                     <button type="button" class="btn btn-secondary btn-sm" id="btn-msg-recarregar-logs">
-                                        Atualizar
+                                        ↻ Atualizar
                                     </button>
                                 </div>
                             </div>
@@ -2163,6 +2170,73 @@
                                     </div>
                                 </div>
                             </div>
+                        </div>
+                    </div>
+
+                    <!-- ABA 4: CONTATOS DO ADMIN & PADRÕES GERAIS -->
+                    <div id="tab-msg-geral" style="display: none;">
+                        <div class="card" style="padding: 20px; margin-bottom: 18px;">
+                            <h3 style="font-size: 16px; font-weight: 700; color: #ffffff; margin: 0 0 6px 0;">
+                                Contatos do Administrador &amp; Link do Sistema
+                            </h3>
+                            <p style="font-size: 12.5px; color: var(--text-muted); margin: 0 0 18px 0;">
+                                Defina para quais números/e-mails vão os alertas administrativos e qual link é enviado aos alunos.
+                            </p>
+
+                            <div
+                                style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; margin-bottom: 18px;">
+                                <div class="form-group" style="margin: 0;">
+                                    <label class="form-label" for="msg-cfg-portal-url">Link da Página / Portal</label>
+                                    <input type="url" id="msg-cfg-portal-url" class="form-input"
+                                        value="https://gestor.procombate.com" placeholder="https://gestor.procombate.com">
+                                    <label
+                                        style="display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; color: var(--text-secondary); cursor: pointer;">
+                                        <input type="checkbox" id="msg-cfg-incluir-link" checked
+                                            style="width: 15px; height: 15px; accent-color: #f97316; cursor: pointer;">
+                                        <span>Incluir link automaticamente nos avisos habilitados</span>
+                                    </label>
+                                </div>
+                                <div class="form-group" style="margin: 0;">
+                                    <label class="form-label" for="msg-cfg-admin-whatsapp">WhatsApp do Admin (Alertas)</label>
+                                    <input type="text" id="msg-cfg-admin-whatsapp" class="form-input"
+                                        placeholder="(75) 99999-9999 (separe vários por vírgula)">
+                                    <span
+                                        style="font-size: 11px; color: var(--text-muted); display: block; margin-top: 4px;">Recebe alertas quando a opção "Admin WA" está ligada na regra.</span>
+                                </div>
+                                <div class="form-group" style="margin: 0;">
+                                    <label class="form-label" for="msg-cfg-admin-email">E-mail do Admin (Alertas)</label>
+                                    <input type="text" id="msg-cfg-admin-email" class="form-input"
+                                        placeholder="admin@procombate.com (separe vários por vírgula)">
+                                    <span
+                                        style="font-size: 11px; color: var(--text-muted); display: block; margin-top: 4px;">Recebe cópia por e-mail quando "Admin E-mail" está ligado na regra.</span>
+                                </div>
+                            </div>
+
+                            <div
+                                style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.08);">
+                                <button type="button" class="btn btn-secondary btn-sm" id="btn-msg-restaurar-tudo">
+                                    ↺ Restaurar Textos Padrão de Fábrica
+                                </button>
+                                <button type="button" class="btn btn-primary" id="btn-msg-salvar-config-geral">
+                                    💾 Salvar Contatos &amp; Padrões
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Barra Fixa de Alterações Não Salvas -->
+                    <div id="msg-dirty-save-bar" class="msg-dirty-bar" style="display: none;">
+                        <div class="msg-dirty-text">
+                            <span class="msg-dirty-dot"></span>
+                            <span>Você alterou configurações ou textos e ainda não salvou.</span>
+                        </div>
+                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                            <button type="button" class="btn btn-secondary btn-sm" id="btn-msg-descartar-alteracoes">
+                                Descartar
+                            </button>
+                            <button type="button" class="btn btn-primary btn-sm" id="btn-msg-salvar-dirty">
+                                💾 Salvar Alterações Agora
+                            </button>
                         </div>
                     </div>
                 </section>
@@ -5433,7 +5507,7 @@
     <script src="/js/arena-admin.js?v=1.1"></script>
     <script src="/js/missoes.js?v=1.1"></script>
     <script src="/js/exames.js?v=4.3"></script>
-    <script src="/js/mensagens-config.js?v=1.6"></script>
+    <script src="/js/mensagens-config.js?v=1.7"></script>
     <script src="/js/equipe.js?v=1.1"></script>
     <script src="/js/app.js?v=4.5"></script>
 </body>

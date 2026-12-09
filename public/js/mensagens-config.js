@@ -4,7 +4,10 @@ const MensagensConfigModule = {
     catalog: [],
     manualPresets: [],
     filterPublico: 'todos',
+    filterCategoria: 'todas',
     filterBusca: '',
+    expandedKeys: new Set(),
+    hasUnsavedChanges: false,
     logsPage: 1,
     logsLimit: 15,
     logsPagination: { page: 1, limit: 15, total: 0, total_pages: 1, has_prev: false, has_next: false, from: 0, to: 0 },
@@ -18,8 +21,17 @@ const MensagensConfigModule = {
         this.initialized = true;
     },
 
+    markDirty(isDirty = true) {
+        this.hasUnsavedChanges = Boolean(isDirty);
+        const bar = document.getElementById('msg-dirty-save-bar');
+        if (bar) bar.style.display = this.hasUnsavedChanges ? 'flex' : 'none';
+    },
+
     bindEvents() {
         document.getElementById('btn-msg-salvar-config')?.addEventListener('click', () => this.saveConfig());
+        document.getElementById('btn-msg-salvar-config-geral')?.addEventListener('click', () => this.saveConfig());
+        document.getElementById('btn-msg-salvar-dirty')?.addEventListener('click', () => this.saveConfig());
+        document.getElementById('btn-msg-descartar-alteracoes')?.addEventListener('click', () => this.loadAll());
         document.getElementById('btn-msg-restaurar-tudo')?.addEventListener('click', () => this.restoreDefaults(null));
         document.getElementById('btn-msg-abrir-whatsapp')?.addEventListener('click', () => {
             if (window.AlunosModule) AlunosModule.openWhatsAppModal();
@@ -29,8 +41,26 @@ const MensagensConfigModule = {
         document.getElementById('btn-tab-msg-servicos')?.addEventListener('click', () => this.switchTab('servicos'));
         document.getElementById('btn-tab-msg-manual')?.addEventListener('click', () => this.switchTab('manual'));
         document.getElementById('btn-tab-msg-logs')?.addEventListener('click', () => this.switchTab('logs'));
+        document.getElementById('btn-tab-msg-geral')?.addEventListener('click', () => this.switchTab('geral'));
 
-        // Filtros de serviços
+        // Atalho no card de Alerta de Faltas para abrir direto a configuração de X dias
+        document.getElementById('msg-kpi-faltas-card')?.addEventListener('click', () => {
+            this.jumpToServiceRule('alerta_faltas_consecutivas');
+        });
+
+        // Botão Expandir / Recolher Todos os textos
+        document.getElementById('btn-msg-toggle-all-cards')?.addEventListener('click', () => {
+            const visible = this.getFilteredCatalog();
+            const allExpanded = visible.length > 0 && visible.every(ev => this.expandedKeys.has(ev.key));
+            if (allExpanded) {
+                visible.forEach(ev => this.expandedKeys.delete(ev.key));
+            } else {
+                visible.forEach(ev => this.expandedKeys.add(ev.key));
+            }
+            this.renderServicesList();
+        });
+
+        // Filtros de serviços (público e categoria)
         document.getElementById('msg-filtro-publico-bar')?.addEventListener('click', (e) => {
             const btn = e.target.closest('[data-msg-filter]');
             if (!btn) return;
@@ -38,6 +68,14 @@ const MensagensConfigModule = {
             document.querySelectorAll('#msg-filtro-publico-bar [data-msg-filter]').forEach(el => {
                 el.className = el === btn ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
             });
+            this.renderServicesList();
+        });
+
+        document.getElementById('msg-filtro-categoria-bar')?.addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-msg-cat]');
+            if (!btn) return;
+            this.filterCategoria = btn.getAttribute('data-msg-cat') || 'todas';
+            this.renderCategoryFilters();
             this.renderServicesList();
         });
 
@@ -51,16 +89,20 @@ const MensagensConfigModule = {
             if (this.config) this.config.portal_url = e.target.value;
             this.updateAllServicePreviews();
             this.updateManualPreview();
+            this.markDirty(true);
         });
         document.getElementById('msg-cfg-incluir-link')?.addEventListener('change', (e) => {
             if (this.config) this.config.incluir_link_padrao = e.target.checked;
             this.updateAllServicePreviews();
+            this.markDirty(true);
         });
         document.getElementById('msg-cfg-admin-whatsapp')?.addEventListener('input', (e) => {
             if (this.config) this.config.admin_whatsapp = e.target.value;
+            this.markDirty(true);
         });
         document.getElementById('msg-cfg-admin-email')?.addEventListener('input', (e) => {
             if (this.config) this.config.admin_email = e.target.value;
+            this.markDirty(true);
         });
 
         // Delegação de eventos para lista de serviços
@@ -72,13 +114,20 @@ const MensagensConfigModule = {
                 if (!key || !field || !this.config?.regras?.[key]) return;
                 if (e.target.type === 'checkbox') {
                     this.config.regras[key][field] = e.target.checked;
+                    const pill = e.target.closest('.msg-toggle-pill');
+                    if (pill) pill.classList.toggle('is-checked', e.target.checked);
+                    this.syncRuleStatusVisual(key);
+                    this.updateServicesSummary();
                     this.updateServiceCardPreview(key);
+                    this.markDirty(true);
                 } else if (e.target.type === 'number') {
                     const min = Number(e.target.min || 1);
                     const max = Number(e.target.max || 90);
                     const val = Math.min(max, Math.max(min, parseInt(e.target.value, 10) || min));
                     e.target.value = String(val);
                     this.config.regras[key][field] = val;
+                    this.updateServicesSummary();
+                    this.markDirty(true);
                 }
             });
 
@@ -90,14 +139,28 @@ const MensagensConfigModule = {
                     const parsed = parseInt(e.target.value, 10);
                     if (!Number.isNaN(parsed) && parsed > 0) {
                         this.config.regras[key][field] = parsed;
+                        this.updateServicesSummary();
+                        this.markDirty(true);
                     }
                     return;
                 }
                 this.config.regras[key][field] = e.target.value;
                 this.updateServiceCardPreview(key);
+                this.markDirty(true);
             });
 
             listEl.addEventListener('click', (e) => {
+                const expandBtn = e.target.closest('[data-toggle-expand]');
+                if (expandBtn) {
+                    const key = expandBtn.getAttribute('data-toggle-expand');
+                    if (key) {
+                        if (this.expandedKeys.has(key)) this.expandedKeys.delete(key);
+                        else this.expandedKeys.add(key);
+                        this.renderServicesList();
+                    }
+                    return;
+                }
+
                 const runAbsenceBtn = e.target.closest('[data-run-absence-check]');
                 if (runAbsenceBtn) {
                     this.runAutomaticAbsenceCheck(runAbsenceBtn);
@@ -115,6 +178,7 @@ const MensagensConfigModule = {
                         if (this.config?.regras?.[key]) {
                             this.config.regras[key][targetField] = textarea.value;
                             this.updateServiceCardPreview(key);
+                            this.markDirty(true);
                         }
                     }
                     return;
@@ -235,20 +299,26 @@ const MensagensConfigModule = {
         const isServicos = tab === 'servicos';
         const isManual = tab === 'manual';
         const isLogs = tab === 'logs';
+        const isGeral = tab === 'geral';
 
         const btnServ = document.getElementById('btn-tab-msg-servicos');
         const btnMan = document.getElementById('btn-tab-msg-manual');
         const btnLogs = document.getElementById('btn-tab-msg-logs');
+        const btnGeral = document.getElementById('btn-tab-msg-geral');
         const paneServ = document.getElementById('tab-msg-servicos');
         const paneMan = document.getElementById('tab-msg-manual');
         const paneLogs = document.getElementById('tab-msg-logs');
+        const paneGeral = document.getElementById('tab-msg-geral');
 
-        if (btnServ) btnServ.className = isServicos ? 'btn btn-primary' : 'btn btn-secondary';
-        if (btnMan) btnMan.className = isManual ? 'btn btn-primary' : 'btn btn-secondary';
-        if (btnLogs) btnLogs.className = isLogs ? 'btn btn-primary' : 'btn btn-secondary';
+        if (btnServ) btnServ.classList.toggle('active', isServicos);
+        if (btnMan) btnMan.classList.toggle('active', isManual);
+        if (btnLogs) btnLogs.classList.toggle('active', isLogs);
+        if (btnGeral) btnGeral.classList.toggle('active', isGeral);
+
         if (paneServ) paneServ.style.display = isServicos ? 'block' : 'none';
         if (paneMan) paneMan.style.display = isManual ? 'block' : 'none';
         if (paneLogs) paneLogs.style.display = isLogs ? 'block' : 'none';
+        if (paneGeral) paneGeral.style.display = isGeral ? 'block' : 'none';
 
         if (isManual) {
             this.loadManualAlunos();
@@ -261,6 +331,28 @@ const MensagensConfigModule = {
                 this.loadLogsAndPendentes();
             }
         }
+    },
+
+    jumpToServiceRule(eventKey) {
+        if (!eventKey) return;
+        this.switchTab('servicos');
+        this.filterPublico = 'todos';
+        this.filterCategoria = 'todas';
+        this.filterBusca = '';
+        const buscaEl = document.getElementById('msg-filtro-busca');
+        if (buscaEl) buscaEl.value = '';
+        document.querySelectorAll('#msg-filtro-publico-bar [data-msg-filter]').forEach(el => {
+            el.className = el.getAttribute('data-msg-filter') === 'todos' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
+        });
+        this.expandedKeys.add(eventKey);
+        this.renderCategoryFilters();
+        this.renderServicesList();
+        setTimeout(() => {
+            const card = document.querySelector(`.msg-rule-card[data-rule-card="${eventKey}"]`);
+            if (card && typeof card.scrollIntoView === 'function') {
+                card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+        }, 60);
     },
 
     insertAtCursor(textarea, token) {
@@ -286,12 +378,15 @@ const MensagensConfigModule = {
             this.manualPresets = Array.isArray(res.data.manualPresets) ? res.data.manualPresets : [];
 
             this.fillGeneralFields();
+            this.renderCategoryFilters();
+            this.updateServicesSummary();
             this.renderServicesList();
             this.populateManualPresets();
             this.loadManualAlunos();
             this.loadPendentes();
             this.updateAntiBanVisibility();
             this.loadWaQueueStatus();
+            this.markDirty(false);
         } catch (err) {
             UI.showToast(err.message || 'Erro ao carregar configurações de mensagens.', 'error');
         }
@@ -423,19 +518,114 @@ const MensagensConfigModule = {
         }
     },
 
+    getFilteredCatalog() {
+        const categoryPriority = {
+            'Frequência & Retenção': 1,
+            'Financeiro': 2,
+            'Cadastro & Acesso': 3,
+            'Matrículas & Status': 4,
+            'Avaliações & Evolução': 5,
+            'Exames de Graduação': 6
+        };
+
+        return [...(this.catalog || [])]
+            .sort((a, b) => (categoryPriority[a.categoria] || 99) - (categoryPriority[b.categoria] || 99))
+            .filter(ev => {
+                if (this.filterPublico === 'aluno' && !ev.supportsAluno) return false;
+                if (this.filterPublico === 'admin' && !ev.supportsAdmin) return false;
+                if (this.filterCategoria !== 'todas' && ev.categoria !== this.filterCategoria) return false;
+                if (this.filterBusca) {
+                    const hay = `${ev.titulo} ${ev.categoria} ${ev.descricao}`.toLowerCase();
+                    if (!hay.includes(this.filterBusca)) return false;
+                }
+                return true;
+            });
+    },
+
+    renderCategoryFilters() {
+        const bar = document.getElementById('msg-filtro-categoria-bar');
+        if (!bar) return;
+
+        const categoryPriority = {
+            'Frequência & Retenção': 1,
+            'Financeiro': 2,
+            'Cadastro & Acesso': 3,
+            'Matrículas & Status': 4,
+            'Avaliações & Evolução': 5,
+            'Exames de Graduação': 6
+        };
+        const cats = Array.from(new Set((this.catalog || []).map(ev => ev.categoria).filter(Boolean)))
+            .sort((a, b) => (categoryPriority[a] || 99) - (categoryPriority[b] || 99));
+
+        bar.innerHTML = [
+            `<button type="button" class="btn ${this.filterCategoria === 'todas' ? 'btn-primary' : 'btn-secondary'} btn-sm" data-msg-cat="todas" style="font-size: 11.5px; padding: 4px 10px;">Todas Categorias</button>`,
+            ...cats.map(cat => `
+                <button type="button" class="btn ${this.filterCategoria === cat ? 'btn-primary' : 'btn-secondary'} btn-sm" data-msg-cat="${UI.escapeHtml(cat)}" style="font-size: 11.5px; padding: 4px 10px;">
+                    ${UI.escapeHtml(cat)}
+                </button>
+            `)
+        ].join('');
+    },
+
+    isRuleActive(ev, rule) {
+        if (!rule) return false;
+        if (ev.supportsScheduleConfig && !rule.ativo) return false;
+        return Boolean(rule.aluno_whatsapp || rule.aluno_email || rule.admin_whatsapp || rule.admin_email);
+    },
+
+    syncRuleStatusVisual(key) {
+        const ev = this.catalog.find(item => item.key === key);
+        const rule = this.config?.regras?.[key];
+        const card = document.querySelector(`.msg-rule-card[data-rule-card="${key}"]`);
+        if (!ev || !rule || !card) return;
+        const active = this.isRuleActive(ev, rule);
+        card.classList.toggle('is-inactive', !active);
+        const dot = card.querySelector('.msg-status-dot');
+        if (dot) dot.classList.toggle('is-on', active);
+    },
+
+    updateServicesSummary() {
+        const total = (this.catalog || []).length;
+        let ativas = 0;
+        let waAtivas = 0;
+        let emailAtivas = 0;
+
+        for (const ev of (this.catalog || [])) {
+            const rule = this.config?.regras?.[ev.key] || ev.defaults;
+            if (this.isRuleActive(ev, rule)) ativas++;
+            if (rule.aluno_whatsapp || rule.admin_whatsapp) waAtivas++;
+            if (rule.aluno_email || rule.admin_email) emailAtivas++;
+        }
+
+        const elAtivas = document.getElementById('msg-kpi-regras-ativas');
+        const elWa = document.getElementById('msg-kpi-wa-ativas');
+        const elMail = document.getElementById('msg-kpi-email-ativas');
+        const elFaltas = document.getElementById('msg-kpi-faltas-status');
+
+        if (elAtivas) elAtivas.textContent = `${ativas} / ${total}`;
+        if (elWa) elWa.textContent = String(waAtivas);
+        if (elMail) elMail.textContent = String(emailAtivas);
+        if (elFaltas) {
+            const fRule = this.config?.regras?.alerta_faltas_consecutivas;
+            if (fRule && fRule.ativo) {
+                elFaltas.innerHTML = `<span style="color: #4ade80;">Ativo (${Number(fRule.dias_sem_treino || 7)}+ dias)</span>`;
+            } else {
+                elFaltas.innerHTML = `<span style="color: #fbbf24;">Desativado • Clique p/ configurar</span>`;
+            }
+        }
+    },
+
     renderServicesList() {
         const container = document.getElementById('lista-servicos-mensagens');
         if (!container || !this.config) return;
 
-        const filtered = this.catalog.filter(ev => {
-            if (this.filterPublico === 'aluno' && !ev.supportsAluno) return false;
-            if (this.filterPublico === 'admin' && !ev.supportsAdmin) return false;
-            if (this.filterBusca) {
-                const hay = `${ev.titulo} ${ev.categoria} ${ev.descricao}`.toLowerCase();
-                if (!hay.includes(this.filterBusca)) return false;
-            }
-            return true;
-        });
+        const filtered = this.getFilteredCatalog();
+
+        const toggleAllBtn = document.getElementById('btn-msg-toggle-all-cards');
+        if (toggleAllBtn) {
+            const allExpanded = filtered.length > 0 && filtered.every(ev => this.expandedKeys.has(ev.key));
+            toggleAllBtn.textContent = allExpanded ? '▲ Recolher Textos' : '✏️ Expandir Textos';
+        }
 
         if (filtered.length === 0) {
             container.innerHTML = `<div class="card" style="padding: 28px; text-align: center; color: var(--text-muted);">Nenhum serviço encontrado para o filtro selecionado.</div>`;
@@ -448,11 +638,8 @@ const MensagensConfigModule = {
             const rule = this.config.regras?.[ev.key] || ev.defaults;
             const keySafe = UI.escapeHtml(ev.key);
             const includeLink = Boolean(includeLinkGlobal && rule.incluir_link);
-
-            const badgesPublico = [
-                ev.supportsAluno ? `<span style="font-size: 11px; padding: 3px 8px; border-radius: 999px; background: rgba(34, 197, 94, 0.14); color: #4ade80; font-weight: 700;">Aluno</span>` : '',
-                ev.supportsAdmin ? `<span style="font-size: 11px; padding: 3px 8px; border-radius: 999px; background: rgba(249, 115, 22, 0.16); color: #fb923c; font-weight: 700;">Admin</span>` : ''
-            ].filter(Boolean).join(' ');
+            const isExpanded = this.expandedKeys.has(ev.key);
+            const isActive = this.isRuleActive(ev, rule);
 
             const varChips = (ev.variaveis || []).map(v => `
                 <button type="button" class="btn btn-secondary btn-sm"
@@ -464,20 +651,46 @@ const MensagensConfigModule = {
                 </button>
             `).join('');
 
+            const inlineScheduleBadge = ev.supportsScheduleConfig ? `
+                <label class="msg-toggle-pill is-link ${rule.ativo ? 'is-checked' : ''}" title="Ativar/desativar verificação automática">
+                    <input type="checkbox" data-event-key="${keySafe}" data-field="ativo" ${rule.ativo ? 'checked' : ''}>
+                    <span>Auto (${Number(rule.dias_sem_treino || 7)}d)</span>
+                </label>
+            ` : '';
+
+            const inlineAlunoGroup = ev.supportsAluno ? `
+                <div class="msg-channel-group">
+                    <span class="msg-channel-group-label">Aluno</span>
+                    <label class="msg-toggle-pill is-wa ${rule.aluno_whatsapp ? 'is-checked' : ''}" title="Enviar WhatsApp para o aluno">
+                        <input type="checkbox" data-event-key="${keySafe}" data-field="aluno_whatsapp" ${rule.aluno_whatsapp ? 'checked' : ''}>
+                        <span>WA</span>
+                    </label>
+                    <label class="msg-toggle-pill is-email ${rule.aluno_email ? 'is-checked' : ''}" title="Enviar E-mail para o aluno">
+                        <input type="checkbox" data-event-key="${keySafe}" data-field="aluno_email" ${rule.aluno_email ? 'checked' : ''}>
+                        <span>E-mail</span>
+                    </label>
+                </div>
+            ` : '';
+
+            const inlineAdminGroup = ev.supportsAdmin ? `
+                <div class="msg-channel-group">
+                    <span class="msg-channel-group-label">Admin</span>
+                    <label class="msg-toggle-pill is-admin ${rule.admin_whatsapp ? 'is-checked' : ''}" title="Alertar Admin no WhatsApp">
+                        <input type="checkbox" data-event-key="${keySafe}" data-field="admin_whatsapp" ${rule.admin_whatsapp ? 'checked' : ''}>
+                        <span>WA</span>
+                    </label>
+                    <label class="msg-toggle-pill is-email ${rule.admin_email ? 'is-checked' : ''}" title="Alertar Admin por E-mail">
+                        <input type="checkbox" data-event-key="${keySafe}" data-field="admin_email" ${rule.admin_email ? 'checked' : ''}>
+                        <span>E-mail</span>
+                    </label>
+                </div>
+            ` : '';
+
             const alunoPanelHtml = ev.supportsAluno ? `
                 <div style="background: rgba(255,255,255,0.025); border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; padding: 14px;">
                     <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px;">
-                        <strong style="font-size: 13px; color: #4ade80;">Envio para o Aluno</strong>
-                        <div style="display: flex; gap: 14px; flex-wrap: wrap;">
-                            <label style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: #e2e8f0; cursor: pointer;">
-                                <input type="checkbox" data-event-key="${keySafe}" data-field="aluno_whatsapp" ${rule.aluno_whatsapp ? 'checked' : ''} style="accent-color: #22c55e;">
-                                <span>WhatsApp</span>
-                            </label>
-                            <label style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: #e2e8f0; cursor: pointer;">
-                                <input type="checkbox" data-event-key="${keySafe}" data-field="aluno_email" ${rule.aluno_email ? 'checked' : ''} style="accent-color: #38bdf8;">
-                                <span>E-mail</span>
-                            </label>
-                        </div>
+                        <strong style="font-size: 13px; color: #4ade80;">Mensagem para o Aluno</strong>
+                        <span style="font-size: 11px; color: var(--text-muted);">Editável para WhatsApp e E-mail</span>
                     </div>
                     <textarea class="form-input" rows="4" data-event-key="${keySafe}" data-field="mensagem_aluno" maxlength="2500" style="font-size: 13px; line-height: 1.45; resize: vertical;">${UI.escapeHtml(rule.mensagem_aluno || '')}</textarea>
                     <div style="margin-top: 8px;">
@@ -490,17 +703,8 @@ const MensagensConfigModule = {
             const adminPanelHtml = ev.supportsAdmin ? `
                 <div style="background: rgba(255,255,255,0.025); border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; padding: 14px;">
                     <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px;">
-                        <strong style="font-size: 13px; color: #fb923c;">Alerta para o Admin</strong>
-                        <div style="display: flex; gap: 14px; flex-wrap: wrap;">
-                            <label style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: #e2e8f0; cursor: pointer;">
-                                <input type="checkbox" data-event-key="${keySafe}" data-field="admin_whatsapp" ${rule.admin_whatsapp ? 'checked' : ''} style="accent-color: #22c55e;">
-                                <span>WhatsApp Admin</span>
-                            </label>
-                            <label style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: #e2e8f0; cursor: pointer;">
-                                <input type="checkbox" data-event-key="${keySafe}" data-field="admin_email" ${rule.admin_email ? 'checked' : ''} style="accent-color: #38bdf8;">
-                                <span>E-mail Admin</span>
-                            </label>
-                        </div>
+                        <strong style="font-size: 13px; color: #fb923c;">Mensagem para o Admin</strong>
+                        <span style="font-size: 11px; color: var(--text-muted);">Editável para alertas internos</span>
                     </div>
                     <textarea class="form-input" rows="4" data-event-key="${keySafe}" data-field="mensagem_admin" maxlength="2500" style="font-size: 13px; line-height: 1.45; resize: vertical;">${UI.escapeHtml(rule.mensagem_admin || '')}</textarea>
                     <div style="margin-top: 8px;">
@@ -535,38 +739,55 @@ const MensagensConfigModule = {
             ` : '';
 
             return `
-                <div class="card" style="padding: 18px;">
-                    <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px;">
-                        <div>
-                            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px;">
-                                <span style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #94a3b8;">${UI.escapeHtml(ev.categoria)}</span>
-                                ${badgesPublico}
+                <div class="card msg-rule-card ${isExpanded ? 'is-expanded' : ''} ${isActive ? '' : 'is-inactive'}" data-rule-card="${keySafe}">
+                    <div class="msg-rule-row">
+                        <div class="msg-rule-info">
+                            <span class="msg-status-dot ${isActive ? 'is-on' : ''}" title="${isActive ? 'Regra ativa' : 'Nenhum canal ativo'}"></span>
+                            <div>
+                                <div class="msg-rule-meta">
+                                    <h4 class="msg-rule-title">${UI.escapeHtml(ev.titulo)}</h4>
+                                    <span class="msg-cat-badge">${UI.escapeHtml(ev.categoria)}</span>
+                                </div>
+                                <p class="msg-rule-desc">${UI.escapeHtml(ev.descricao)}</p>
                             </div>
-                            <h4 style="margin: 0; font-size: 15px; color: #ffffff; font-weight: 700;">${UI.escapeHtml(ev.titulo)}</h4>
-                            <p style="margin: 4px 0 0 0; font-size: 12px; color: var(--text-muted);">${UI.escapeHtml(ev.descricao)}</p>
                         </div>
-                        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-                            <label style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: #f8fafc; background: rgba(249, 115, 22, 0.12); border: 1px solid rgba(249, 115, 22, 0.28); padding: 6px 10px; border-radius: 8px; cursor: pointer;">
-                                <input type="checkbox" data-event-key="${keySafe}" data-field="incluir_link" ${rule.incluir_link ? 'checked' : ''} style="accent-color: #f97316;">
-                                <span>Enviar link gestor.procombate.com</span>
-                            </label>
-                            <button type="button" class="btn btn-secondary btn-sm" data-reset-event="${keySafe}" title="Restaurar textos originais deste serviço">
-                                Restaurar Padrão
+
+                        <div class="msg-rule-controls">
+                            ${inlineScheduleBadge}
+                            ${inlineAlunoGroup}
+                            ${inlineAdminGroup}
+                            <button type="button" class="btn btn-secondary btn-sm" data-toggle-expand="${keySafe}">
+                                ${isExpanded ? '▲ Recolher' : '✏️ Editar texto'}
                             </button>
                         </div>
                     </div>
 
-                    ${schedulePanelHtml}
+                    ${isExpanded ? `
+                        <div class="msg-rule-body">
+                            ${schedulePanelHtml}
 
-                    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 12px;">
-                        <span style="font-size: 11px; color: var(--text-muted);">Variáveis disponíveis (clique para inserir):</span>
-                        ${varChips}
-                    </div>
+                            <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px;">
+                                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                                    <span style="font-size: 11px; color: var(--text-muted);">Variáveis:</span>
+                                    ${varChips}
+                                </div>
+                                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                    <label class="msg-toggle-pill is-link ${rule.incluir_link ? 'is-checked' : ''}">
+                                        <input type="checkbox" data-event-key="${keySafe}" data-field="incluir_link" ${rule.incluir_link ? 'checked' : ''}>
+                                        <span>Incluir link do portal</span>
+                                    </label>
+                                    <button type="button" class="btn btn-secondary btn-sm" data-reset-event="${keySafe}" title="Restaurar textos originais deste serviço">
+                                        ↺ Restaurar Padrão
+                                    </button>
+                                </div>
+                            </div>
 
-                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px;">
-                        ${alunoPanelHtml}
-                        ${adminPanelHtml}
-                    </div>
+                            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px;">
+                                ${alunoPanelHtml}
+                                ${adminPanelHtml}
+                            </div>
+                        </div>
+                    ` : ''}
                 </div>
             `;
         }).join('');
@@ -574,11 +795,16 @@ const MensagensConfigModule = {
 
     async saveConfig() {
         if (!this.config) return;
-        const btn = document.getElementById('btn-msg-salvar-config');
-        if (btn) {
+        const btns = [
+            document.getElementById('btn-msg-salvar-config'),
+            document.getElementById('btn-msg-salvar-config-geral'),
+            document.getElementById('btn-msg-salvar-dirty')
+        ].filter(Boolean);
+        btns.forEach((btn) => {
             btn.disabled = true;
+            btn.dataset.origLabel = btn.textContent;
             btn.textContent = 'Salvando...';
-        }
+        });
 
         try {
             const payload = {
@@ -595,15 +821,17 @@ const MensagensConfigModule = {
             }
             this.config = res.data;
             this.fillGeneralFields();
+            this.updateServicesSummary();
             this.updateAllServicePreviews();
+            this.markDirty(false);
             UI.showToast(res.message || 'Configurações salvas com sucesso!', 'success');
         } catch (err) {
             UI.showToast(err.message || 'Erro ao salvar configurações.', 'error');
         } finally {
-            if (btn) {
+            btns.forEach((btn) => {
                 btn.disabled = false;
-                btn.textContent = 'Salvar Configurações';
-            }
+                if (btn.dataset.origLabel) btn.textContent = btn.dataset.origLabel;
+            });
         }
     },
 
@@ -620,7 +848,9 @@ const MensagensConfigModule = {
             }
             this.config = res.data;
             this.fillGeneralFields();
+            this.updateServicesSummary();
             this.renderServicesList();
+            this.markDirty(false);
             UI.showToast(res.message || 'Textos padrão restaurados!', 'success');
         } catch (err) {
             UI.showToast(err.message || 'Erro ao restaurar padrões.', 'error');

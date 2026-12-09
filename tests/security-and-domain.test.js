@@ -4314,7 +4314,7 @@ test('WhatsApp Envio em Massa Pausado (Anti-Bloqueio): Fila Sequencial, Pausa/Re
     assert.ok(indexHtml.includes('id="btn-wa-queue-pause"'));
     assert.ok(indexHtml.includes('id="btn-wa-queue-resume"'));
     assert.ok(indexHtml.includes('id="btn-wa-queue-cancel"'));
-    assert.ok(indexHtml.includes('mensagens-config.js?v=1.6'));
+    assert.ok(indexHtml.includes('mensagens-config.js?v=1.7'));
     assert.ok(msgJs.includes('loadWaQueueStatus'));
     assert.ok(BULK_PROFILES.seguro && BULK_PROFILES.ultra_seguro && BULK_PROFILES.moderado);
 });
@@ -6995,7 +6995,7 @@ test('Check-in & Mensagens Automáticas: Faltas em sequência (Dossiê 360), ale
     assert.ok(indexHtml.includes('value="todos_alunos_geral"'));
     assert.ok(indexHtml.includes('id="faltas-envio-filter"'));
     assert.ok(indexHtml.includes('/js/checkins.js?v=2.5'));
-    assert.ok(indexHtml.includes('/js/mensagens-config.js?v=1.6'));
+    assert.ok(indexHtml.includes('/js/mensagens-config.js?v=1.7'));
     assert.ok(checkinsJs.includes('loadFaltasConsecutivas'));
     assert.ok(checkinsJs.includes('AlunoDetalhesModule.openDossier'));
     assert.ok(checkinsJs.includes('openModalMensagemFalta'));
@@ -7009,6 +7009,18 @@ test('Check-in & Mensagens Automáticas: Faltas em sequência (Dossiê 360), ale
     assert.ok(serverSrc.includes("const pool = require('./db/connection')"));
     assert.doesNotThrow(() => new Function(checkinsJs), 'checkins.js deve compilar sem erros de sintaxe');
     assert.doesNotThrow(() => new Function(msgConfigJs), 'mensagens-config.js deve compilar sem erros de sintaxe');
+
+    // Contratos de UX da Central de Mensagens
+    assert.ok(indexHtml.includes('id="btn-tab-msg-geral"'));
+    assert.ok(indexHtml.includes('id="tab-msg-geral"'));
+    assert.ok(indexHtml.includes('id="msg-dirty-save-bar"'));
+    assert.ok(indexHtml.includes('id="msg-servicos-summary-bar"'));
+    assert.ok(indexHtml.includes('id="msg-filtro-categoria-bar"'));
+    assert.ok(indexHtml.includes('/css/style.css?v=6.8'));
+    assert.ok(msgConfigJs.includes('expandedKeys'));
+    assert.ok(msgConfigJs.includes('markDirty'));
+    assert.ok(msgConfigJs.includes('updateServicesSummary'));
+    assert.ok(msgConfigJs.includes('renderCategoryFilters'));
 });
 
 test.after(async () => {
