@@ -4953,11 +4953,11 @@ test('Arena 8-Bit PRO COMBATE: Módulos Externos, Controles Ergonômicos e Reali
     // 1. HTML limpo sem scripts/estilos inline (permite CSP script-src 'self')
     assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), false, 'index.html não deve conter <script> inline');
     assert.equal(html.includes('<style>'), false, 'index.html não deve conter <style> inline');
-    assert.ok(html.includes('/arena-muay-thai/css/arena.css?v=1.9'));
+    assert.ok(html.includes('/arena-muay-thai/css/arena.css?v=2.0'));
     assert.ok(html.includes('/arena-muay-thai/js/sound.js?v=1.1'));
     assert.ok(html.includes('/arena-muay-thai/js/sprites.js?v=2.0'));
-    assert.ok(html.includes('/arena-muay-thai/js/engine.js?v=1.3'));
-    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=2.2'));
+    assert.ok(html.includes('/arena-muay-thai/js/engine.js?v=1.4'));
+    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=2.3'));
 
     assert.ok(html.includes('id="arenaTouchControls"'));
     assert.ok(html.includes('id="arenaAnalogBase"'));
@@ -7478,6 +7478,36 @@ test('Arena 8-Bit PRO COMBATE: Motor ChibiFighterRenderer 48x48, Paper-Doll, Est
     assert.equal(renderer.resolveState({ pose: 'special' }), 'SPECIAL');
     assert.equal(renderer.resolveState({ isHurt: true }), 'HIT');
     assert.equal(renderer.resolveState({ pose: 'ko' }), 'KO');
+});
+
+test('Arena 8-Bit PRO COMBATE: Tela Pós-Luta Responsiva no Mobile (Retrato e Paisagem)', () => {
+    const arenaDir = path.join(__dirname, '../public/arena-muay-thai');
+    const html = fs.readFileSync(path.join(arenaDir, 'index.html'), 'utf8');
+    const css = fs.readFileSync(path.join(arenaDir, 'css/arena.css'), 'utf8');
+    const engineJs = fs.readFileSync(path.join(arenaDir, 'js/engine.js'), 'utf8');
+    const lobbyJs = fs.readFileSync(path.join(arenaDir, 'js/lobby.js'), 'utf8');
+
+    assert.ok(html.includes('id="screen-result"'));
+    assert.ok(html.includes('class="result-actions"'));
+    assert.ok(html.includes('class="result-ranking-banner result-boss-banner"'));
+    assert.ok(html.includes('id="btnResultOpenGuia"'));
+    assert.ok(html.includes('id="btnRetrySaveMatch"'));
+    assert.ok(html.includes('id="btnResultLobby"'));
+    assert.ok(html.includes('id="btnResultRematch"'));
+    assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), false);
+    assert.equal(html.includes('<style>'), false);
+
+    assert.ok(css.includes('#screen-result .btn-8bit'));
+    assert.ok(css.includes('white-space: normal'));
+    assert.ok(css.includes('overflow-wrap: anywhere'));
+    assert.ok(css.includes('repeat(2, minmax(0, 1fr))'));
+    assert.ok(css.includes('.result-ranking-banner.is-error'));
+    assert.ok(css.includes('@media (max-width: 640px)'));
+    assert.ok(css.includes('orientation: landscape'));
+
+    assert.ok(lobbyJs.includes('window.scrollTo(0, 0)'));
+    assert.ok(engineJs.includes('ctx.fillText(bannerText, viewW / 2, by + 46, bw - 24)'));
+    assert.ok(engineJs.includes('ctx.fillText(subBannerText, viewW / 2, by + 76, bw - 24)'));
 });
 
 test.after(async () => {

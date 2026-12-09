@@ -433,6 +433,9 @@
     });
     if (name === 'title') startTitleAttractLoop();
     if (name === 'lobby' || name === 'vs') startLobbyChibiIdleLoop();
+    if ((name === 'result' || name === 'vs' || name === 'lobby') && typeof window.scrollTo === 'function') {
+      window.scrollTo(0, 0);
+    }
   }
 
   const PILLAR_UI = [

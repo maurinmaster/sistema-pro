@@ -6,7 +6,7 @@
 <title>Arena 8-Bit PRO COMBATE — Muay Thai</title>
 <link rel="stylesheet" href="/guia-interativo-muay-thai/fonts/fonts.css" />
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Press+Start+2P&family=Silkscreen:wght@400;700&display=swap" />
-<link rel="stylesheet" href="/arena-muay-thai/css/arena.css?v=1.9" />
+<link rel="stylesheet" href="/arena-muay-thai/css/arena.css?v=2.0" />
 </head>
 <body class="is-title">
 <div class="arena-shell">
@@ -281,12 +281,12 @@
   <section class="screen" id="screen-result">
     <div class="card result-card">
       <h2 class="result-banner win" id="resultTitle">VITÓRIA!</h2>
-      <p id="resultScoreText" style="margin: 0; font-size: 15px; color: #cbd5e1;">2 x 0</p>
+      <p id="resultScoreText" class="result-score-text">2 x 0</p>
       <div id="resultRankingBanner" class="result-ranking-banner" style="display:none;"></div>
       <div id="resultRevancheBanner" class="result-ranking-banner revanche-result-banner" style="display:none;"></div>
       <div id="resultBeltBanner" class="result-ranking-banner" style="display:none;background:rgba(250,204,21,0.16);border-color:rgba(250,204,21,0.5);color:#fde047;"></div>
       <div id="resultTitlesBanner" class="result-ranking-banner" style="display:none;background:rgba(168,85,247,0.18);border-color:rgba(192,132,252,0.5);color:#e9d5ff;"></div>
-      <div id="resultBossBanner" style="display:none;margin:10px auto 0 auto;padding:7px 12px;border-radius:10px;background:rgba(250,204,21,0.16);border:1px solid rgba(250,204,21,0.5);color:#ffe34d;font-size:12.5px;font-weight:800;max-width:420px;">
+      <div id="resultBossBanner" class="result-ranking-banner result-boss-banner" style="display:none;">
         👑 Você derrotou o Desafio Semanal do Professor!
       </div>
 
@@ -304,14 +304,14 @@
       <div class="tip-box">
         <strong style="color: #38bdf8; display: block; margin-bottom: 4px;">💡 Dica para o Treino Real no Tatame</strong>
         <span id="resultTrainingTip">Carregando análise dos atributos...</span>
-        <div style="margin-top: 10px;">
-          <a href="/arena-muay-thai/guia.html#evolucao" class="btn-8bit cyan" id="btnResultOpenGuia" style="display: inline-block; text-decoration: none;">
+        <div class="result-tip-actions">
+          <a href="/arena-muay-thai/guia.html#evolucao" class="btn-8bit cyan" id="btnResultOpenGuia">
             📖 Guia da Arena: Combos &amp; Evolução
           </a>
         </div>
       </div>
 
-      <div style="display: flex; justify-content: center; gap: 10px; flex-wrap: wrap;">
+      <div class="result-actions">
         <button type="button" class="btn-8bit primary has-bonus-glow" id="btnRetrySaveMatch" style="display: none;">🔄 Tentar Salvar Novamente</button>
         <button type="button" class="btn-8bit cyan" id="btnResultLobby">Voltar ao Lobby</button>
         <button type="button" class="btn-8bit primary" id="btnResultRematch">Lutar Novamente</button>
@@ -322,7 +322,7 @@
 
 <script src="/arena-muay-thai/js/sound.js?v=1.1"></script>
 <script src="/arena-muay-thai/js/sprites.js?v=2.0"></script>
-<script src="/arena-muay-thai/js/engine.js?v=1.3"></script>
-<script src="/arena-muay-thai/js/lobby.js?v=2.2"></script>
+<script src="/arena-muay-thai/js/engine.js?v=1.4"></script>
+<script src="/arena-muay-thai/js/lobby.js?v=2.3"></script>
 </body>
 </html>

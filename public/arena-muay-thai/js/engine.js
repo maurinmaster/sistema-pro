@@ -1247,11 +1247,11 @@
           ctx.strokeRect(bx, by, bw, bh);
           ctx.font = `bold ${isPortrait ? 32 : 44}px VT323, monospace`;
           ctx.fillStyle = '#ffe34d';
-          ctx.fillText(bannerText, viewW / 2, by + 46);
+          ctx.fillText(bannerText, viewW / 2, by + 46, bw - 24);
           if (subBannerText) {
             ctx.font = `bold ${isPortrait ? 18 : 22}px VT323, monospace`;
             ctx.fillStyle = '#f8fafc';
-            ctx.fillText(subBannerText, viewW / 2, by + 76);
+            ctx.fillText(subBannerText, viewW / 2, by + 76, bw - 24);
           }
         }
 
