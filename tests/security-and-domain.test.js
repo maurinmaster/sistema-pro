@@ -6917,6 +6917,8 @@ test('Check-in & Mensagens Automáticas: Faltas em sequência (Dossiê 360), ale
     assert.ok(msgConfigJs.includes('dias_sem_treino'));
     assert.ok(msgConfigJs.includes('runAutomaticAbsenceCheck'));
     assert.ok(msgConfigJs.includes('alunos_inativos'));
+    const serverSrc = fs.readFileSync(path.join(__dirname, '../server.js'), 'utf8');
+    assert.ok(serverSrc.includes("const pool = require('./db/connection')"));
     assert.doesNotThrow(() => new Function(checkinsJs), 'checkins.js deve compilar sem erros de sintaxe');
     assert.doesNotThrow(() => new Function(msgConfigJs), 'mensagens-config.js deve compilar sem erros de sintaxe');
 });

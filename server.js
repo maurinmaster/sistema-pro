@@ -3,6 +3,7 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
+const pool = require('./db/connection');
 const { resolveOrRestoreUpload } = require('./services/uploadStorage');
 const { guiaInterativoConfigService } = require('./services/guiaInterativoConfigService');
 const { arenaCombatService } = require('./services/arenaCombatService');
@@ -300,21 +301,25 @@ app.use((err, req, res, next) => {
 // Inicialização em segundo plano (compatível com runner Passenger/LiteSpeed da Hostinger e execução direta)
 if (process.env.NODE_ENV !== 'test') {
     const bootstrapTimer = setTimeout(() => {
-        const whatsappService = require('./services/whatsappService');
-        whatsappService.ensureWhatsAppColumn().catch(() => {});
-        whatsappService.initAutoReconnect();
+        try {
+            const whatsappService = require('./services/whatsappService');
+            whatsappService.ensureWhatsAppColumn().catch(() => {});
+            whatsappService.initAutoReconnect();
 
-        const notificationConfigService = require('./services/notificationConfigService');
-        notificationConfigService.ensureTable().catch(() => {});
+            const notificationConfigService = require('./services/notificationConfigService');
+            notificationConfigService.ensureTable().catch(() => {});
 
-        const messageLogService = require('./services/messageLogService');
-        messageLogService.ensureTable().catch(() => {});
+            const messageLogService = require('./services/messageLogService');
+            messageLogService.ensureTable().catch(() => {});
 
-        guiaInterativoConfigService.ensureTables().catch(() => {});
-        arenaCombatService.ensureTables().catch(() => {});
+            guiaInterativoConfigService.ensureTables().catch(() => {});
+            arenaCombatService.ensureTables().catch(() => {});
 
-        const absenceTrackingService = require('./services/absenceTrackingService');
-        absenceTrackingService.startAbsenceAlertScheduler(pool);
+            const absenceTrackingService = require('./services/absenceTrackingService');
+            absenceTrackingService.startAbsenceAlertScheduler(pool);
+        } catch (err) {
+            console.error('[Bootstrap] Erro na inicialização em segundo plano:', err.message);
+        }
     }, 1500);
     if (typeof bootstrapTimer.unref === 'function') {
         bootstrapTimer.unref();
