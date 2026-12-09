@@ -4869,11 +4869,11 @@ test('Arena 8-Bit PRO COMBATE: Conversão RPG -> Combate, Anti-Trapaça, CSP Sam
         assert.ok(arenaGuiaHtml.includes('GUIA OFICIAL DA ARENA 8-BIT'));
 
         for (const assetPath of [
-            '/arena-muay-thai/css/arena.css?v=1.6',
+            '/arena-muay-thai/css/arena.css?v=1.7',
             '/arena-muay-thai/js/sound.js?v=1.1',
             '/arena-muay-thai/js/sprites.js?v=1.1',
             '/arena-muay-thai/js/engine.js?v=1.2',
-            '/arena-muay-thai/js/lobby.js?v=1.8',
+            '/arena-muay-thai/js/lobby.js?v=1.9',
             '/arena-muay-thai/js/guia.js?v=1.0'
         ]) {
             const assetRes = await fetch(`${baseUrl}${assetPath}`);
@@ -4953,11 +4953,11 @@ test('Arena 8-Bit PRO COMBATE: Módulos Externos, Controles Ergonômicos e Reali
     // 1. HTML limpo sem scripts/estilos inline (permite CSP script-src 'self')
     assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), false, 'index.html não deve conter <script> inline');
     assert.equal(html.includes('<style>'), false, 'index.html não deve conter <style> inline');
-    assert.ok(html.includes('/arena-muay-thai/css/arena.css?v=1.6'));
+    assert.ok(html.includes('/arena-muay-thai/css/arena.css?v=1.7'));
     assert.ok(html.includes('/arena-muay-thai/js/sound.js?v=1.1'));
     assert.ok(html.includes('/arena-muay-thai/js/sprites.js?v=1.1'));
     assert.ok(html.includes('/arena-muay-thai/js/engine.js?v=1.2'));
-    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=1.8'));
+    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=1.9'));
 
     assert.ok(html.includes('id="arenaTouchControls"'));
     assert.ok(html.includes('id="arenaAnalogBase"'));
@@ -7175,16 +7175,17 @@ test('Arena 8-Bit PRO COMBATE: Lógica de Revanche, Bônus, Placar e UX', () => 
     assert.ok(lobbyJs.includes('/revanches/marcar-vistas'));
     assert.ok(lobbyJs.includes('resultRevancheBanner'));
 
-    // 8. Contratos da estética 8-Bit Arcade, HUD em gaveta, carrossel horizontal e cards compactos
+    // 8. Contratos da estética 8-Bit Arcade, responsividade mobile sem overflow, foto real e carrossel horizontal
     assert.ok(html.includes('Press+Start+2P') && html.includes('JetBrains+Mono'));
     assert.ok(html.includes('id="btnToggleFighterDrawer"'));
     assert.ok(html.includes('id="fighterDetailsDrawer"'));
     assert.ok(html.includes('id="arenaModesCarousel"'));
     assert.ok(html.includes('id="btnToggleRulesTooltip"'));
     assert.ok(css.includes('scroll-snap-type: x mandatory'));
+    assert.ok(css.includes('grid-template-columns: 76px minmax(0, 1fr)'));
+    assert.ok(css.includes('min-width: 0'));
     assert.ok(css.includes('#0b0c10') && css.includes('#e62429') && css.includes('#f5b800'));
-    assert.ok(lobbyJs.includes('pixel-opponent-canvas'));
-    assert.ok(lobbyJs.includes('paintPixelOpponentAvatars'));
+    assert.ok(lobbyJs.includes('renderAvatarHtml(a.foto_url'));
     assert.ok(lobbyJs.includes('formatShortAiLabel'));
     assert.ok(lobbyJs.includes('has-bonus-glow'));
     assert.equal(/\son(error|click)\s*=/i.test(html) || /\son(error|click)\s*=/i.test(lobbyJs), false);

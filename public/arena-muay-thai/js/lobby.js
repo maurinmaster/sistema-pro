@@ -70,29 +70,6 @@
     return `IA: ${String(raw).trim().split(/\s+/).slice(0, 2).join(' ').toUpperCase()}`;
   };
 
-  const paintPixelOpponentAvatars = (containerEl) => {
-    if (!containerEl || typeof drawPixelFighter !== 'function') return;
-    containerEl.querySelectorAll('canvas.pixel-opponent-canvas').forEach((canvas) => {
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      drawPixelFighter(ctx, {
-        x: 23,
-        y: 42,
-        dir: -1,
-        scale: 0.9,
-        prajiedCor: canvas.getAttribute('data-prajied') || '#e2e8f0',
-        luvaCor: canvas.getAttribute('data-luva') || '#ef4444',
-        tomPele: canvas.getAttribute('data-pele') || 'branca',
-        genero: canvas.getAttribute('data-genero') || 'M',
-        shortEstilo: canvas.getAttribute('data-short') || 'padrao',
-        isBeltHolder: canvas.getAttribute('data-belt') === '1',
-        showMongkon: true,
-        emRitmoTreino: canvas.getAttribute('data-ritmo') === '1'
-      });
-    });
-  };
-
   const getAuthToken = () => {
     return localStorage.getItem('auth_token') || localStorage.getItem('kaizen_token') || localStorage.getItem('token') || '';
   };
@@ -549,28 +526,11 @@
       const aiBadge = `<span class="opp-badge is-ai">${escapeHtml(formatShortAiLabel(a.estilo_ia))}</span>`;
 
       const borderCol = sanitizeColor(a.prajied_cor, '#f5b800');
-      const luvaCol = sanitizeColor(a.luva_cor, '#e62429');
-      const tomPele = escapeHtml(a.tom_pele || 'branca');
-      const genero = a.genero === 'F' ? 'F' : 'M';
-      const shortEst = escapeHtml(a.short_equipado || 'padrao');
 
       return `
       <div class="opponent-row">
         <div class="opponent-left">
-          <canvas
-            class="fighter-avatar pixel-opponent-canvas"
-            width="46"
-            height="46"
-            style="border-color:${borderCol};"
-            data-prajied="${borderCol}"
-            data-luva="${luvaCol}"
-            data-pele="${tomPele}"
-            data-genero="${genero}"
-            data-short="${shortEst}"
-            data-belt="${a.is_belt_holder ? '1' : '0'}"
-            data-ritmo="${a.em_ritmo_treino ? '1' : '0'}"
-            title="${escapeHtml(a.prajied_nome)}">
-          </canvas>
+          ${renderAvatarHtml(a.foto_url, a.nome_curto || a.nome_completo, borderCol, false)}
           <div class="opponent-meta">
             <strong>${a.is_belt_holder ? '👑 ' : ''}${escapeHtml(a.nome_curto)}${a.em_ritmo_treino ? ' 🔥' : ''}${a.is_maior_rival ? ' ⚔️RIVAL' : ''}</strong>
             <div class="opp-badges-row">
@@ -592,7 +552,6 @@
       </div>
     `;
     }).join('');
-    paintPixelOpponentAvatars(listEl);
   }
 
   function renderRevancheRow(r) {
