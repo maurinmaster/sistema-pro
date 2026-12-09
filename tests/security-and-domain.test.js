@@ -4869,11 +4869,11 @@ test('Arena 8-Bit PRO COMBATE: Conversão RPG -> Combate, Anti-Trapaça, CSP Sam
         assert.ok(arenaGuiaHtml.includes('GUIA OFICIAL DA ARENA 8-BIT'));
 
         for (const assetPath of [
-            '/arena-muay-thai/css/arena.css?v=1.8',
+            '/arena-muay-thai/css/arena.css?v=1.9',
             '/arena-muay-thai/js/sound.js?v=1.1',
-            '/arena-muay-thai/js/sprites.js?v=1.1',
-            '/arena-muay-thai/js/engine.js?v=1.2',
-            '/arena-muay-thai/js/lobby.js?v=2.1',
+            '/arena-muay-thai/js/sprites.js?v=2.0',
+            '/arena-muay-thai/js/engine.js?v=1.3',
+            '/arena-muay-thai/js/lobby.js?v=2.2',
             '/arena-muay-thai/js/guia.js?v=1.0'
         ]) {
             const assetRes = await fetch(`${baseUrl}${assetPath}`);
@@ -4953,11 +4953,11 @@ test('Arena 8-Bit PRO COMBATE: Módulos Externos, Controles Ergonômicos e Reali
     // 1. HTML limpo sem scripts/estilos inline (permite CSP script-src 'self')
     assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), false, 'index.html não deve conter <script> inline');
     assert.equal(html.includes('<style>'), false, 'index.html não deve conter <style> inline');
-    assert.ok(html.includes('/arena-muay-thai/css/arena.css?v=1.8'));
+    assert.ok(html.includes('/arena-muay-thai/css/arena.css?v=1.9'));
     assert.ok(html.includes('/arena-muay-thai/js/sound.js?v=1.1'));
-    assert.ok(html.includes('/arena-muay-thai/js/sprites.js?v=1.1'));
-    assert.ok(html.includes('/arena-muay-thai/js/engine.js?v=1.2'));
-    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=2.1'));
+    assert.ok(html.includes('/arena-muay-thai/js/sprites.js?v=2.0'));
+    assert.ok(html.includes('/arena-muay-thai/js/engine.js?v=1.3'));
+    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=2.2'));
 
     assert.ok(html.includes('id="arenaTouchControls"'));
     assert.ok(html.includes('id="arenaAnalogBase"'));
@@ -7185,7 +7185,9 @@ test('Arena 8-Bit PRO COMBATE: Lógica de Revanche, Bônus, Placar e UX', () => 
     assert.ok(css.includes('grid-template-columns: 76px minmax(0, 1fr)'));
     assert.ok(css.includes('min-width: 0'));
     assert.ok(css.includes('#0b0c10') && css.includes('#e62429') && css.includes('#f5b800'));
-    assert.ok(lobbyJs.includes('renderAvatarHtml(a.foto_url'));
+    assert.ok(lobbyJs.includes('chibi-mini-stage'));
+    assert.ok(lobbyJs.includes('renderAvatarHtml'));
+    assert.ok(lobbyJs.includes('sanitizePhotoUrl'));
     assert.ok(lobbyJs.includes('formatShortAiLabel'));
     assert.ok(lobbyJs.includes('has-bonus-glow'));
     assert.equal(/\son(error|click)\s*=/i.test(html) || /\son(error|click)\s*=/i.test(lobbyJs), false);
@@ -7423,6 +7425,59 @@ test('Arena 8-Bit PRO COMBATE: Fluxo HTTP Iniciar -> Finalizar -> Contagem Diár
         arenaPersistenceService.tablesEnsured = origPersistTables;
         arenaCombatService.resetForTests();
     }
+});
+
+test('Arena 8-Bit PRO COMBATE: Motor ChibiFighterRenderer 48x48, Paper-Doll, Estados e Sprite Sheets', () => {
+    const arenaDir = path.join(__dirname, '../public/arena-muay-thai');
+    const html = fs.readFileSync(path.join(arenaDir, 'index.html'), 'utf8');
+    const css = fs.readFileSync(path.join(arenaDir, 'css/arena.css'), 'utf8');
+    const spritesJs = fs.readFileSync(path.join(arenaDir, 'js/sprites.js'), 'utf8');
+    const engineJs = fs.readFileSync(path.join(arenaDir, 'js/engine.js'), 'utf8');
+    const lobbyJs = fs.readFileSync(path.join(arenaDir, 'js/lobby.js'), 'utf8');
+    const arenaRoute = fs.readFileSync(path.join(__dirname, '../routes/arena.js'), 'utf8');
+
+    // 1. Contratos de Renderizador Chibi 48x48, Contorno 1px e Paper-Doll
+    assert.ok(spritesJs.includes('class ChibiFighterRenderer'));
+    assert.ok(spritesJs.includes('const GRID_SIZE = 48;'));
+    assert.ok(spritesJs.includes('imageSmoothingEnabled = false'));
+    assert.ok(spritesJs.includes('#0a0a0e'));
+    assert.ok(spritesJs.includes('prajiedCorSec'));
+    assert.ok(spritesJs.includes('loadSpriteSheet'));
+    assert.ok(spritesJs.includes('facing'));
+    for (const st of ['IDLE', 'PUNCH', 'KICK', 'SPECIAL', 'HIT', 'KO']) {
+        assert.ok(spritesJs.includes(`'${st}'`), `sprites.js deve suportar estado ${st}`);
+    }
+
+    // 2. Backend expõe avatar_cabelo / cabelo para camadas Paper-Doll
+    assert.ok(arenaRoute.includes('a.avatar_cabelo'));
+    assert.ok(arenaRoute.includes('cabelo: alunoRow.avatar_cabelo'));
+
+    // 3. Tela de combate e mini-palcos do lobby integrados sem smoothing e sem inline handlers
+    assert.ok(engineJs.includes('imageSmoothingEnabled = false'));
+    assert.ok(engineJs.includes('prajiedCorSec'));
+    assert.ok(engineJs.includes('P.profile.cabelo'));
+    assert.ok(lobbyJs.includes('chibi-mini-stage'));
+    assert.ok(lobbyJs.includes('startLobbyChibiIdleLoop'));
+    assert.ok(css.includes('.chibi-mini-stage'));
+    assert.ok(css.includes('image-rendering: pixelated'));
+    assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), false);
+    assert.equal(html.includes('<style>'), false);
+    assert.equal(/\son(error|click)\s*=/i.test(html) || /\son(error|click)\s*=/i.test(lobbyJs), false);
+
+    // 4. Compilação limpa dos módulos JS (e execução em Node sem DOM para ChibiFighterRenderer)
+    for (const [name, src] of [['sprites.js', spritesJs], ['engine.js', engineJs], ['lobby.js', lobbyJs]]) {
+        assert.doesNotThrow(() => new Function(src), `Módulo ${name} deve compilar sem erros de sintaxe`);
+    }
+    const sandboxWin = {};
+    new Function('window', spritesJs)(sandboxWin);
+    assert.equal(typeof sandboxWin.ArenaSprites?.ChibiFighterRenderer, 'function');
+    const renderer = new sandboxWin.ArenaSprites.ChibiFighterRenderer();
+    assert.equal(renderer.resolveState({ pose: 'idle' }), 'IDLE');
+    assert.equal(renderer.resolveState({ pose: 'jab' }), 'PUNCH');
+    assert.equal(renderer.resolveState({ pose: 'high_kick' }), 'KICK');
+    assert.equal(renderer.resolveState({ pose: 'special' }), 'SPECIAL');
+    assert.equal(renderer.resolveState({ isHurt: true }), 'HIT');
+    assert.equal(renderer.resolveState({ pose: 'ko' }), 'KO');
 });
 
 test.after(async () => {

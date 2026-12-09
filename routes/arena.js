@@ -115,6 +115,7 @@ function formatFighterResponse(alunoRow, rpgNormalized, options = {}) {
         luva_id: alunoRow.avatar_luva || 'padrao',
         luva_cor: resolveGloveColor(alunoRow.avatar_luva),
         tom_pele: alunoRow.avatar_tom || 'branca',
+        cabelo: alunoRow.avatar_cabelo || null,
         genero: alunoRow.genero || 'M',
         titulo_ativo: alunoRow.titulo_ativo || 'Atleta PRO COMBATE',
         foto_url: sanitizePhotoUrl(options.fotoUrl !== undefined ? options.fotoUrl : alunoRow.foto_perfil_url),
@@ -156,7 +157,7 @@ async function fetchLatestRpgByAlunoIds(alunoIds = []) {
 
 async function fetchAlunoWithBelt(alunoId) {
     const [rows] = await pool.query(`
-        SELECT a.id, a.nome_completo, a.genero, a.avatar_tom, a.avatar_luva, a.titulo_ativo, a.foto_perfil_url,
+        SELECT a.id, a.nome_completo, a.genero, a.avatar_tom, a.avatar_cabelo, a.avatar_luva, a.titulo_ativo, a.foto_perfil_url,
                COALESCE(ap.aceitar_desafios, 1) AS aceitar_desafios,
                gn.nome AS prajied_nome,
                gn.ordem_hierarquica AS prajied_ordem,
@@ -300,7 +301,7 @@ async function fetchActiveColleagueRows(excludeAlunoId = null) {
     const aid = parseInt(excludeAlunoId, 10);
     const hasExclude = Number.isInteger(aid) && aid > 0;
     const [rows] = await pool.query(`
-        SELECT a.id, a.nome_completo, a.genero, a.avatar_tom, a.avatar_luva, a.titulo_ativo, a.foto_perfil_url,
+        SELECT a.id, a.nome_completo, a.genero, a.avatar_tom, a.avatar_cabelo, a.avatar_luva, a.titulo_ativo, a.foto_perfil_url,
                COALESCE(ap.aceitar_desafios, 1) AS aceitar_desafios,
                gn.nome AS prajied_nome,
                gn.ordem_hierarquica AS prajied_ordem,
@@ -397,7 +398,9 @@ function buildWeeklyBossProfile(cfg = {}) {
         luva_id: 'dark_elite',
         luva_cor: '#dc2626',
         tom_pele: 'negra',
+        cabelo: 'cabelo-homem-2.png',
         genero: 'M',
+        show_mongkon: true,
         titulo_ativo: 'Desafio do Professor',
         ...stats
     };
@@ -573,7 +576,9 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
                 luva_id: 'gold_champion',
                 luva_cor: '#f59e0b',
                 tom_pele: 'branca',
+                cabelo: 'cabelo-homem-2.png',
                 genero: 'M',
+                show_mongkon: true,
                 titulo_ativo: 'Visualização Admin',
                 foto_url: null,
                 poder_combate: computeFighterPower(staffStats),
@@ -1074,7 +1079,9 @@ alunoRouter.post('/iniciar', authenticateToken, async (req, res) => {
                 luva_id: 'gold_champion',
                 luva_cor: '#f59e0b',
                 tom_pele: 'branca',
+                cabelo: 'cabelo-homem-2.png',
                 genero: 'M',
+                show_mongkon: true,
                 titulo_ativo: 'Visualização Admin',
                 ...staffStats
             };
@@ -1550,7 +1557,9 @@ alunoRouter.post('/torre/iniciar', authenticateToken, async (req, res) => {
                 prajied_cor: '#f59e0b',
                 luva_cor: '#f59e0b',
                 tom_pele: 'branca',
+                cabelo: 'cabelo-homem-2.png',
                 genero: 'M',
+                show_mongkon: true,
                 short_equipado: 'campeao_dourado',
                 ringue_equipado: 'lumpinee',
                 ...staffStats

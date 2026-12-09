@@ -1127,10 +1127,14 @@
 
         const animT = now / 1000;
         const showIntroMongkon = statePhase === 'intro';
+        ctx.imageSmoothingEnabled = false;
         drawPixelFighter(ctx, {
-          x: P.x, y: P.y, dir: P.dir, scale: 3.4, pose: P.pose, attackPhase: P.attackPhase,
-          prajiedCor: P.profile.prajied_cor, luvaCor: P.profile.luva_cor, tomPele: P.profile.tom_pele,
-          genero: P.profile.genero, showMongkon: showIntroMongkon, emRitmoTreino: P.profile.em_ritmo_treino,
+          x: P.x, y: P.y, dir: P.dir, facing: P.dir, scale: 3.4, pose: P.pose, attackPhase: P.attackPhase,
+          prajiedCor: P.profile.prajied_cor, prajiedCorSec: P.profile.prajied_cor_sec || P.profile.prajied_cor,
+          luvaCor: P.profile.luva_cor, tomPele: P.profile.tom_pele, cabelo: P.profile.cabelo || null,
+          genero: P.profile.genero,
+          showMongkon: Boolean(showIntroMongkon || P.profile.show_mongkon || P.profile.is_boss_semanal || P.profile.prajied_nome === 'Instrutor'),
+          emRitmoTreino: P.profile.em_ritmo_treino,
           shortEstilo: P.profile.short_equipado || 'padrao', isBeltHolder: Boolean(P.profile.is_belt_holder),
           isHurt: P.hurtTimer > 0, isStunned: P.stunTimer > 0,
           isParryGlow: (now - P.guardStartMs) <= P.profile.combat_stats.parryWindowMs && P.pose === 'guard',
@@ -1138,9 +1142,12 @@
           animT
         });
         drawPixelFighter(ctx, {
-          x: E.x, y: E.y, dir: E.dir, scale: 3.4, pose: E.pose, attackPhase: E.attackPhase,
-          prajiedCor: E.profile.prajied_cor, luvaCor: E.profile.luva_cor, tomPele: E.profile.tom_pele,
-          genero: E.profile.genero, showMongkon: showIntroMongkon, emRitmoTreino: E.profile.em_ritmo_treino,
+          x: E.x, y: E.y, dir: E.dir, facing: E.dir, scale: 3.4, pose: E.pose, attackPhase: E.attackPhase,
+          prajiedCor: E.profile.prajied_cor, prajiedCorSec: E.profile.prajied_cor_sec || E.profile.prajied_cor,
+          luvaCor: E.profile.luva_cor, tomPele: E.profile.tom_pele, cabelo: E.profile.cabelo || null,
+          genero: E.profile.genero,
+          showMongkon: Boolean(showIntroMongkon || E.profile.show_mongkon || E.profile.is_boss_semanal || E.profile.prajied_nome === 'Instrutor'),
+          emRitmoTreino: E.profile.em_ritmo_treino,
           shortEstilo: E.profile.short_equipado || 'padrao', isBeltHolder: Boolean(E.profile.is_belt_holder),
           isHurt: E.hurtTimer > 0, isStunned: E.stunTimer > 0,
           telegraphWarning: E.telegraphTimer > 0,

@@ -1,269 +1,681 @@
 (() => {
+  const GRID_SIZE = 48;
+  const ANCHOR_X = 22;
+  const ANCHOR_Y = 44;
+  const OUTLINE_HEX = '#0a0a0e';
+
   const SKIN_COLORS = {
-    branca: { skin: '#f5c6a5', shadow: '#d69d79' },
-    negra: { skin: '#8d5524', shadow: '#5e3512' }
+    branca: { light: '#ffe1c6', skin: '#f5c29b', shadow: '#cc8b65' },
+    parda: { light: '#d99b66', skin: '#ba7a49', shadow: '#875029' },
+    negra: { light: '#a96b38', skin: '#844c22', shadow: '#572d0e' }
   };
 
   const SHORT_STYLES = {
-    padrao: { base: null, trim: '#f8fafc', stripe: null },
-    tailandes: { base: '#1d4ed8', trim: '#ef4444', stripe: '#f8fafc' },
-    tigre: { base: '#f97316', trim: '#0f172a', stripe: '#0f172a' },
-    preto_ouro: { base: '#111827', trim: '#facc15', stripe: '#eab308' },
-    campeao_dourado: { base: '#eab308', trim: '#b91c1c', stripe: '#fef08a' }
+    padrao: { base: null, trim: '#ffffff', stripe: null },
+    tailandes: { base: '#1d4ed8', trim: '#e62429', stripe: '#ffffff' },
+    tigre: { base: '#f97316', trim: '#111827', stripe: '#f5b800' },
+    preto_ouro: { base: '#161822', trim: '#f5b800', stripe: '#fde047' },
+    campeao_dourado: { base: '#f5b800', trim: '#e62429', stripe: '#ffffff' }
   };
 
-  function drawPixelFighter(ctx, cfg) {
-    const {
-      x, y, dir = 1, scale = 3.2,
-      pose = 'idle', attackPhase = null,
-      prajiedCor = '#e2e8f0', luvaCor = '#ef4444',
-      tomPele = 'branca', genero = 'M', showMongkon = false, emRitmoTreino = false,
-      shortEstilo = 'padrao', isBeltHolder = false,
-      isHurt = false, isStunned = false, isParryGlow = false,
-      isExhausted = false, hpPct = 1, isDashing = false,
-      telegraphWarning = false, animT = 0
-    } = cfg;
+  const HAIR_PALETTES = [
+    { light: '#334155', base: '#181c28', shadow: '#0b0d14' }, // 0: Preto anime
+    { light: '#784829', base: '#543018', shadow: '#331a0a' }, // 1: Castanho
+    { light: '#fde047', base: '#eab308', shadow: '#a16207' }, // 2: Loiro arcade
+    { light: '#f87171', base: '#b91c1c', shadow: '#7f1d1d' }  // 3: Carmesim
+  ];
 
-    ctx.save();
-    ctx.translate(Math.round(x), Math.round(y));
-    ctx.scale(dir * scale, scale);
-
-    const skinSet = SKIN_COLORS[tomPele === 'negra' ? 'negra' : 'branca'];
-    const skin = isHurt ? '#fca5a5' : skinSet.skin;
-    const glove = luvaCor || '#ef4444';
-    const shortPalette = SHORT_STYLES[shortEstilo] || SHORT_STYLES.padrao;
-    const shorts = shortPalette.base || glove;
-    const tired = isExhausted || hpPct < 0.30;
-    const gingaRate = tired ? 4.2 : 6.5;
-    const gingaSin = Math.sin(animT * gingaRate);
-    const bob = pose === 'idle'
-      ? gingaSin * (tired ? 1.25 : 0.9)
-      : (pose === 'walk' ? Math.sin(animT * 14) * 1.2 : 0);
-    const guardDrop = tired ? 2.2 : 0;
-    const torsoLean = isDashing ? 2.5 : (attackPhase === 'windup' ? -2 : (attackPhase === 'active' && (pose === 'cross' || pose === 'elbow' || pose === 'knee' || pose === 'special' || pose === 'flying_knee' || pose === 'spinning_elbow' || pose === 'clinch') ? 2.5 : 0));
-
-    // Aura sutil de Em Ritmo de Treino (+5% fôlego por frequência real)
-    if (emRitmoTreino) {
-      ctx.fillStyle = 'rgba(249, 115, 22, 0.32)';
-      ctx.fillRect(-12, -3, 24, 4);
+  const DEFAULT_SPRITE_META = {
+    frameWidth: 48,
+    frameHeight: 48,
+    framesPerRow: 4,
+    stateRows: {
+      IDLE: 0,
+      PUNCH: 1,
+      KICK: 2,
+      SPECIAL: 3,
+      HIT: 4,
+      KO: 5
     }
+  };
 
-    // Sombra no chão
-    ctx.fillStyle = isDashing ? 'rgba(56,189,248,0.35)' : 'rgba(0,0,0,0.45)';
-    ctx.fillRect(-10, -2, 20, 3);
+  const spriteSheetCache = new Map();
 
-    if (telegraphWarning) {
-      ctx.fillStyle = '#ffe34d';
-      ctx.fillRect(-3, -44, 6, 6);
-      ctx.fillStyle = '#dc2626';
-      ctx.fillRect(-1, -43, 2, 4);
+  function parseHexRgb(hex) {
+    const clean = String(hex || '').trim().replace('#', '');
+    if (clean.length === 3) {
+      return {
+        r: parseInt(clean[0] + clean[0], 16) || 0,
+        g: parseInt(clean[1] + clean[1], 16) || 0,
+        b: parseInt(clean[2] + clean[2], 16) || 0
+      };
     }
-
-    if (pose === 'ko') {
-      ctx.fillStyle = skin;
-      ctx.fillRect(-16, -8, 12, 8);
-      ctx.fillStyle = shorts;
-      ctx.fillRect(-4, -8, 10, 7);
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(6, -7, 10, 5);
-      ctx.restore();
-      return;
+    if (clean.length === 6) {
+      return {
+        r: parseInt(clean.slice(0, 2), 16) || 0,
+        g: parseInt(clean.slice(2, 4), 16) || 0,
+        b: parseInt(clean.slice(4, 6), 16) || 0
+      };
     }
-
-    // Pernas (inclui ginga, check, teep frontal, chute alto e fases)
-    ctx.fillStyle = skin;
-    if (pose === 'check') {
-      ctx.fillRect(-5, -13, 4, 13);
-      ctx.fillRect(3, -24, 4, 11);
-      ctx.fillRect(3, -24, 7, 4);
-    } else if (pose === 'kick') {
-      ctx.fillRect(-5, -13, 4, 13);
-      if (attackPhase === 'windup') {
-        ctx.fillRect(1, -18, 6, 5);
-        ctx.fillRect(1, -14, 4, 7);
-      } else if (attackPhase === 'recovery') {
-        ctx.fillRect(2, -16, 10, 4);
-      } else {
-        ctx.fillRect(3, -18, 16, 4);
-        ctx.fillStyle = '#fde68a';
-        ctx.fillRect(17, -18, 3, 4);
-      }
-    } else if (pose === 'high_kick') {
-      ctx.fillRect(-5, -13, 4, 13);
-      if (attackPhase === 'windup') {
-        ctx.fillRect(1, -21, 5, 6);
-        ctx.fillRect(1, -15, 4, 6);
-      } else if (attackPhase === 'recovery') {
-        ctx.fillRect(2, -24, 9, 4);
-      } else {
-        ctx.fillRect(2, -29, 15, 4);
-        ctx.fillStyle = '#fde047';
-        ctx.fillRect(15, -31, 4, 5);
-      }
-    } else if (pose === 'teep') {
-      ctx.fillRect(-5, -13, 4, 13);
-      if (attackPhase === 'windup') {
-        ctx.fillRect(1, -20, 5, 6);
-        ctx.fillRect(1, -14, 4, 6);
-      } else if (attackPhase === 'recovery') {
-        ctx.fillRect(2, -19, 9, 4);
-      } else {
-        ctx.fillRect(3, -21, 17, 4);
-        ctx.fillStyle = '#f8fafc';
-        ctx.fillRect(19, -22, 3, 6);
-      }
-    } else if (pose === 'knee' || pose === 'flying_knee') {
-      ctx.fillRect(-5, -13, 4, 13);
-      if (attackPhase === 'windup') {
-        ctx.fillRect(2, -16, 6, 4);
-        ctx.fillRect(6, -13, 4, 6);
-      } else {
-        const ext = attackPhase === 'recovery' ? 5 : 9;
-        ctx.fillRect(3, -21, ext, 5);
-        ctx.fillRect(ext, -17, 4, 8);
-      }
-    } else if (pose === 'idle') {
-      const lift = gingaSin > 0.25 ? 2.2 : 0;
-      ctx.fillRect(-5, -13, 4, 13);
-      ctx.fillRect(3, -13 - lift, 4, 13 - lift * 0.5);
-    } else {
-      const stride = pose === 'walk' ? Math.sin(animT * 14) * 3.2 : (isDashing ? 4 : 0);
-      ctx.fillRect(-5 - stride, -13, 4, 13);
-      ctx.fillRect(2 + stride, -13, 4, 13);
-    }
-
-    // Short de Muay Thai personalizado
-    ctx.fillStyle = shorts;
-    ctx.fillRect(-6 + torsoLean * 0.4, -18 + bob, 13, 6);
-    ctx.fillStyle = shortPalette.trim;
-    ctx.fillRect(-6 + torsoLean * 0.4, -18 + bob, 13, 2);
-    if (shortPalette.stripe) {
-      ctx.fillStyle = shortPalette.stripe;
-      ctx.fillRect(-5 + torsoLean * 0.4, -16 + bob, 2, 4);
-      ctx.fillRect(3 + torsoLean * 0.4, -16 + bob, 2, 4);
-    }
-    if (isBeltHolder) {
-      ctx.fillStyle = '#facc15';
-      ctx.fillRect(-6 + torsoLean * 0.4, -19 + bob, 13, 2);
-      ctx.fillStyle = '#ef4444';
-      ctx.fillRect(-1 + torsoLean * 0.4, -20 + bob, 3, 3);
-    }
-
-    // Tronco (+ top esportivo se feminino)
-    ctx.fillStyle = skin;
-    ctx.fillRect(-6 + torsoLean, -29 + bob, 12, 11);
-    if (String(genero || 'M').toUpperCase() === 'F') {
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(-6 + torsoLean, -27 + bob, 12, 4);
-    }
-
-    // Prajied no braço (faixa colorida visível)
-    ctx.fillStyle = prajiedCor || '#e2e8f0';
-    ctx.fillRect(-7 + torsoLean, -26 + bob, 4, 3);
-
-    // Cabeça, Cabelo (masculino/feminino) e Mongkon na entrada do round
-    ctx.fillStyle = skin;
-    ctx.fillRect(-5 + torsoLean, -38 + bob, 10, 9);
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(-5 + torsoLean, -39 + bob, 10, 3);
-    if (String(genero || 'M').toUpperCase() === 'F') {
-      ctx.fillRect(-8 + torsoLean, -38 + bob, 3, 7);
-      ctx.fillRect(-9 + torsoLean, -35 + bob, 2, 6);
-    }
-    if (showMongkon) {
-      ctx.fillStyle = prajiedCor || '#ffe34d';
-      ctx.fillRect(-6 + torsoLean, -40 + bob, 12, 2.5);
-      ctx.fillRect(-9 + torsoLean, -41 + bob, 4, 2);
-    } else {
-      ctx.fillStyle = prajiedCor || '#ffe34d';
-      ctx.fillRect(-5 + torsoLean, -37 + bob, 10, 1.5);
-    }
-    // Olho
-    ctx.fillStyle = '#090d16';
-    ctx.fillRect(2 + torsoLean, -35 + bob, 2, 2);
-
-    // Gotículas de suor quando cansado ou com HP baixo
-    if (tired) {
-      const sweatDrop = (animT * 20) % 6;
-      ctx.fillStyle = '#38bdf8';
-      ctx.fillRect(-3 + torsoLean, -36 + sweatDrop, 1.5, 2.5);
-    }
-
-    // Braço / Luvas em 3 fases
-    ctx.fillStyle = skin;
-    if (pose === 'guard' || pose === 'check') {
-      ctx.fillRect(3, -33 + bob + guardDrop, 4, 8);
-      ctx.fillStyle = isParryGlow ? '#38bdf8' : glove;
-      ctx.fillRect(3, -35 + bob + guardDrop, 6, 6);
-    } else if (pose === 'clinch') {
-      ctx.fillRect(3 + torsoLean, -33 + bob, 10, 4);
-      ctx.fillStyle = '#f97316';
-      ctx.fillRect(11 + torsoLean, -35 + bob, 5, 6);
-    } else if (pose === 'guard_break') {
-      ctx.fillRect(-10, -29 + bob, 5, 4);
-      ctx.fillRect(6, -29 + bob, 5, 4);
-      ctx.fillStyle = glove;
-      ctx.fillRect(-12, -30 + bob, 5, 5);
-      ctx.fillRect(9, -30 + bob, 5, 5);
-    } else if (pose === 'jab' || pose === 'cross') {
-      const isCross = pose === 'cross';
-      if (attackPhase === 'windup') {
-        ctx.fillRect(-4, -27 + bob, 7, 3);
-        ctx.fillStyle = glove;
-        ctx.fillRect(1, -29 + bob, 6, 5);
-      } else if (attackPhase === 'recovery') {
-        ctx.fillRect(3, -28 + bob, 7, 3);
-        ctx.fillStyle = glove;
-        ctx.fillRect(9, -29 + bob, 5, 5);
-      } else {
-        const reach = isCross ? 14 : 11;
-        ctx.fillRect(3 + torsoLean, -28 + bob, reach, 3);
-        ctx.fillStyle = isCross ? '#fb923c' : glove;
-        ctx.fillRect(2 + torsoLean + reach, -30 + bob, 6, 5);
-      }
-    } else if (pose === 'elbow' || pose === 'spinning_elbow') {
-      if (attackPhase === 'windup') {
-        ctx.fillRect(-3, -29 + bob, 7, 4);
-        ctx.fillStyle = glove;
-        ctx.fillRect(-4, -33 + bob, 5, 5);
-      } else if (attackPhase === 'recovery') {
-        ctx.fillRect(2, -30 + bob, 6, 4);
-        ctx.fillStyle = glove;
-        ctx.fillRect(4, -33 + bob, 5, 5);
-      } else {
-        ctx.fillRect(2 + torsoLean, -31 + bob, 10, 4);
-        ctx.fillStyle = pose === 'spinning_elbow' ? '#c084fc' : '#f8fafc';
-        ctx.fillRect(10 + torsoLean, -32 + bob, 4, 4);
-        ctx.fillStyle = glove;
-        ctx.fillRect(3 + torsoLean, -34 + bob, 5, 4);
-      }
-    } else if (pose === 'special' || pose === 'flying_knee') {
-      if (attackPhase === 'windup') {
-        ctx.fillRect(-5, -30 + bob, 8, 4);
-        ctx.fillStyle = '#ffe34d';
-        ctx.fillRect(-6, -32 + bob, 6, 6);
-      } else {
-        ctx.fillRect(3 + torsoLean, -31 + bob, 13, 4);
-        ctx.fillStyle = '#ffe34d';
-        ctx.fillRect(15 + torsoLean, -32 + bob, 7, 6);
-      }
-    } else {
-      ctx.fillRect(-7 + torsoLean, -25 + bob + guardDrop * 0.5, 3, 5);
-      ctx.fillRect(4 + torsoLean, -27 + bob + guardDrop, 4, 5);
-      ctx.fillStyle = glove;
-      ctx.fillRect(6 + torsoLean, -29 + bob + guardDrop, 5, 5);
-      ctx.fillRect(-6 + torsoLean, -24 + bob + guardDrop * 0.5, 4, 4);
-    }
-
-    if (isStunned || pose === 'guard_break') {
-      ctx.fillStyle = '#ffe34d';
-      const sx = Math.sin(animT * 18) * 5;
-      ctx.fillRect(sx - 1, -43, 2, 2);
-      ctx.fillRect(-sx - 1, -43, 2, 2);
-    }
-
-    ctx.restore();
+    return { r: 220, g: 38, b: 38 };
   }
 
-  window.ArenaSprites = { SKIN_COLORS, drawPixelFighter };
+  function rgbToHex(r, g, b) {
+    const clamp = (n) => Math.max(0, Math.min(255, Math.round(n)));
+    return '#' + [clamp(r), clamp(g), clamp(b)].map(v => v.toString(16).padStart(2, '0')).join('');
+  }
+
+  function shadeHex(hex, pct = 0) {
+    const { r, g, b } = parseHexRgb(hex);
+    if (pct >= 0) {
+      return rgbToHex(
+        r + (255 - r) * pct,
+        g + (255 - g) * pct,
+        b + (255 - b) * pct
+      );
+    }
+    const f = 1 + pct;
+    return rgbToHex(r * f, g * f, b * f);
+  }
+
+  function buildThreeTone(baseHex) {
+    const safe = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(String(baseHex || '').trim()) ? baseHex.trim() : '#e62429';
+    return {
+      light: shadeHex(safe, 0.30),
+      base: safe,
+      shadow: shadeHex(safe, -0.34)
+    };
+  }
+
+  function pxRect(ctx, x, y, w, h, color) {
+    if (!color || w <= 0 || h <= 0) return;
+    ctx.fillStyle = color;
+    ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+  }
+
+  function resolveSkinSet(tomPele) {
+    const key = String(tomPele || 'branca').toLowerCase().trim();
+    if (key === 'negra' || key === 'escura') return SKIN_COLORS.negra;
+    if (key === 'parda' || key === 'morena') return SKIN_COLORS.parda;
+    return SKIN_COLORS.branca;
+  }
+
+  function resolveHairConfig(cabelo, genero) {
+    const raw = String(cabelo || '').toLowerCase().trim();
+    const isFem = String(genero || 'M').toUpperCase() === 'F';
+    const numMatch = raw.match(/(\d+)/);
+    const variant = numMatch ? Math.max(1, parseInt(numMatch[1], 10)) : 1;
+    const hasBeard = !isFem && (raw.includes('barba') || variant === 2 || variant === 4);
+    const palette = HAIR_PALETTES[(variant - 1) % HAIR_PALETTES.length] || HAIR_PALETTES[0];
+
+    let style = isFem ? 'fem_ponytail' : 'male_spiky';
+    if (isFem) {
+      if (variant % 3 === 2) style = 'fem_bob';
+      else if (variant % 3 === 0) style = 'fem_long';
+    } else {
+      if (variant % 3 === 2) style = 'male_fade';
+      else if (variant % 3 === 0) style = 'male_bangs';
+    }
+    return { style, hasBeard, palette, isFem };
+  }
+
+  class ChibiFighterRenderer {
+    constructor(options = {}) {
+      this.gridSize = Number(options.gridSize || GRID_SIZE);
+      this.anchorX = Number(options.anchorX || ANCHOR_X);
+      this.anchorY = Number(options.anchorY || ANCHOR_Y);
+      this.bodyCanvas = null;
+      this.bodyCtx = null;
+      this.outlineCanvas = null;
+      this.outlineCtx = null;
+      this._ensureOffscreenBuffers();
+    }
+
+    _ensureOffscreenBuffers() {
+      if (typeof document === 'undefined') return false;
+      if (!this.bodyCanvas) {
+        this.bodyCanvas = document.createElement('canvas');
+        this.bodyCanvas.width = this.gridSize;
+        this.bodyCanvas.height = this.gridSize;
+        this.bodyCtx = this.bodyCanvas.getContext('2d', { willReadFrequently: true });
+        if (this.bodyCtx) this.bodyCtx.imageSmoothingEnabled = false;
+      }
+      if (!this.outlineCanvas) {
+        this.outlineCanvas = document.createElement('canvas');
+        this.outlineCanvas.width = this.gridSize;
+        this.outlineCanvas.height = this.gridSize;
+        this.outlineCtx = this.outlineCanvas.getContext('2d', { willReadFrequently: true });
+        if (this.outlineCtx) this.outlineCtx.imageSmoothingEnabled = false;
+      }
+      return Boolean(this.bodyCtx && this.outlineCtx);
+    }
+
+    static loadSpriteSheet(url, meta = {}) {
+      const cleanUrl = typeof url === 'string' ? url.trim() : '';
+      if (!cleanUrl) return Promise.resolve(null);
+      if (spriteSheetCache.has(cleanUrl)) {
+        const cached = spriteSheetCache.get(cleanUrl);
+        if (cached.loaded) return Promise.resolve(cached);
+        if (cached.promise) return cached.promise;
+      }
+      if (typeof Image === 'undefined') return Promise.resolve(null);
+
+      const entry = {
+        url: cleanUrl,
+        image: new Image(),
+        loaded: false,
+        failed: false,
+        meta: { ...DEFAULT_SPRITE_META, ...meta },
+        promise: null
+      };
+      entry.promise = new Promise((resolve) => {
+        entry.image.onload = () => {
+          entry.loaded = entry.image.naturalWidth > 0 && entry.image.naturalHeight > 0;
+          resolve(entry.loaded ? entry : null);
+        };
+        entry.image.onerror = () => {
+          entry.failed = true;
+          resolve(null);
+        };
+      });
+      entry.image.crossOrigin = 'anonymous';
+      entry.image.src = cleanUrl;
+      spriteSheetCache.set(cleanUrl, entry);
+      return entry.promise;
+    }
+
+    resolveState(cfg = {}) {
+      const rawState = String(cfg.state || '').toUpperCase().trim();
+      if (['IDLE', 'PUNCH', 'KICK', 'SPECIAL', 'HIT', 'KO'].includes(rawState)) {
+        return rawState;
+      }
+      const pose = String(cfg.pose || 'idle').toLowerCase();
+      if (pose === 'ko') return 'KO';
+      if (cfg.isHurt) return 'HIT';
+      if (pose === 'special' || pose === 'flying_knee' || pose === 'spinning_elbow') return 'SPECIAL';
+      if (pose === 'kick' || pose === 'high_kick' || pose === 'teep' || pose === 'knee') return 'KICK';
+      if (pose === 'jab' || pose === 'cross' || pose === 'elbow') return 'PUNCH';
+      return 'IDLE';
+    }
+
+    _drawFloorAndAura(ctx, cfg, tired) {
+      const isDashing = Boolean(cfg.isDashing);
+      if (cfg.emRitmoTreino) {
+        pxRect(ctx, -14, -3, 28, 4, 'rgba(249, 115, 22, 0.34)');
+        pxRect(ctx, -11, -4, 22, 2, 'rgba(245, 184, 0, 0.28)');
+      }
+      pxRect(ctx, -11, -1, 22, 3, isDashing ? 'rgba(56, 189, 248, 0.42)' : 'rgba(0, 0, 0, 0.48)');
+      if (tired && !cfg.isHurt) {
+        pxRect(ctx, -8, -1, 16, 1, 'rgba(56, 189, 248, 0.25)');
+      }
+    }
+
+    _applyPixelOutlineAndHurt(isHurt) {
+      const w = this.gridSize;
+      const h = this.gridSize;
+      const src = this.bodyCtx.getImageData(0, 0, w, h);
+      const dst = this.outlineCtx.createImageData(w, h);
+      const s = src.data;
+      const d = dst.data;
+      const outlineRgb = parseHexRgb(OUTLINE_HEX);
+
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const i = (y * w + x) * 4;
+          const a = s[i + 3];
+          if (a >= 128) {
+            if (isHurt) {
+              d[i] = Math.min(255, Math.round(s[i] * 0.35 + 255 * 0.65));
+              d[i + 1] = Math.min(255, Math.round(s[i + 1] * 0.35 + 255 * 0.65));
+              d[i + 2] = Math.min(255, Math.round(s[i + 2] * 0.35 + 255 * 0.65));
+              d[i + 3] = 255;
+            } else {
+              d[i] = s[i];
+              d[i + 1] = s[i + 1];
+              d[i + 2] = s[i + 2];
+              d[i + 3] = 255;
+            }
+            continue;
+          }
+
+          let hasOpaqueNeighbor = false;
+          if (x > 0 && s[(y * w + (x - 1)) * 4 + 3] >= 128) hasOpaqueNeighbor = true;
+          else if (x < w - 1 && s[(y * w + (x + 1)) * 4 + 3] >= 128) hasOpaqueNeighbor = true;
+          else if (y > 0 && s[((y - 1) * w + x) * 4 + 3] >= 128) hasOpaqueNeighbor = true;
+          else if (y < h - 1 && s[((y + 1) * w + x) * 4 + 3] >= 128) hasOpaqueNeighbor = true;
+
+          if (hasOpaqueNeighbor) {
+            d[i] = outlineRgb.r;
+            d[i + 1] = outlineRgb.g;
+            d[i + 2] = outlineRgb.b;
+            d[i + 3] = 255;
+          }
+        }
+      }
+      this.outlineCtx.putImageData(dst, 0, 0);
+    }
+
+    _drawChibiParts(bctx, cfg, state, animT) {
+      const pose = String(cfg.pose || 'idle').toLowerCase();
+      const attackPhase = cfg.attackPhase || 'active';
+      const skinSet = resolveSkinSet(cfg.tomPele);
+      const gloveTones = buildThreeTone(cfg.luvaCor || '#e62429');
+      const shortPalette = SHORT_STYLES[cfg.shortEstilo] || SHORT_STYLES.padrao;
+      const shortTones = buildThreeTone(shortPalette.base || cfg.luvaCor || '#e62429');
+      const prajiedTones = buildThreeTone(cfg.prajiedCor || '#f5b800');
+      const prajiedSec = cfg.prajiedCorSec || cfg.prajiedCor || '#f5b800';
+      const hasTwoTonePrajied = String(prajiedSec).toLowerCase() !== String(cfg.prajiedCor || '').toLowerCase();
+      const hair = resolveHairConfig(cfg.cabelo, cfg.genero);
+      const tired = Boolean(cfg.isExhausted || (cfg.hpPct !== undefined && cfg.hpPct < 0.30));
+
+      const breathSin = Math.sin(animT * (tired ? 4.4 : 6.2));
+      const bob = state === 'IDLE'
+        ? Math.round(breathSin * 0.9)
+        : (pose === 'walk' ? Math.round(Math.sin(animT * 14) * 1.1) : 0);
+      const lean = cfg.isDashing
+        ? 2
+        : (state === 'HIT'
+          ? -2
+          : (attackPhase === 'windup'
+            ? -1
+            : ((pose === 'cross' || pose === 'elbow' || state === 'SPECIAL' || pose === 'clinch') ? 2 : 0)));
+
+      if (state === 'KO' || pose === 'ko') {
+        // Boneco nocauteado no tatame dentro do grid 48x48
+        pxRect(bctx, 5, 34, 13, 10, skinSet.skin); // cabeça deitada
+        pxRect(bctx, 5, 34, 13, 3, hair.palette.base);
+        pxRect(bctx, 13, 38, 1, 1, '#111827'); // olho X
+        pxRect(bctx, 15, 40, 1, 1, '#111827');
+        pxRect(bctx, 14, 39, 1, 1, '#111827');
+        pxRect(bctx, 13, 40, 1, 1, '#111827');
+        pxRect(bctx, 15, 38, 1, 1, '#111827');
+        pxRect(bctx, 18, 36, 9, 7, skinSet.shadow); // tronco
+        pxRect(bctx, 27, 36, 8, 7, shortTones.base); // short
+        pxRect(bctx, 27, 36, 2, 7, shortPalette.trim);
+        pxRect(bctx, 35, 38, 7, 4, skinSet.skin); // pernas
+        pxRect(bctx, 39, 38, 2, 4, '#ffffff'); // bandagem tornozelo
+        pxRect(bctx, 19, 34, 5, 5, gloveTones.base);
+        return;
+      }
+
+      const cx = this.anchorX; // 22
+      const fy = this.anchorY; // 44
+
+      // CAMADA 1: PERNAS, BANDAGENS NOS TORNOZELOS E TRONCO (Postura Chibi Muay Thai)
+      if (pose === 'check') {
+        // Perna apoio + joelho alto bloqueando chute baixo
+        pxRect(bctx, cx - 6, fy - 9, 4, 9, skinSet.shadow);
+        pxRect(bctx, cx - 6, fy - 3, 4, 2, '#e2e8f0'); // bandagem
+        pxRect(bctx, cx + 2, fy - 17, 4, 7, skinSet.skin);
+        pxRect(bctx, cx + 4, fy - 17, 6, 4, skinSet.light);
+        pxRect(bctx, cx + 6, fy - 13, 3, 2, '#ffffff'); // bandagem
+      } else if (pose === 'kick' || pose === 'high_kick' || pose === 'teep' || state === 'KICK') {
+        // Perna de apoio plantada
+        pxRect(bctx, cx - 6, fy - 9, 4, 9, skinSet.shadow);
+        pxRect(bctx, cx - 6, fy - 3, 4, 2, '#e2e8f0');
+        pxRect(bctx, cx - 6, fy - 1, 5, 1, skinSet.skin);
+
+        if (pose === 'knee' || pose === 'flying_knee') {
+          const ext = attackPhase === 'windup' ? 5 : 9;
+          pxRect(bctx, cx + 2, fy - 16, ext, 4, skinSet.light);
+          pxRect(bctx, cx + ext - 1, fy - 12, 4, 5, skinSet.skin);
+          pxRect(bctx, cx + ext - 1, fy - 9, 4, 2, '#ffffff');
+        } else if (attackPhase === 'windup') {
+          pxRect(bctx, cx + 1, fy - 13, 6, 4, skinSet.skin);
+          pxRect(bctx, cx + 4, fy - 10, 4, 5, skinSet.shadow);
+        } else if (attackPhase === 'recovery') {
+          pxRect(bctx, cx + 2, fy - 12, 10, 4, skinSet.skin);
+          pxRect(bctx, cx + 9, fy - 12, 2, 4, '#ffffff');
+        } else {
+          const legY = pose === 'high_kick' ? fy - 22 : (pose === 'teep' ? fy - 15 : fy - 14);
+          const legW = pose === 'teep' ? 16 : 15;
+          pxRect(bctx, cx + 2, legY, legW, 4, skinSet.skin);
+          pxRect(bctx, cx + 4, legY, legW - 4, 1, skinSet.light);
+          pxRect(bctx, cx + legW - 3, legY, 3, 4, '#ffffff'); // bandagem
+          pxRect(bctx, cx + legW, legY - (pose === 'teep' ? 1 : 0), 3, 5, skinSet.light); // pé golpeando
+        }
+      } else {
+        // Postura base com joelhos flexionados + ginga no IDLE
+        const lift = state === 'IDLE' && breathSin > 0.25 ? 1 : 0;
+        const stride = pose === 'walk' ? Math.round(Math.sin(animT * 14) * 2.5) : 0;
+        // Perna traseira
+        pxRect(bctx, cx - 7 - stride, fy - 9, 4, 9, skinSet.shadow);
+        pxRect(bctx, cx - 6 - stride, fy - 9, 2, 6, skinSet.skin);
+        pxRect(bctx, cx - 7 - stride, fy - 3, 4, 2, '#e2e8f0'); // bandagem tornozelo
+        pxRect(bctx, cx - 7 - stride, fy - 1, 5, 1, skinSet.skin); // pé
+        // Perna dianteira
+        pxRect(bctx, cx + 2 + stride, fy - 9 - lift, 4, 9 - lift, skinSet.skin);
+        pxRect(bctx, cx + 4 + stride, fy - 9 - lift, 2, 5, skinSet.light);
+        pxRect(bctx, cx + 2 + stride, fy - 3 - lift, 4, 2, '#ffffff'); // bandagem tornozelo
+        pxRect(bctx, cx + 2 + stride, fy - 1 - lift, 5, 1, skinSet.light);
+      }
+
+      // Tronco Chibi (ombro a cintura)
+      const torsoX = cx - 6 + lean;
+      const torsoY = fy - 20 + bob;
+      pxRect(bctx, torsoX, torsoY, 12, 10, skinSet.skin);
+      pxRect(bctx, torsoX, torsoY, 3, 10, skinSet.shadow); // sombra lateral
+      pxRect(bctx, torsoX + 7, torsoY + 1, 4, 5, skinSet.light); // destaque peitoral
+      pxRect(bctx, torsoX + 5, torsoY + 6, 4, 1, skinSet.shadow); // definição abdômen
+
+      if (hair.isFem) {
+        pxRect(bctx, torsoX, torsoY + 2, 12, 4, '#1e293b');
+        pxRect(bctx, torsoX + 1, torsoY + 2, 10, 1, '#475569');
+      }
+
+      // CAMADA 2: CALÇÃO TRADICIONAL DE MUAY THAI (+ CINTURÃO SE CAMPEÃO)
+      const shortX = cx - 7 + Math.round(lean * 0.4);
+      const shortY = fy - 12 + bob;
+      pxRect(bctx, shortX, shortY, 14, 5, shortTones.base);
+      pxRect(bctx, shortX, shortY + 2, 3, 3, shortTones.shadow);
+      pxRect(bctx, shortX + 10, shortY + 2, 3, 3, shortTones.light);
+      pxRect(bctx, shortX, shortY, 14, 2, shortPalette.trim); // cós largo tradicional
+      if (shortPalette.stripe) {
+        pxRect(bctx, shortX + 1, shortY + 2, 2, 3, shortPalette.stripe);
+        pxRect(bctx, shortX + 11, shortY + 2, 2, 3, shortPalette.stripe);
+      }
+      if (cfg.isBeltHolder) {
+        pxRect(bctx, shortX, shortY - 1, 14, 2, '#f5b800');
+        pxRect(bctx, shortX + 5, shortY - 1, 4, 3, '#e62429');
+        pxRect(bctx, shortX + 6, shortY, 2, 1, '#ffffff');
+      }
+
+      // CAMADA 3: BRAÇO + PRAJIED DINÂMICO NO BÍCEPS (1 OU 2 TONS)
+      const backArmX = cx - 9 + lean;
+      const backArmY = torsoY + 1;
+      pxRect(bctx, backArmX, backArmY, 4, 6, skinSet.shadow);
+      pxRect(bctx, backArmX, backArmY + 1, 4, 3, prajiedTones.base);
+      pxRect(bctx, backArmX, backArmY + 1, 1, 3, prajiedTones.shadow);
+      if (hasTwoTonePrajied) {
+        pxRect(bctx, backArmX + 1, backArmY + 2, 3, 1, prajiedSec);
+      } else {
+        pxRect(bctx, backArmX + 2, backArmY + 1, 2, 1, prajiedTones.light);
+      }
+      // Pontas do nó do Prajied balançando
+      const tailShift = Math.round(Math.sin(animT * 7) * 0.7);
+      pxRect(bctx, backArmX - 2, backArmY + 2 + tailShift, 2, 2, prajiedTones.base);
+      pxRect(bctx, backArmX - 3, backArmY + 3 + tailShift, 1, 2, hasTwoTonePrajied ? prajiedSec : prajiedTones.light);
+
+      // CAMADA 4: CABEÇA ANIME CHIBI (~45% DA ALTURA), OLHOS EXPRESSIVOS, CABELO, BARBA & MONGKOL
+      const headX = cx - 9 + lean;
+      const headY = torsoY - 18; // cabeça 18px de altura: y = 6..24
+      // Crânio + queixo arredondado chibi
+      pxRect(bctx, headX + 1, headY, 16, 15, skinSet.skin);
+      pxRect(bctx, headX + 2, headY + 15, 14, 2, skinSet.skin);
+      pxRect(bctx, headX + 1, headY + 2, 3, 13, skinSet.shadow); // sombra lado esquerdo
+      pxRect(bctx, headX + 2, headY + 15, 4, 2, skinSet.shadow);
+      pxRect(bctx, headX + 11, headY + 3, 5, 4, skinSet.light); // luz testa/maçã rosto
+      pxRect(bctx, headX, headY + 7, 2, 4, skinSet.shadow); // orelha
+
+      // Olhos anime grandes e expressivos com brilho branco + sobrancelhas
+      const eyeY = headY + 8;
+      if (state === 'HIT' || cfg.isHurt) {
+        // Olhos fechados de dor > <
+        pxRect(bctx, headX + 6, eyeY, 2, 1, '#0f172a');
+        pxRect(bctx, headX + 7, eyeY + 1, 2, 1, '#0f172a');
+        pxRect(bctx, headX + 6, eyeY + 2, 2, 1, '#0f172a');
+        pxRect(bctx, headX + 13, eyeY, 2, 1, '#0f172a');
+        pxRect(bctx, headX + 12, eyeY + 1, 2, 1, '#0f172a');
+        pxRect(bctx, headX + 13, eyeY + 2, 2, 1, '#0f172a');
+        pxRect(bctx, headX + 10, eyeY + 5, 3, 2, '#991b1b'); // boca aberta dor
+      } else {
+        const isFierce = state === 'PUNCH' || state === 'KICK' || state === 'SPECIAL';
+        // Sobrancelhas marcadas
+        pxRect(bctx, headX + 6, eyeY - 2, 3, 1, hair.palette.shadow);
+        pxRect(bctx, headX + 11, eyeY - 2, 4, 1, hair.palette.shadow);
+        if (isFierce) {
+          pxRect(bctx, headX + 8, eyeY - 1, 1, 1, hair.palette.shadow);
+          pxRect(bctx, headX + 11, eyeY - 1, 1, 1, hair.palette.shadow);
+        }
+        // Olho traseiro
+        pxRect(bctx, headX + 6, eyeY, 3, 4, '#ffffff');
+        pxRect(bctx, headX + 7, eyeY, 2, 4, '#0f172a');
+        pxRect(bctx, headX + 8, eyeY + 1, 1, 1, '#ffffff'); // brilho anime
+        // Olho dianteiro
+        pxRect(bctx, headX + 11, eyeY, 4, 4, '#ffffff');
+        pxRect(bctx, headX + 12, eyeY, 3, 4, '#0f172a');
+        pxRect(bctx, headX + 13, eyeY + 1, 1, 1, '#ffffff'); // brilho anime
+        // Boca
+        pxRect(bctx, headX + 10, eyeY + 6, isFierce ? 3 : 2, isFierce ? 2 : 1, isFierce ? '#7f1d1d' : skinSet.shadow);
+      }
+
+      // Barba estilizada (quando perfil masculino usa variante com barba / mestre)
+      if (hair.hasBeard) {
+        pxRect(bctx, headX + 7, headY + 15, 8, 2, hair.palette.base);
+        pxRect(bctx, headX + 9, headY + 16, 4, 1, hair.palette.shadow);
+      }
+
+      // Cabelo modular 3 tons + variação por gênero/avatar_cabelo
+      pxRect(bctx, headX + 1, headY - 2, 16, 5, hair.palette.base);
+      pxRect(bctx, headX + 1, headY - 2, 3, 7, hair.palette.shadow);
+      pxRect(bctx, headX + 5, headY - 1, 8, 2, hair.palette.light);
+      if (hair.style === 'male_spiky') {
+        pxRect(bctx, headX + 3, headY - 4, 3, 2, hair.palette.base);
+        pxRect(bctx, headX + 8, headY - 5, 4, 3, hair.palette.light);
+        pxRect(bctx, headX + 13, headY - 3, 3, 2, hair.palette.base);
+        pxRect(bctx, headX + 14, headY + 2, 3, 3, hair.palette.base); // franja lateral
+      } else if (hair.style === 'male_fade') {
+        pxRect(bctx, headX + 3, headY - 3, 12, 2, hair.palette.light);
+      } else if (hair.style === 'male_bangs') {
+        pxRect(bctx, headX + 2, headY - 3, 13, 3, hair.palette.base);
+        pxRect(bctx, headX + 11, headY + 2, 5, 4, hair.palette.shadow);
+      } else if (hair.style === 'fem_ponytail') {
+        const ponyBob = Math.round(Math.sin(animT * 7.5) * 1);
+        pxRect(bctx, headX - 4, headY + 1 + ponyBob, 4, 9, hair.palette.base);
+        pxRect(bctx, headX - 5, headY + 3 + ponyBob, 2, 6, hair.palette.light);
+        pxRect(bctx, headX, headY + 1, 2, 3, prajiedTones.base); // amarrador do rabo
+      } else if (hair.style === 'fem_bob') {
+        pxRect(bctx, headX - 1, headY + 2, 3, 11, hair.palette.base);
+        pxRect(bctx, headX + 15, headY + 2, 2, 7, hair.palette.shadow);
+      } else if (hair.style === 'fem_long') {
+        const wave = Math.round(Math.sin(animT * 6) * 1);
+        pxRect(bctx, headX - 3, headY + 2, 4, 15, hair.palette.base);
+        pxRect(bctx, headX - 4, headY + 8 + wave, 3, 9, hair.palette.shadow);
+      }
+
+      // Mongkol trançado na testa + pontas flutuando
+      if (cfg.showMongkon) {
+        const mongY = headY + 1;
+        pxRect(bctx, headX, mongY, 18, 3, prajiedTones.base);
+        pxRect(bctx, headX + 2, mongY, 14, 1, '#f5b800');
+        pxRect(bctx, headX + 6, mongY + 1, 2, 2, prajiedSec);
+        pxRect(bctx, headX + 12, mongY + 1, 2, 2, prajiedSec);
+        const mFloat = Math.round(Math.sin(animT * 7) * 1);
+        pxRect(bctx, headX - 4, mongY - 1 + mFloat, 4, 2, prajiedTones.base);
+        pxRect(bctx, headX - 6, mongY + 1 + mFloat, 3, 2, '#f5b800');
+      } else {
+        // Faixa sutil na testa na cor da graduação
+        pxRect(bctx, headX + 1, headY + 2, 16, 1, prajiedTones.base);
+      }
+
+      // LUVAS DE MUAY THAI & POSES DE BRAÇOS
+      const guardDrop = tired ? 2 : 0;
+      const gColor = cfg.isParryGlow ? buildThreeTone('#38bdf8') : gloveTones;
+      const gY = torsoY - 1 + guardDrop;
+
+      if (pose === 'guard' || pose === 'check') {
+        pxRect(bctx, cx + 2, gY - 2, 4, 7, skinSet.skin);
+        pxRect(bctx, cx + 3, gY - 5, 6, 6, gColor.base);
+        pxRect(bctx, cx + 4, gY - 5, 4, 2, gColor.light);
+        pxRect(bctx, cx + 3, gY, 6, 1, gColor.shadow);
+        pxRect(bctx, cx + 4, gY - 3, 2, 2, '#ffffff');
+      } else if (pose === 'clinch') {
+        pxRect(bctx, cx + 3 + lean, torsoY, 10, 4, skinSet.skin);
+        pxRect(bctx, cx + 11 + lean, torsoY - 2, 6, 6, '#f97316');
+        pxRect(bctx, cx + 12 + lean, torsoY - 2, 4, 2, '#fde047');
+      } else if (pose === 'guard_break') {
+        pxRect(bctx, cx - 12, torsoY + 1, 5, 4, skinSet.shadow);
+        pxRect(bctx, cx + 6, torsoY + 1, 5, 4, skinSet.skin);
+        pxRect(bctx, cx - 15, torsoY, 5, 5, gColor.base);
+        pxRect(bctx, cx + 10, torsoY, 5, 5, gColor.base);
+      } else if (pose === 'jab' || pose === 'cross' || pose === 'elbow' || pose === 'spinning_elbow' || state === 'PUNCH') {
+        const isHeavy = pose === 'cross' || pose === 'spinning_elbow';
+        if (attackPhase === 'windup') {
+          pxRect(bctx, cx - 5, torsoY + 2, 6, 3, skinSet.skin);
+          pxRect(bctx, cx - 3, torsoY, 6, 5, gColor.base);
+          pxRect(bctx, cx - 2, torsoY, 4, 2, gColor.light);
+        } else if (attackPhase === 'recovery') {
+          pxRect(bctx, cx + 2, torsoY + 1, 7, 3, skinSet.skin);
+          pxRect(bctx, cx + 8, torsoY, 5, 5, gColor.base);
+        } else if (pose === 'elbow' || pose === 'spinning_elbow') {
+          pxRect(bctx, cx + 2 + lean, torsoY - 1, 10, 4, skinSet.skin);
+          pxRect(bctx, cx + 10 + lean, torsoY - 2, 4, 4, pose === 'spinning_elbow' ? '#c084fc' : '#ffffff');
+          pxRect(bctx, cx + 3 + lean, torsoY - 4, 5, 4, gColor.base);
+        } else {
+          const reach = isHeavy ? 14 : 11;
+          pxRect(bctx, cx + 3 + lean, torsoY + 1, reach, 3, skinSet.skin);
+          pxRect(bctx, cx + 3 + lean, torsoY + 1, reach - 2, 1, skinSet.light);
+          pxRect(bctx, cx + 2 + lean + reach, torsoY - 1, 7, 6, gColor.base);
+          pxRect(bctx, cx + 3 + lean + reach, torsoY - 1, 5, 2, gColor.light);
+          pxRect(bctx, cx + 4 + lean + reach, torsoY + 1, 2, 2, '#ffffff');
+        }
+      } else if (state === 'SPECIAL' || pose === 'special' || pose === 'flying_knee') {
+        if (attackPhase === 'windup') {
+          pxRect(bctx, cx - 6, torsoY, 7, 4, skinSet.skin);
+          pxRect(bctx, cx - 8, torsoY - 2, 7, 6, '#f5b800');
+        } else {
+          pxRect(bctx, cx + 3 + lean, torsoY, 13, 4, skinSet.skin);
+          pxRect(bctx, cx + 14 + lean, torsoY - 2, 8, 7, '#f5b800');
+          pxRect(bctx, cx + 16 + lean, torsoY - 1, 4, 4, '#ffffff');
+        }
+      } else {
+        // IDLE / WALK / KICK guarda alta clássica na altura do queixo
+        const glovePulse = state === 'IDLE' ? Math.round(Math.sin(animT * 6.2 + 1) * 0.7) : 0;
+        // Luva traseira perto do rosto
+        pxRect(bctx, cx + 1 + lean, torsoY - 2 + glovePulse, 4, 5, skinSet.shadow);
+        pxRect(bctx, cx, gY - 3 + glovePulse, 5, 5, gColor.shadow);
+        pxRect(bctx, cx + 1, gY - 3 + glovePulse, 3, 2, gColor.base);
+        // Luva dianteira em guarda alta
+        pxRect(bctx, cx + 4 + lean, torsoY, 4, 6, skinSet.skin);
+        pxRect(bctx, cx + 6 + lean, gY - 2 - glovePulse, 6, 5, gColor.base);
+        pxRect(bctx, cx + 7 + lean, gY - 2 - glovePulse, 4, 2, gColor.light);
+        pxRect(bctx, cx + 7 + lean, gY - 1 - glovePulse, 2, 1, '#ffffff');
+      }
+    }
+
+    _drawPostEffects(ctx, cfg, state, animT) {
+      const cx = this.anchorX;
+      const fy = this.anchorY;
+      const pose = String(cfg.pose || 'idle').toLowerCase();
+      const attackPhase = cfg.attackPhase || 'active';
+
+      // Aviso de telegrafo (!) em IA difícil
+      if (cfg.telegraphWarning) {
+        pxRect(ctx, -3, -46, 6, 6, '#f5b800');
+        pxRect(ctx, -1, -45, 2, 3, '#e62429');
+        pxRect(ctx, -1, -41, 2, 1, '#e62429');
+      }
+
+      // Chamas pixeladas animadas no SPECIAL (Golpe do Tigre)
+      if (state === 'SPECIAL' && attackPhase !== 'windup') {
+        const flicker = Math.round(Math.sin(animT * 26));
+        pxRect(ctx, 13, -25 + flicker, 11, 8, 'rgba(230, 36, 41, 0.55)');
+        pxRect(ctx, 16, -24 - flicker, 8, 6, '#f97316');
+        pxRect(ctx, 18, -23, 5, 4, '#f5b800');
+        pxRect(ctx, 20, -22 + flicker, 2, 2, '#ffffff');
+      }
+
+      // Rastro pixelado de impacto para PUNCH / KICK no frame ativo
+      if (state === 'PUNCH' && attackPhase === 'active') {
+        pxRect(ctx, cx - 22 + 19, fy - 44 + 21, 5, 1, '#ffffff');
+        pxRect(ctx, cx - 22 + 21, fy - 44 + 24, 4, 1, '#f5b800');
+      }
+      if (state === 'KICK' && attackPhase === 'active') {
+        const arcY = pose === 'high_kick' ? -26 : -17;
+        pxRect(ctx, 14, arcY, 6, 2, '#f5b800');
+        pxRect(ctx, 17, arcY - 2, 4, 2, '#ffffff');
+      }
+
+      // Gotículas de suor quando cansado
+      if (cfg.isExhausted || (cfg.hpPct !== undefined && cfg.hpPct < 0.30)) {
+        const drop = Math.floor((animT * 18) % 6);
+        pxRect(ctx, -5, -36 + drop, 1.5, 2.5, '#38bdf8');
+      }
+
+      // Estrelas girando quando atordoado / guarda quebrada / KO
+      if (cfg.isStunned || pose === 'guard_break' || state === 'KO') {
+        const sx = Math.round(Math.sin(animT * 16) * 5);
+        pxRect(ctx, sx - 1, -42, 2, 2, '#f5b800');
+        pxRect(ctx, -sx - 1, -41, 2, 2, '#ffffff');
+      }
+    }
+
+    _drawSpriteSheetFrame(ctx, cfg, state, animT) {
+      const sheetUrl = cfg.spriteSheetUrl;
+      if (!sheetUrl) return false;
+      let entry = spriteSheetCache.get(sheetUrl);
+      if (!entry) {
+        ChibiFighterRenderer.loadSpriteSheet(sheetUrl, cfg.spriteSheetMeta);
+        return false;
+      }
+      if (!entry.loaded) return false;
+
+      const meta = entry.meta || DEFAULT_SPRITE_META;
+      const fw = Number(meta.frameWidth || 48);
+      const fh = Number(meta.frameHeight || 48);
+      const row = Number((meta.stateRows && meta.stateRows[state]) ?? 0);
+      const cols = Math.max(1, Number(meta.framesPerRow || 4));
+      const frameIdx = state === 'PUNCH' || state === 'KICK'
+        ? (cfg.attackPhase === 'windup' ? 0 : (cfg.attackPhase === 'recovery' ? Math.min(2, cols - 1) : Math.min(1, cols - 1)))
+        : (Math.floor(animT * 8) % cols);
+
+      ctx.drawImage(
+        entry.image,
+        frameIdx * fw,
+        row * fh,
+        fw,
+        fh,
+        -this.anchorX,
+        -this.anchorY,
+        this.gridSize,
+        this.gridSize
+      );
+      return true;
+    }
+
+    render(ctx, cfg = {}) {
+      if (!ctx) return;
+      const {
+        x = 0,
+        y = 0,
+        scale = 3.2,
+        animT = 0
+      } = cfg;
+      const facing = Number(cfg.facing ?? cfg.dir ?? 1) < 0 ? -1 : 1;
+      const state = this.resolveState(cfg);
+      const tired = Boolean(cfg.isExhausted || (cfg.hpPct !== undefined && cfg.hpPct < 0.30));
+
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.translate(Math.round(x), Math.round(y));
+      ctx.scale(facing * scale, scale);
+
+      this._drawFloorAndAura(ctx, cfg, tired);
+
+      const drewSheet = this._drawSpriteSheetFrame(ctx, cfg, state, animT);
+      if (!drewSheet && this._ensureOffscreenBuffers()) {
+        this.bodyCtx.clearRect(0, 0, this.gridSize, this.gridSize);
+        this.outlineCtx.clearRect(0, 0, this.gridSize, this.gridSize);
+        this._drawChibiParts(this.bodyCtx, cfg, state, animT);
+        this._applyPixelOutlineAndHurt(Boolean(cfg.isHurt || state === 'HIT'));
+        ctx.drawImage(this.outlineCanvas, -this.anchorX, -this.anchorY);
+      }
+
+      this._drawPostEffects(ctx, cfg, state, animT);
+      ctx.restore();
+    }
+  }
+
+  const defaultChibiRenderer = new ChibiFighterRenderer();
+
+  function drawPixelFighter(ctx, cfg = {}) {
+    return defaultChibiRenderer.render(ctx, cfg);
+  }
+
+  window.ArenaSprites = {
+    SKIN_COLORS,
+    SHORT_STYLES,
+    ChibiFighterRenderer,
+    drawPixelFighter
+  };
 })();

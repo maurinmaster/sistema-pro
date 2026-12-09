@@ -206,8 +206,26 @@ html, body {
   border-radius: 0px;
   box-shadow: 3px 3px 0 #000;
   image-rendering: pixelated;
+  image-rendering: crisp-edges;
   display: block;
   flex-shrink: 0;
+}
+.chibi-mini-stage {
+  width: 48px;
+  height: 48px;
+  background: #0b0c10;
+  border: 2px solid var(--gold);
+  border-radius: 2px;
+  box-shadow: 2px 2px 0 #000;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  display: block;
+  flex-shrink: 0;
+}
+#vsPlayerCanvas,
+#vsOpponentCanvas {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
 }
 .hud-main-col {
   min-width: 0;

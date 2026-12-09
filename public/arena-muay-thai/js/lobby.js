@@ -12,7 +12,10 @@
       sfx: () => {}
     }
   };
-  const { drawPixelFighter } = window.ArenaSprites || { drawPixelFighter: () => {} };
+  const { drawPixelFighter, ChibiFighterRenderer } = window.ArenaSprites || {
+    drawPixelFighter: () => {},
+    ChibiFighterRenderer: null
+  };
 
   const escapeHtml = (str) => {
     if (str === null || str === undefined) return '';
@@ -149,6 +152,8 @@
   let engineCtrl = null;
 
   let titleRafId = null;
+  let lobbyIdleRafId = null;
+  let lobbyIdleLastPaintMs = 0;
 
   const screens = {
     title: document.getElementById('screen-title'),
@@ -269,15 +274,165 @@
     titleRafId = requestAnimationFrame(renderFrame);
   }
 
+  function stopLobbyChibiIdleLoop() {
+    if (lobbyIdleRafId) {
+      cancelAnimationFrame(lobbyIdleRafId);
+      lobbyIdleRafId = null;
+    }
+  }
+
+  function renderChibiIdleStages(animT) {
+    const isLobbyActive = document.getElementById('screen-lobby')?.classList.contains('active');
+    const isVsActive = document.getElementById('screen-vs')?.classList.contains('active');
+
+    if (isLobbyActive && lobbyData?.player) {
+      const p = lobbyData.player;
+      const prevCanvas = document.getElementById('playerPreviewCanvas');
+      if (prevCanvas) {
+        const pctx = prevCanvas.getContext('2d');
+        pctx.imageSmoothingEnabled = false;
+        pctx.clearRect(0, 0, 72, 72);
+        drawPixelFighter(pctx, {
+          x: 36,
+          y: 63,
+          dir: 1,
+          facing: 1,
+          scale: 1.45,
+          state: 'IDLE',
+          pose: 'idle',
+          prajiedCor: p.prajied_cor,
+          prajiedCorSec: p.prajied_cor_sec || p.prajied_cor,
+          luvaCor: p.luva_cor,
+          tomPele: p.tom_pele,
+          cabelo: p.cabelo || null,
+          genero: p.genero,
+          showMongkon: Boolean(p.show_mongkon || p.prajied_nome === 'Instrutor'),
+          emRitmoTreino: p.em_ritmo_treino,
+          shortEstilo: p.short_equipado || 'padrao',
+          isBeltHolder: Boolean(p.is_belt_holder),
+          animT
+        });
+      }
+
+      const listEl = document.getElementById('opponentsList');
+      if (listEl) {
+        listEl.querySelectorAll('canvas.chibi-mini-stage').forEach((canvas) => {
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return;
+          ctx.imageSmoothingEnabled = false;
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          drawPixelFighter(ctx, {
+            x: 24,
+            y: 44,
+            dir: -1,
+            facing: -1,
+            scale: 1.0,
+            state: 'IDLE',
+            pose: 'idle',
+            prajiedCor: canvas.getAttribute('data-prajied') || '#e2e8f0',
+            prajiedCorSec: canvas.getAttribute('data-prajied-sec') || canvas.getAttribute('data-prajied') || '#e2e8f0',
+            luvaCor: canvas.getAttribute('data-luva') || '#ef4444',
+            tomPele: canvas.getAttribute('data-pele') || 'branca',
+            cabelo: canvas.getAttribute('data-cabelo') || null,
+            genero: canvas.getAttribute('data-genero') || 'M',
+            shortEstilo: canvas.getAttribute('data-short') || 'padrao',
+            isBeltHolder: canvas.getAttribute('data-belt') === '1',
+            showMongkon: canvas.getAttribute('data-mongkon') === '1',
+            emRitmoTreino: canvas.getAttribute('data-ritmo') === '1',
+            animT
+          });
+        });
+      }
+    }
+
+    if (isVsActive && activeMatch) {
+      const { player, opponent } = activeMatch;
+      const vc1 = document.getElementById('vsPlayerCanvas');
+      if (vc1 && player) {
+        const c1 = vc1.getContext('2d');
+        c1.imageSmoothingEnabled = false;
+        c1.clearRect(0, 0, 96, 96);
+        drawPixelFighter(c1, {
+          x: 48,
+          y: 86,
+          dir: 1,
+          facing: 1,
+          scale: 1.9,
+          state: 'IDLE',
+          pose: 'idle',
+          prajiedCor: player.prajied_cor,
+          prajiedCorSec: player.prajied_cor_sec || player.prajied_cor,
+          luvaCor: player.luva_cor,
+          tomPele: player.tom_pele,
+          cabelo: player.cabelo || null,
+          genero: player.genero,
+          showMongkon: true,
+          emRitmoTreino: player.em_ritmo_treino,
+          shortEstilo: player.short_equipado || 'padrao',
+          isBeltHolder: Boolean(player.is_belt_holder),
+          animT
+        });
+      }
+      const vc2 = document.getElementById('vsOpponentCanvas');
+      if (vc2 && opponent) {
+        const c2 = vc2.getContext('2d');
+        c2.imageSmoothingEnabled = false;
+        c2.clearRect(0, 0, 96, 96);
+        drawPixelFighter(c2, {
+          x: 48,
+          y: 86,
+          dir: -1,
+          facing: -1,
+          scale: 1.9,
+          state: 'IDLE',
+          pose: 'idle',
+          prajiedCor: opponent.prajied_cor,
+          prajiedCorSec: opponent.prajied_cor_sec || opponent.prajied_cor,
+          luvaCor: opponent.luva_cor,
+          tomPele: opponent.tom_pele,
+          cabelo: opponent.cabelo || null,
+          genero: opponent.genero,
+          showMongkon: true,
+          emRitmoTreino: opponent.em_ritmo_treino,
+          shortEstilo: opponent.short_equipado || 'padrao',
+          isBeltHolder: Boolean(opponent.is_belt_holder),
+          animT
+        });
+      }
+    }
+  }
+
+  function startLobbyChibiIdleLoop() {
+    stopLobbyChibiIdleLoop();
+    lobbyIdleLastPaintMs = 0;
+    const step = (now) => {
+      const isLobbyActive = document.getElementById('screen-lobby')?.classList.contains('active');
+      const isVsActive = document.getElementById('screen-vs')?.classList.contains('active');
+      if (!isLobbyActive && !isVsActive) {
+        lobbyIdleRafId = null;
+        return;
+      }
+      if (!lobbyIdleLastPaintMs || (now - lobbyIdleLastPaintMs) >= 72) {
+        lobbyIdleLastPaintMs = now;
+        renderChibiIdleStages(now / 1000);
+      }
+      lobbyIdleRafId = requestAnimationFrame(step);
+    };
+    renderChibiIdleStages(performance.now() / 1000);
+    lobbyIdleRafId = requestAnimationFrame(step);
+  }
+
   function showScreen(name) {
     if (name !== 'fight' && engineCtrl) engineCtrl.resetControls();
     if (name !== 'title') stopTitleAttractLoop();
+    if (name !== 'lobby' && name !== 'vs') stopLobbyChibiIdleLoop();
     document.body.classList.toggle('is-title', name === 'title');
     document.body.classList.toggle('is-fighting', name === 'fight');
     Object.entries(screens).forEach(([key, el]) => {
       if (el) el.classList.toggle('active', key === name);
     });
     if (name === 'title') startTitleAttractLoop();
+    if (name === 'lobby' || name === 'vs') startLobbyChibiIdleLoop();
   }
 
   const PILLAR_UI = [
@@ -523,6 +678,10 @@
     renderTowerRankingList();
     renderHallOfFameList();
     renderMasteryAndCosmetics();
+    renderChibiIdleStages(performance.now() / 1000);
+    if (document.getElementById('screen-lobby')?.classList.contains('active')) {
+      startLobbyChibiIdleLoop();
+    }
   }
 
   function renderOpponentsList() {
@@ -576,11 +735,34 @@
       const aiBadge = `<span class="opp-badge is-ai">${escapeHtml(formatShortAiLabel(a.estilo_ia))}</span>`;
 
       const borderCol = sanitizeColor(a.prajied_cor, '#f5b800');
+      const secCol = sanitizeColor(a.prajied_cor_sec || a.prajied_cor, borderCol);
+      const luvaCol = sanitizeColor(a.luva_cor, '#e62429');
+      const tomPele = escapeHtml(a.tom_pele || 'branca');
+      const cabeloAttr = escapeHtml(a.cabelo || '');
+      const genero = a.genero === 'F' ? 'F' : 'M';
+      const shortEst = escapeHtml(a.short_equipado || 'padrao');
+      const mongkonFlag = (a.show_mongkon || a.is_belt_holder) ? '1' : '0';
 
       return `
       <div class="opponent-row">
         <div class="opponent-left">
-          ${renderAvatarHtml(a.foto_url, a.nome_curto || a.nome_completo, borderCol, false)}
+          <canvas
+            class="fighter-avatar chibi-mini-stage"
+            width="48"
+            height="48"
+            style="border-color:${borderCol};"
+            data-prajied="${borderCol}"
+            data-prajied-sec="${secCol}"
+            data-luva="${luvaCol}"
+            data-pele="${tomPele}"
+            data-cabelo="${cabeloAttr}"
+            data-genero="${genero}"
+            data-short="${shortEst}"
+            data-belt="${a.is_belt_holder ? '1' : '0'}"
+            data-mongkon="${mongkonFlag}"
+            data-ritmo="${a.em_ritmo_treino ? '1' : '0'}"
+            title="${escapeHtml(a.prajied_nome)}">
+          </canvas>
           <div class="opponent-meta">
             <strong>${a.is_belt_holder ? '👑 ' : ''}${escapeHtml(a.nome_curto)}${a.em_ritmo_treino ? ' 🔥' : ''}${a.is_maior_rival ? ' ⚔️RIVAL' : ''}</strong>
             <div class="opp-badges-row">
@@ -602,6 +784,7 @@
       </div>
     `;
     }).join('');
+    renderChibiIdleStages(performance.now() / 1000);
   }
 
   function renderRevancheRow(r) {
@@ -901,23 +1084,33 @@
     if (oTitleEl) oTitleEl.textContent = opponent.titulo_arena_label ? `🏅 ${opponent.titulo_arena_label}` : '';
     document.getElementById('vsOpponentMeta').textContent = `${opponent.prajied_nome} • IA: ${ai_profile.estilo_label}${ai_profile.dna_label ? ` (${ai_profile.dna_label})` : ''}`;
 
-    const c1 = document.getElementById('vsPlayerCanvas').getContext('2d');
-    c1.clearRect(0, 0, 96, 96);
-    drawPixelFighter(c1, {
-      x: 48, y: 84, dir: 1, scale: 1.9,
-      prajiedCor: player.prajied_cor, luvaCor: player.luva_cor, tomPele: player.tom_pele, genero: player.genero,
-      showMongkon: true, emRitmoTreino: player.em_ritmo_treino,
-      shortEstilo: player.short_equipado || 'padrao', isBeltHolder: Boolean(player.is_belt_holder)
-    });
+    const vc1 = document.getElementById('vsPlayerCanvas');
+    if (vc1) {
+      const c1 = vc1.getContext('2d');
+      c1.imageSmoothingEnabled = false;
+      c1.clearRect(0, 0, 96, 96);
+      drawPixelFighter(c1, {
+        x: 48, y: 86, dir: 1, facing: 1, scale: 1.9, state: 'IDLE', pose: 'idle',
+        prajiedCor: player.prajied_cor, prajiedCorSec: player.prajied_cor_sec || player.prajied_cor,
+        luvaCor: player.luva_cor, tomPele: player.tom_pele, cabelo: player.cabelo || null,
+        genero: player.genero, showMongkon: true, emRitmoTreino: player.em_ritmo_treino,
+        shortEstilo: player.short_equipado || 'padrao', isBeltHolder: Boolean(player.is_belt_holder)
+      });
+    }
 
-    const c2 = document.getElementById('vsOpponentCanvas').getContext('2d');
-    c2.clearRect(0, 0, 96, 96);
-    drawPixelFighter(c2, {
-      x: 48, y: 84, dir: -1, scale: 1.9,
-      prajiedCor: opponent.prajied_cor, luvaCor: opponent.luva_cor, tomPele: opponent.tom_pele, genero: opponent.genero,
-      showMongkon: true, emRitmoTreino: opponent.em_ritmo_treino,
-      shortEstilo: opponent.short_equipado || 'padrao', isBeltHolder: Boolean(opponent.is_belt_holder)
-    });
+    const vc2 = document.getElementById('vsOpponentCanvas');
+    if (vc2) {
+      const c2 = vc2.getContext('2d');
+      c2.imageSmoothingEnabled = false;
+      c2.clearRect(0, 0, 96, 96);
+      drawPixelFighter(c2, {
+        x: 48, y: 86, dir: -1, facing: -1, scale: 1.9, state: 'IDLE', pose: 'idle',
+        prajiedCor: opponent.prajied_cor, prajiedCorSec: opponent.prajied_cor_sec || opponent.prajied_cor,
+        luvaCor: opponent.luva_cor, tomPele: opponent.tom_pele, cabelo: opponent.cabelo || null,
+        genero: opponent.genero, showMongkon: true, emRitmoTreino: opponent.em_ritmo_treino,
+        shortEstilo: opponent.short_equipado || 'padrao', isBeltHolder: Boolean(opponent.is_belt_holder)
+      });
+    }
 
     document.getElementById('vsCompareList').innerHTML = PILLAR_UI.map(p => {
       const pv = Number(player.pilares[p.key] || 0);
