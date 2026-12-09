@@ -1491,3 +1491,21 @@ body.is-title #screen-title.active {
   border-color: var(--gold);
   color: #ffffff;
 }
+.staff-preview-banner {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 2px solid var(--gold);
+  background: #231808;
+  color: #fde68a;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  box-shadow: 3px 3px 0 #000;
+}
+.result-ranking-banner.is-error {
+  background: #2b0f13;
+  border-color: var(--red);
+  color: #fecaca;
+}

@@ -13,6 +13,7 @@ const {
     classifyRevengeMatch,
     deriveAiProfile,
     generateTrainingTip,
+    resolveWikiRecommendation,
     validateMatchResultPayload,
     arenaCombatService
 } = require('../services/arenaCombatService');
@@ -1152,6 +1153,7 @@ alunoRouter.post('/iniciar', authenticateToken, async (req, res) => {
             bonus_elegivel: pendingRevengeRow.vencedor_lado === 'desafiante' ? REVENGE_WIN_BONUS_POINTS : 0
         } : null;
 
+        await arenaCombatService.ensureTables();
         await arenaPersistenceService.ensureTables();
         const idsToLoad = [alunoId, oponenteTipo === 'aluno' ? opponentProfile.id : null].filter(id => Number.isInteger(id) && id > 0);
         const [careerMap, beltState] = await Promise.all([
@@ -1251,7 +1253,8 @@ alunoRouter.post('/finalizar', authenticateToken, async (req, res) => {
         const cfg = await arenaCombatService.getConfig();
 
         if (alunoId) {
-            await arenaPersistenceService.ensureTables();
+            await arenaCombatService.ensureTables();
+        await arenaPersistenceService.ensureTables();
             const [ins] = await pool.query(`
                 INSERT INTO arena_partidas
                     (desafiante_id, oponente_id, oponente_tipo, vencedor_lado, rounds_desafiante, rounds_oponente,
@@ -1410,6 +1413,7 @@ alunoRouter.post('/personalizar', authenticateToken, async (req, res) => {
             return res.status(401).json({ success: false, error: 'Atleta não autenticado.' });
         }
 
+        await arenaCombatService.ensureTables();
         await arenaPersistenceService.ensureTables();
         const [careerMap, attendanceMap, beltState, statsRows] = await Promise.all([
             arenaPersistenceService.getCareerMapByAlunoIds([alunoId]),
@@ -1582,6 +1586,7 @@ alunoRouter.post('/torre/iniciar', authenticateToken, async (req, res) => {
 // POST /api/aluno/arena/torre/finalizar - Valida token da Torre e grava recorde/maestria
 alunoRouter.post('/torre/finalizar', authenticateToken, async (req, res) => {
     try {
+        await arenaCombatService.ensureTables();
         const { alunoId, isStaff } = resolveArenaActor(req);
         if (!alunoId && !isStaff) {
             return res.status(401).json({ success: false, error: 'Atleta não autenticado.' });

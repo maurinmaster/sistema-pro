@@ -4869,11 +4869,11 @@ test('Arena 8-Bit PRO COMBATE: Conversão RPG -> Combate, Anti-Trapaça, CSP Sam
         assert.ok(arenaGuiaHtml.includes('GUIA OFICIAL DA ARENA 8-BIT'));
 
         for (const assetPath of [
-            '/arena-muay-thai/css/arena.css?v=1.7',
+            '/arena-muay-thai/css/arena.css?v=1.8',
             '/arena-muay-thai/js/sound.js?v=1.1',
             '/arena-muay-thai/js/sprites.js?v=1.1',
             '/arena-muay-thai/js/engine.js?v=1.2',
-            '/arena-muay-thai/js/lobby.js?v=1.9',
+            '/arena-muay-thai/js/lobby.js?v=2.0',
             '/arena-muay-thai/js/guia.js?v=1.0'
         ]) {
             const assetRes = await fetch(`${baseUrl}${assetPath}`);
@@ -4953,11 +4953,11 @@ test('Arena 8-Bit PRO COMBATE: Módulos Externos, Controles Ergonômicos e Reali
     // 1. HTML limpo sem scripts/estilos inline (permite CSP script-src 'self')
     assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), false, 'index.html não deve conter <script> inline');
     assert.equal(html.includes('<style>'), false, 'index.html não deve conter <style> inline');
-    assert.ok(html.includes('/arena-muay-thai/css/arena.css?v=1.7'));
+    assert.ok(html.includes('/arena-muay-thai/css/arena.css?v=1.8'));
     assert.ok(html.includes('/arena-muay-thai/js/sound.js?v=1.1'));
     assert.ok(html.includes('/arena-muay-thai/js/sprites.js?v=1.1'));
     assert.ok(html.includes('/arena-muay-thai/js/engine.js?v=1.2'));
-    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=1.9'));
+    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=2.0'));
 
     assert.ok(html.includes('id="arenaTouchControls"'));
     assert.ok(html.includes('id="arenaAnalogBase"'));
@@ -7191,6 +7191,180 @@ test('Arena 8-Bit PRO COMBATE: Lógica de Revanche, Bônus, Placar e UX', () => 
     assert.equal(/\son(error|click)\s*=/i.test(html) || /\son(error|click)\s*=/i.test(lobbyJs), false);
 
     assert.doesNotThrow(() => new Function(lobbyJs), 'lobby.js deve compilar sem erros de sintaxe');
+});
+
+test('Arena 8-Bit PRO COMBATE: Fluxo HTTP Iniciar -> Finalizar -> Contagem Diária e Bloqueio 1 Luta/Dia por Colega', async () => {
+    const {
+        arenaCombatService,
+        getBahiaDayRange
+    } = require('../services/arenaCombatService');
+    const { arenaPersistenceService } = require('../services/arenaPersistenceService');
+
+    // 1. Range diário sem dupla subtração de timezone e queries compatíveis com índice
+    const dayRange = getBahiaDayRange(new Date('2026-12-08T01:30:00-03:00'));
+    assert.equal(dayRange.dateIso, '2026-12-08');
+    assert.equal(dayRange.start, '2026-12-08 00:00:00');
+    assert.equal(dayRange.end, '2026-12-08 23:59:59');
+
+    const svcSrc = fs.readFileSync(path.join(__dirname, '../services/arenaCombatService.js'), 'utf8');
+    assert.equal(svcSrc.includes("CONVERT_TZ(created_at, '+00:00', '-03:00')"), false, 'Não deve subtrair -03:00 duas vezes em cima da conexão GMT-3');
+    assert.ok(svcSrc.includes('created_at BETWEEN ? AND ?'));
+
+    // 2. Contratos de Preview Admin e Banner de Erro no Frontend
+    const arenaDir = path.join(__dirname, '../public/arena-muay-thai');
+    const html = fs.readFileSync(path.join(arenaDir, 'index.html'), 'utf8');
+    const css = fs.readFileSync(path.join(arenaDir, 'css/arena.css'), 'utf8');
+    const lobbyJs = fs.readFileSync(path.join(arenaDir, 'js/lobby.js'), 'utf8');
+    assert.ok(html.includes('id="staffPreviewBanner"'));
+    assert.ok(css.includes('.staff-preview-banner'));
+    assert.ok(css.includes('.result-ranking-banner.is-error'));
+    assert.ok(lobbyJs.includes('PREVIEW ADMIN'));
+    assert.ok(lobbyJs.includes('result-ranking-banner is-error'));
+
+    // 3. Simulação HTTP real: Iniciar -> Finalizar -> Segundo Iniciar bloqueado (429)
+    const origPoolQuery = pool.query.bind(pool);
+    const origCombatTables = arenaCombatService.tablesEnsured;
+    const origPersistTables = arenaPersistenceService.tablesEnsured;
+    const insertedPartidas = [];
+    let usedBetweenFilterCount = 0;
+
+    arenaCombatService.resetForTests();
+    arenaCombatService.tablesEnsured = true;
+    arenaPersistenceService.tablesEnsured = true;
+
+    pool.query = async (sql, params = []) => {
+        const s = String(sql || '');
+        if (s.includes('FROM configuracoes_arena')) {
+            return [[{
+                arena_ativo: 1,
+                limite_diario_lutas: 10,
+                limite_lutas_por_oponente_dia: 1,
+                permitir_sparring_ia: 1,
+                exigir_avaliacao_rpg: 0,
+                permitir_desafiar_sem_avaliacao: 1,
+                exigir_checkin_dias: 0,
+                periodo_ranking_dias: 30,
+                boss_ativo: 1,
+                boss_nome: 'Mestre Sombra',
+                boss_nivel: 15
+            }]];
+        }
+        if (s.includes('FROM alunos a') && s.includes('WHERE a.id = ?')) {
+            const reqId = Number(params[0]);
+            if (reqId === 401 || reqId === 402) {
+                return [[{
+                    id: reqId,
+                    nome_completo: reqId === 401 ? 'Atleta Um' : 'Colega Dois',
+                    genero: 'M',
+                    avatar_tom: 'branca',
+                    avatar_luva: 'padrao',
+                    titulo_ativo: 'Atleta PRO',
+                    foto_perfil_url: null,
+                    aceitar_desafios: 1,
+                    prajied_nome: 'Ponta Vermelha',
+                    prajied_ordem: 2,
+                    prajied_cor: '#e62429',
+                    prajied_cor_sec: '#ffffff'
+                }]];
+            }
+            return [[]];
+        }
+        if (s.includes('SELECT COUNT(*) AS total') && s.includes('FROM arena_partidas')) {
+            if (s.includes('created_at BETWEEN ? AND ?')) usedBetweenFilterCount++;
+            const desafiante = Number(params[0]);
+            if (s.includes('AND oponente_id = ?')) {
+                const oponente = Number(params[1]);
+                const total = insertedPartidas.filter(p => p.desafiante_id === desafiante && p.oponente_id === oponente && p.oponente_tipo === 'aluno').length;
+                return [[{ total }]];
+            }
+            const total = insertedPartidas.filter(p => p.desafiante_id === desafiante).length;
+            return [[{ total }]];
+        }
+        if (s.includes('INSERT INTO arena_partidas')) {
+            const newId = 500 + insertedPartidas.length + 1;
+            insertedPartidas.push({
+                id: newId,
+                desafiante_id: Number(params[0]),
+                oponente_id: params[1] ? Number(params[1]) : null,
+                oponente_tipo: String(params[2] || 'aluno')
+            });
+            return [{ insertId: newId }];
+        }
+        if (s.includes('UPDATE arena_partidas') || s.includes('INSERT INTO arena_carreira_aluno') || s.includes('INSERT INTO arena_cinturao') || s.includes('UPDATE arena_carreira_aluno')) {
+            return [{ affectedRows: 1 }];
+        }
+        return [[]];
+    };
+
+    const server = app.listen(0);
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    const baseUrl = `http://127.0.0.1:${port}`;
+    const alunoToken = jwt.sign({ id: 401, aluno_id: 401, cargo: 'aluno' }, JWT_SECRET, { algorithm: 'HS256', expiresIn: '5m' });
+
+    try {
+        // Iniciar 1ª luta contra Colega 402
+        const initRes1 = await fetch(`${baseUrl}/api/aluno/arena/iniciar`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${alunoToken}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ oponente_tipo: 'aluno', oponente_id: 402 })
+        });
+        assert.equal(initRes1.status, 200);
+        const initJson1 = await initRes1.json();
+        assert.equal(initJson1.success, true);
+        assert.ok(initJson1.data?.match_token);
+
+        // Finalizar 1ª luta -> deve gravar em arena_partidas e retornar lutas_hoje = 1
+        const finRes = await fetch(`${baseUrl}/api/aluno/arena/finalizar`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${alunoToken}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                match_token: initJson1.data.match_token,
+                rounds_vencidos: 2,
+                rounds_perdidos: 0,
+                duracao_segundos: 42,
+                parries: 2,
+                checks: 1,
+                combos: 3,
+                counters: 1,
+                dodges: 1,
+                perfect_rounds: 0,
+                socos: 10,
+                chutes: 5,
+                joelhos: 2,
+                clinch: 0,
+                criticos: 1,
+                especiais_usados: 1,
+                dano_causado: 120
+            })
+        });
+        assert.equal(finRes.status, 200, 'POST /finalizar não deve retornar HTTP 500 por ReferenceError');
+        const finJson = await finRes.json();
+        assert.equal(finJson.success, true);
+        assert.equal(finJson.data.partida_id, 501);
+        assert.ok(finJson.data.wiki_sugestao && finJson.data.wiki_sugestao.titulo);
+        assert.equal(finJson.data.lutas_hoje, 1);
+        assert.equal(finJson.data.pode_lutar_novamente_contra_oponente, false);
+        assert.equal(insertedPartidas.length, 1);
+        assert.ok(usedBetweenFilterCount >= 4);
+
+        // Tentar desafiar o mesmo colega 402 novamente hoje -> deve bloquear (429 limite_por_oponente_dia)
+        const initRes2 = await fetch(`${baseUrl}/api/aluno/arena/iniciar`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${alunoToken}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ oponente_tipo: 'aluno', oponente_id: 402 })
+        });
+        assert.equal(initRes2.status, 429);
+        const initJson2 = await initRes2.json();
+        assert.equal(initJson2.success, false);
+        assert.equal(initJson2.code, 'limite_por_oponente_dia');
+    } finally {
+        server.close();
+        pool.query = origPoolQuery;
+        arenaCombatService.tablesEnsured = origCombatTables;
+        arenaPersistenceService.tablesEnsured = origPersistTables;
+        arenaCombatService.resetForTests();
+    }
 });
 
 test.after(async () => {

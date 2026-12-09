@@ -108,6 +108,15 @@ function getBahiaDateIso(referenceDate = new Date()) {
     }).format(dt);
 }
 
+function getBahiaDayRange(referenceDate = new Date()) {
+    const dateIso = getBahiaDateIso(referenceDate);
+    return {
+        dateIso,
+        start: `${dateIso} 00:00:00`,
+        end: `${dateIso} 23:59:59`
+    };
+}
+
 function sanitizeBossName(rawName, fallback = DEFAULT_ARENA_CONFIG.boss_nome) {
     const cleaned = String(rawName || '')
         .replace(/[\r\n\t]+/g, ' ')
@@ -966,19 +975,20 @@ class ArenaCombatService {
     async getAdminStats() {
         try {
             await this.ensureTables();
-            const hojeIso = getBahiaDateIso();
+            const { start, end } = getBahiaDayRange();
             const [rows] = await pool.query(
                 `SELECT
                     COUNT(*) AS total_lutas,
-                    SUM(CASE WHEN DATE(CONVERT_TZ(created_at, '+00:00', '-03:00')) = ? THEN 1 ELSE 0 END) AS lutas_hoje
+                    SUM(CASE WHEN created_at BETWEEN ? AND ? THEN 1 ELSE 0 END) AS lutas_hoje
                  FROM arena_partidas`,
-                [hojeIso]
+                [start, end]
             );
             return {
                 total_lutas: Number(rows[0]?.total_lutas || 0),
                 lutas_hoje: Number(rows[0]?.lutas_hoje || 0)
             };
-        } catch {
+        } catch (err) {
+            console.warn('[ArenaCombat] Erro em getAdminStats:', err?.message);
             return { total_lutas: 0, lutas_hoje: 0 };
         }
     }
@@ -988,16 +998,17 @@ class ArenaCombatService {
         if (!Number.isInteger(aid) || aid <= 0) return 0;
         try {
             await this.ensureTables();
-            const hojeIso = getBahiaDateIso();
+            const { start, end } = getBahiaDayRange();
             const [rows] = await pool.query(
                 `SELECT COUNT(*) AS total
                  FROM arena_partidas
                  WHERE desafiante_id = ?
-                   AND DATE(CONVERT_TZ(created_at, '+00:00', '-03:00')) = ?`,
-                [aid, hojeIso]
+                   AND created_at BETWEEN ? AND ?`,
+                [aid, start, end]
             );
             return Number(rows[0]?.total || 0);
-        } catch {
+        } catch (err) {
+            console.warn('[ArenaCombat] Erro em countTodayMatches:', err?.message);
             return 0;
         }
     }
@@ -1008,18 +1019,19 @@ class ArenaCombatService {
         if (!Number.isInteger(aid) || aid <= 0 || !Number.isInteger(oid) || oid <= 0) return 0;
         try {
             await this.ensureTables();
-            const hojeIso = getBahiaDateIso();
+            const { start, end } = getBahiaDayRange();
             const [rows] = await pool.query(
                 `SELECT COUNT(*) AS total
                  FROM arena_partidas
                  WHERE desafiante_id = ?
                    AND oponente_id = ?
                    AND oponente_tipo = 'aluno'
-                   AND DATE(CONVERT_TZ(created_at, '+00:00', '-03:00')) = ?`,
-                [aid, oid, hojeIso]
+                   AND created_at BETWEEN ? AND ?`,
+                [aid, oid, start, end]
             );
             return Number(rows[0]?.total || 0);
-        } catch {
+        } catch (err) {
+            console.warn('[ArenaCombat] Erro em countTodayMatchesAgainstOpponent:', err?.message);
             return 0;
         }
     }
@@ -1030,22 +1042,22 @@ class ArenaCombatService {
         if (!Number.isInteger(aid) || aid <= 0) return map;
         try {
             await this.ensureTables();
-            const hojeIso = getBahiaDateIso();
+            const { start, end } = getBahiaDayRange();
             const [rows] = await pool.query(
                 `SELECT oponente_id, COUNT(*) AS total
                  FROM arena_partidas
                  WHERE desafiante_id = ?
                    AND oponente_tipo = 'aluno'
                    AND oponente_id IS NOT NULL
-                   AND DATE(CONVERT_TZ(created_at, '+00:00', '-03:00')) = ?
+                   AND created_at BETWEEN ? AND ?
                  GROUP BY oponente_id`,
-                [aid, hojeIso]
+                [aid, start, end]
             );
             for (const r of rows) {
                 map.set(Number(r.oponente_id), Number(r.total || 0));
             }
-        } catch {
-            // fail-safe
+        } catch (err) {
+            console.warn('[ArenaCombat] Erro em getTodayMatchesByOpponentMap:', err?.message);
         }
         return map;
     }
@@ -1118,6 +1130,7 @@ module.exports = {
     resolveArenaGuideRecommendation,
     validateMatchResultPayload,
     getBahiaDateIso,
+    getBahiaDayRange,
     ArenaCombatService,
     arenaCombatService
 };

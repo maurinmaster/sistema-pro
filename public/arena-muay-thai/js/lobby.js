@@ -297,7 +297,20 @@
     if (!lobbyData) return;
     const p = lobbyData.player;
     const q = lobbyData.quota || { lutas_hoje: 0, limite_diario: 10, restantes_hoje: 10 };
-    document.getElementById('quotaBadge').textContent = `Lutas hoje: ${q.lutas_hoje}/${q.limite_diario}`;
+    const isPreview = Boolean(lobbyData.is_staff_preview);
+    const quotaEl = document.getElementById('quotaBadge');
+    if (quotaEl) {
+      quotaEl.textContent = isPreview ? 'PREVIEW ADMIN' : `Lutas hoje: ${q.lutas_hoje}/${q.limite_diario}`;
+    }
+    const staffBannerEl = document.getElementById('staffPreviewBanner');
+    if (staffBannerEl) {
+      if (isPreview) {
+        staffBannerEl.textContent = '👁️ MODO PRÉ-VISUALIZAÇÃO (ADMIN/PROFESSOR): lutas não contam no limite diário nem salvam no histórico. Para testar limites e revanches como atleta real, abra a Arena pelo Portal/Dossiê de um aluno.';
+        staffBannerEl.style.display = 'block';
+      } else {
+        staffBannerEl.style.display = 'none';
+      }
+    }
     document.getElementById('playerNameLabel').textContent = p.nome_curto;
     document.getElementById('playerBeltLabel').textContent = p.prajied_nome;
     const rankTagEl = document.getElementById('playerRankTag');
@@ -939,7 +952,10 @@
     const revBannerEl = document.getElementById('resultRevancheBanner');
     const beltBannerEl = document.getElementById('resultBeltBanner');
     const titlesBannerEl = document.getElementById('resultTitlesBanner');
-    if (rankBannerEl) rankBannerEl.style.display = 'none';
+    if (rankBannerEl) {
+      rankBannerEl.className = 'result-ranking-banner';
+      rankBannerEl.style.display = 'none';
+    }
     if (revBannerEl) revBannerEl.style.display = 'none';
     if (beltBannerEl) beltBannerEl.style.display = 'none';
     if (titlesBannerEl) titlesBannerEl.style.display = 'none';
@@ -975,6 +991,7 @@
       document.getElementById('resultTrainingTip').textContent = floorsCleared >= 5
         ? 'Incrível! Você venceu todos os 5 andares da Torre do Tatame!'
         : 'Use check de canela, parry e combos rápidos para chegar ao 5º andar sem perder vida!';
+      loadLobby().catch(() => {});
     } catch (err) {
       document.getElementById('resultTrainingTip').textContent = err.message || 'Torre encerrada.';
     }
@@ -1017,7 +1034,10 @@
     const revBannerEl = document.getElementById('resultRevancheBanner');
     const beltBannerEl = document.getElementById('resultBeltBanner');
     const titlesBannerEl = document.getElementById('resultTitlesBanner');
-    if (rankBannerEl) rankBannerEl.style.display = 'none';
+    if (rankBannerEl) {
+      rankBannerEl.className = 'result-ranking-banner';
+      rankBannerEl.style.display = 'none';
+    }
     if (revBannerEl) revBannerEl.style.display = 'none';
     if (beltBannerEl) beltBannerEl.style.display = 'none';
     if (titlesBannerEl) titlesBannerEl.style.display = 'none';
@@ -1110,8 +1130,19 @@
         guiaBtn.href = sug?.secao ? buildGuideUrl(sug.secao) : buildGuideUrl('evolucao');
         guiaBtn.textContent = `📖 ${sug?.titulo || 'Guia da Arena: Combos & Evolução'}`;
       }
+      if (!lobbyData?.is_staff_preview && res.data?.lutas_hoje !== undefined) {
+        const quotaEl = document.getElementById('quotaBadge');
+        if (quotaEl) {
+          quotaEl.textContent = `Lutas hoje: ${Number(res.data.lutas_hoje)}/${Number(res.data.limite_diario || 10)}`;
+        }
+      }
       loadLobby().catch(() => {});
     } catch (err) {
+      if (rankBannerEl) {
+        rankBannerEl.className = 'result-ranking-banner is-error';
+        rankBannerEl.textContent = `⚠️ Não foi possível salvar o resultado desta luta: ${err.message || 'Erro de comunicação'}`;
+        rankBannerEl.style.display = 'block';
+      }
       document.getElementById('resultTrainingTip').textContent = err.message || 'Luta encerrada.';
     }
   }
