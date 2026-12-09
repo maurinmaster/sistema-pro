@@ -4869,11 +4869,11 @@ test('Arena 8-Bit PRO COMBATE: Conversão RPG -> Combate, Anti-Trapaça, CSP Sam
         assert.ok(arenaGuiaHtml.includes('GUIA OFICIAL DA ARENA 8-BIT'));
 
         for (const assetPath of [
-            '/arena-muay-thai/css/arena.css?v=1.4',
+            '/arena-muay-thai/css/arena.css?v=1.5',
             '/arena-muay-thai/js/sound.js?v=1.1',
             '/arena-muay-thai/js/sprites.js?v=1.1',
             '/arena-muay-thai/js/engine.js?v=1.2',
-            '/arena-muay-thai/js/lobby.js?v=1.6',
+            '/arena-muay-thai/js/lobby.js?v=1.7',
             '/arena-muay-thai/js/guia.js?v=1.0'
         ]) {
             const assetRes = await fetch(`${baseUrl}${assetPath}`);
@@ -4953,11 +4953,11 @@ test('Arena 8-Bit PRO COMBATE: Módulos Externos, Controles Ergonômicos e Reali
     // 1. HTML limpo sem scripts/estilos inline (permite CSP script-src 'self')
     assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), false, 'index.html não deve conter <script> inline');
     assert.equal(html.includes('<style>'), false, 'index.html não deve conter <style> inline');
-    assert.ok(html.includes('/arena-muay-thai/css/arena.css?v=1.4'));
+    assert.ok(html.includes('/arena-muay-thai/css/arena.css?v=1.5'));
     assert.ok(html.includes('/arena-muay-thai/js/sound.js?v=1.1'));
     assert.ok(html.includes('/arena-muay-thai/js/sprites.js?v=1.1'));
     assert.ok(html.includes('/arena-muay-thai/js/engine.js?v=1.2'));
-    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=1.6'));
+    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=1.7'));
 
     assert.ok(html.includes('id="arenaTouchControls"'));
     assert.ok(html.includes('id="arenaAnalogBase"'));
@@ -7021,6 +7021,160 @@ test('Check-in & Mensagens Automáticas: Faltas em sequência (Dossiê 360), ale
     assert.ok(msgConfigJs.includes('markDirty'));
     assert.ok(msgConfigJs.includes('updateServicesSummary'));
     assert.ok(msgConfigJs.includes('renderCategoryFilters'));
+});
+
+test('Arena 8-Bit PRO COMBATE: Lógica de Revanche, Bônus, Placar e UX', () => {
+    const {
+        REVENGE_WIN_BONUS_POINTS,
+        classifyRevengeMatch,
+        evaluateChallengeEligibility
+    } = require('../services/arenaCombatService');
+
+    assert.equal(REVENGE_WIN_BONUS_POINTS, 4);
+
+    // 1. Placar sempre na perspectiva do jogador (Você x Adversário)
+    const defesaPendente = classifyRevengeMatch({
+        id: 10,
+        vencedor_lado: 'oponente',
+        rounds_desafiante: 0,
+        rounds_oponente: 2,
+        desafio_revanche_visto: 0
+    }, null);
+    assert.equal(defesaPendente.placar, '2 x 0');
+    assert.equal(defesaPendente.voce_venceu_fantasma, true);
+    assert.equal(defesaPendente.status_revanche, 'pendente_defesa');
+    assert.equal(defesaPendente.pendente, true);
+    assert.equal(defesaPendente.bonus_revanche, 0);
+
+    // 2. Derrota do fantasma sem resposta -> pendente_derrota com +4 pts bônus
+    const derrotaPendente = classifyRevengeMatch({
+        id: 15,
+        vencedor_lado: 'desafiante',
+        rounds_desafiante: 2,
+        rounds_oponente: 1,
+        desafio_revanche_visto: 0
+    }, null);
+    assert.equal(derrotaPendente.placar, '1 x 2');
+    assert.equal(derrotaPendente.voce_venceu_fantasma, false);
+    assert.equal(derrotaPendente.status_revanche, 'pendente_derrota');
+    assert.equal(derrotaPendente.pendente, true);
+    assert.equal(derrotaPendente.bonus_revanche, 4);
+
+    // 3. Revanche respondida com vitória (reply.id > incoming.id) -> vingada
+    const vingada = classifyRevengeMatch(
+        { id: 15, vencedor_lado: 'desafiante', rounds_desafiante: 2, rounds_oponente: 0, desafio_revanche_visto: 0 },
+        { id: 19, vencedor_lado: 'desafiante', rounds_desafiante: 2, rounds_oponente: 0, created_at: '2026-12-08T20:00:00Z' }
+    );
+    assert.equal(vingada.status_revanche, 'vingada');
+    assert.equal(vingada.pendente, false);
+    assert.equal(vingada.resposta_venceu, true);
+    assert.equal(vingada.resposta_placar, '2 x 0');
+
+    // 4. Revanche respondida com derrota -> respondida_derrota
+    const revPerdida = classifyRevengeMatch(
+        { id: 20, vencedor_lado: 'desafiante', rounds_desafiante: 2, rounds_oponente: 1, desafio_revanche_visto: 1 },
+        { id: 25, vencedor_lado: 'oponente', rounds_desafiante: 0, rounds_oponente: 2, created_at: '2026-12-08T21:00:00Z' }
+    );
+    assert.equal(revPerdida.status_revanche, 'respondida_derrota');
+    assert.equal(revPerdida.pendente, false);
+    assert.equal(revPerdida.resposta_venceu, false);
+    assert.equal(revPerdida.resposta_placar, '0 x 2');
+
+    // 5. Defesa marcada como vista sem resposta posterior -> vista
+    const defesaVista = classifyRevengeMatch({
+        id: 30,
+        vencedor_lado: 'oponente',
+        rounds_desafiante: 1,
+        rounds_oponente: 2,
+        desafio_revanche_visto: 1
+    }, null);
+    assert.equal(defesaVista.status_revanche, 'vista');
+    assert.equal(defesaVista.pendente, false);
+    assert.equal(defesaVista.bonus_revanche, 0);
+
+    // 6. Elegibilidade: revanche pendente ignora apenas limite por oponente, mantendo limite diário global e check-in
+    const baseCfg = {
+        arena_ativo: true,
+        limite_diario_lutas: 5,
+        limite_lutas_por_oponente_dia: 1,
+        exigir_avaliacao_rpg: false,
+        permitir_desafiar_sem_avaliacao: true,
+        exigir_checkin_dias: 7
+    };
+    const bloqueadaSemRevanche = evaluateChallengeEligibility({
+        cfg: baseCfg,
+        playerProfile: { avaliado_pelo_professor: true },
+        opponentProfile: { avaliado_pelo_professor: true },
+        oponenteTipo: 'aluno',
+        lutasHojeTotal: 1,
+        lutasHojeContraOponente: 1,
+        hasRecentCheckin: true,
+        hasPendingRevenge: false
+    });
+    assert.equal(bloqueadaSemRevanche.allowed, false);
+    assert.equal(bloqueadaSemRevanche.code, 'limite_por_oponente_dia');
+
+    const liberadaComRevanche = evaluateChallengeEligibility({
+        cfg: baseCfg,
+        playerProfile: { avaliado_pelo_professor: true },
+        opponentProfile: { avaliado_pelo_professor: true },
+        oponenteTipo: 'aluno',
+        lutasHojeTotal: 1,
+        lutasHojeContraOponente: 1,
+        hasRecentCheckin: true,
+        hasPendingRevenge: true
+    });
+    assert.equal(liberadaComRevanche.allowed, true);
+
+    const bloqueadaLimiteGlobal = evaluateChallengeEligibility({
+        cfg: baseCfg,
+        playerProfile: { avaliado_pelo_professor: true },
+        opponentProfile: { avaliado_pelo_professor: true },
+        oponenteTipo: 'aluno',
+        lutasHojeTotal: 5,
+        lutasHojeContraOponente: 1,
+        hasRecentCheckin: true,
+        hasPendingRevenge: true
+    });
+    assert.equal(bloqueadaLimiteGlobal.allowed, false);
+    assert.equal(bloqueadaLimiteGlobal.code, 'limite_diario');
+
+    const bloqueadaCheckin = evaluateChallengeEligibility({
+        cfg: baseCfg,
+        playerProfile: { avaliado_pelo_professor: true },
+        opponentProfile: { avaliado_pelo_professor: true },
+        oponenteTipo: 'aluno',
+        lutasHojeTotal: 1,
+        lutasHojeContraOponente: 1,
+        hasRecentCheckin: false,
+        hasPendingRevenge: true
+    });
+    assert.equal(bloqueadaCheckin.allowed, false);
+    assert.equal(bloqueadaCheckin.code, 'checkin_obrigatorio');
+
+    // 7. Contratos de rotas e frontend
+    const arenaRoute = fs.readFileSync(path.join(__dirname, '../routes/arena.js'), 'utf8');
+    const arenaDir = path.join(__dirname, '../public/arena-muay-thai');
+    const html = fs.readFileSync(path.join(arenaDir, 'index.html'), 'utf8');
+    const css = fs.readFileSync(path.join(arenaDir, 'css/arena.css'), 'utf8');
+    const lobbyJs = fs.readFileSync(path.join(arenaDir, 'js/lobby.js'), 'utf8');
+
+    assert.ok(arenaRoute.includes("'/revanches/marcar-vistas'"));
+    assert.ok(arenaRoute.includes('revanche_resultado'));
+    assert.ok(arenaRoute.includes('revanche_bonus'));
+    assert.ok(arenaRoute.includes('hasPendingRevenge'));
+
+    assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), false);
+    assert.equal(html.includes('<style>'), false);
+    assert.ok(html.includes('id="revanchesIntroBanner"'));
+    assert.ok(html.includes('id="vsRevancheBanner"'));
+    assert.ok(html.includes('id="resultRevancheBanner"'));
+    assert.ok(css.includes('.revanche-card-pending'));
+    assert.ok(css.includes('.vs-revanche-banner'));
+    assert.ok(lobbyJs.includes('dismissRevancheNotice'));
+    assert.ok(lobbyJs.includes('/revanches/marcar-vistas'));
+    assert.ok(lobbyJs.includes('resultRevancheBanner'));
+    assert.doesNotThrow(() => new Function(lobbyJs), 'lobby.js deve compilar sem erros de sintaxe');
 });
 
 test.after(async () => {

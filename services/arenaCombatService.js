@@ -5,6 +5,7 @@ const rpgEvaluationService = require('./rpgEvaluationService');
 const ARENA_URL = '/arena-muay-thai/';
 const CACHE_TTL_MS = 15000;
 const MATCH_SESSION_TTL_MS = 20 * 60 * 1000;
+const REVENGE_WIN_BONUS_POINTS = 4;
 
 const DEFAULT_ARENA_CONFIG = {
     arena_ativo: true,
@@ -191,7 +192,8 @@ function evaluateChallengeEligibility({
     lutasHojeTotal = 0,
     lutasHojeContraOponente = 0,
     hasRecentCheckin = true,
-    isStaffPreview = false
+    isStaffPreview = false,
+    hasPendingRevenge = false
 } = {}) {
     if (!cfg || !cfg.arena_ativo) {
         return {
@@ -261,7 +263,7 @@ function evaluateChallengeEligibility({
             }
 
             const perOppLimit = Number(cfg.limite_lutas_por_oponente_dia ?? 1);
-            if (perOppLimit > 0 && Number(lutasHojeContraOponente || 0) >= perOppLimit) {
+            if (perOppLimit > 0 && !hasPendingRevenge && Number(lutasHojeContraOponente || 0) >= perOppLimit) {
                 return {
                     allowed: false,
                     status: 429,
@@ -273,6 +275,64 @@ function evaluateChallengeEligibility({
     }
 
     return { allowed: true };
+}
+
+/**
+ * Classifica um desafio recebido contra o Lutador Fantasma do jogador,
+ * cruzando com eventual luta posterior de resposta (revanche já realizada)
+ * e normalizando o placar na perspectiva do jogador ("Você x Adversário").
+ */
+function classifyRevengeMatch(incomingMatch = {}, replyMatch = null) {
+    const incomingId = Number(incomingMatch?.id || 0);
+    const seusRounds = Number(incomingMatch?.rounds_oponente || 0);
+    const adversarioRounds = Number(incomingMatch?.rounds_desafiante || 0);
+    const placarSeu = `${seusRounds} x ${adversarioRounds}`;
+    const voceVenceuFantasma = incomingMatch?.vencedor_lado === 'oponente';
+    const vistoDb = Boolean(incomingMatch?.desafio_revanche_visto);
+
+    const hasReply = Boolean(replyMatch && Number(replyMatch.id || 0) > incomingId);
+    const respostaVenceu = hasReply ? replyMatch.vencedor_lado === 'desafiante' : null;
+    const respostaPlacar = hasReply
+        ? `${Number(replyMatch.rounds_desafiante || 0)} x ${Number(replyMatch.rounds_oponente || 0)}`
+        : null;
+    const respostaPartidaId = hasReply ? Number(replyMatch.id) : null;
+    const respostaEm = hasReply ? (replyMatch.created_at || null) : null;
+
+    let statusRevanche;
+    let pendente;
+    let bonusRevanche = 0;
+
+    if (hasReply && respostaVenceu) {
+        statusRevanche = 'vingada';
+        pendente = false;
+    } else if (hasReply && !respostaVenceu) {
+        statusRevanche = 'respondida_derrota';
+        pendente = false;
+    } else if (!vistoDb && !voceVenceuFantasma) {
+        statusRevanche = 'pendente_derrota';
+        pendente = true;
+        bonusRevanche = REVENGE_WIN_BONUS_POINTS;
+    } else if (!vistoDb && voceVenceuFantasma) {
+        statusRevanche = 'pendente_defesa';
+        pendente = true;
+        bonusRevanche = 0;
+    } else {
+        statusRevanche = 'vista';
+        pendente = false;
+        bonusRevanche = 0;
+    }
+
+    return {
+        status_revanche: statusRevanche,
+        pendente,
+        bonus_revanche: bonusRevanche,
+        voce_venceu_fantasma: voceVenceuFantasma,
+        placar: placarSeu,
+        resposta_venceu: respostaVenceu,
+        resposta_placar: respostaPlacar,
+        resposta_partida_id: respostaPartidaId,
+        resposta_em: respostaEm
+    };
 }
 
 function resolveArchetypeSpecial(arquetipo) {
@@ -999,7 +1059,7 @@ class ArenaCombatService {
         }
     }
 
-    createMatchSession({ desafianteId, oponenteId = null, oponenteTipo = 'aluno', playerProfile, opponentProfile }) {
+    createMatchSession({ desafianteId, oponenteId = null, oponenteTipo = 'aluno', playerProfile, opponentProfile, revancheContext = null }) {
         this._pruneExpiredMatches();
         const matchToken = crypto.randomBytes(24).toString('hex');
         const allowedType = oponenteTipo === 'sparring_ia'
@@ -1012,6 +1072,7 @@ class ArenaCombatService {
             oponente_tipo: allowedType,
             player_profile: playerProfile || null,
             opponent_profile: opponentProfile || null,
+            revanche_context: revancheContext || null,
             createdAtMs: Date.now()
         };
         this.pendingMatches.set(matchToken, session);
@@ -1043,8 +1104,10 @@ module.exports = {
     ARENA_URL,
     DEFAULT_ARENA_CONFIG,
     NOVICE_PILLARS,
+    REVENGE_WIN_BONUS_POINTS,
     normalizeArenaConfig,
     evaluateChallengeEligibility,
+    classifyRevengeMatch,
     resolveArchetypeSpecial,
     mapRpgToFighterStats,
     computeFighterPower,

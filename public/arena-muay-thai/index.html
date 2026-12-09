@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <title>Arena 8-Bit PRO COMBATE — Muay Thai</title>
 <link rel="stylesheet" href="/guia-interativo-muay-thai/fonts/fonts.css" />
-<link rel="stylesheet" href="/arena-muay-thai/css/arena.css?v=1.4" />
+<link rel="stylesheet" href="/arena-muay-thai/css/arena.css?v=1.5" />
 </head>
 <body class="is-title">
 <div class="arena-shell">
@@ -139,6 +139,10 @@
         </div>
 
         <div id="tab-revanches" style="display: none;">
+          <div id="revanchesIntroBanner" class="revanche-intro-banner">
+            <strong>👻 Como funcionam as Revanches:</strong>
+            <span>Quando um colega desafia você, ele enfrenta seu <strong>Lutador Fantasma</strong>. Se seu fantasma perdeu, vença a revanche para dar o troco e ganhar <strong>+4 pts bônus</strong>. Se seu fantasma venceu, você pode devolver o desafio ou marcar <strong>✓ Ciente</strong>.</span>
+          </div>
           <div class="opponents-list" id="revanchesList"></div>
         </div>
 
@@ -183,6 +187,7 @@
   <!-- TELA 2: VS -->
   <section class="screen" id="screen-vs">
     <div class="card vs-card">
+      <div id="vsRevancheBanner" class="vs-revanche-banner" style="display: none;"></div>
       <div class="vs-fighters-row">
         <div>
           <canvas id="vsPlayerCanvas" width="96" height="96" style="background:#090d18;border:2px solid #38bdf8;border-radius:12px;image-rendering:pixelated;"></canvas>
@@ -259,6 +264,7 @@
       <h2 class="result-banner win" id="resultTitle">VITÓRIA!</h2>
       <p id="resultScoreText" style="margin: 0; font-size: 15px; color: #cbd5e1;">2 x 0</p>
       <div id="resultRankingBanner" class="result-ranking-banner" style="display:none;"></div>
+      <div id="resultRevancheBanner" class="result-ranking-banner revanche-result-banner" style="display:none;"></div>
       <div id="resultBeltBanner" class="result-ranking-banner" style="display:none;background:rgba(250,204,21,0.16);border-color:rgba(250,204,21,0.5);color:#fde047;"></div>
       <div id="resultTitlesBanner" class="result-ranking-banner" style="display:none;background:rgba(168,85,247,0.18);border-color:rgba(192,132,252,0.5);color:#e9d5ff;"></div>
       <div id="resultBossBanner" style="display:none;margin:10px auto 0 auto;padding:7px 12px;border-radius:10px;background:rgba(250,204,21,0.16);border:1px solid rgba(250,204,21,0.5);color:#ffe34d;font-size:12.5px;font-weight:800;max-width:420px;">
@@ -297,6 +303,6 @@
 <script src="/arena-muay-thai/js/sound.js?v=1.1"></script>
 <script src="/arena-muay-thai/js/sprites.js?v=1.1"></script>
 <script src="/arena-muay-thai/js/engine.js?v=1.2"></script>
-<script src="/arena-muay-thai/js/lobby.js?v=1.6"></script>
+<script src="/arena-muay-thai/js/lobby.js?v=1.7"></script>
 </body>
 </html>

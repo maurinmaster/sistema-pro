@@ -341,7 +341,7 @@
       });
     }
 
-    const revCount = (lobbyData.revanches || []).filter(r => !r.visto).length;
+    const revCount = (lobbyData.revanches || []).filter(r => r.pendente === true || (r.pendente === undefined && !r.visto)).length;
     document.getElementById('revanchesCountBadge').textContent = revCount > 0 ? `(${revCount})` : '';
 
     const beltBanner = document.getElementById('beltChampionBanner');
@@ -474,7 +474,7 @@
       const evalLabel = a.avaliado_pelo_professor ? `Rank ${escapeHtml(a.rank)}` : 'Sem avaliação';
       const blocked = a.pode_desafiar_hoje === false;
       let blockLabel = '';
-      let btnLabel = '⚔️ Desafiar';
+      let btnLabel = a.revanche_pendente ? '🔥 Revanche' : '⚔️ Desafiar';
       if (blocked) {
         if (a.codigo_bloqueio === 'limite_por_oponente_dia') {
           blockLabel = `Já lutou hoje (${Number(a.lutas_hoje_contra || 0)}/${oppLimit})`;
@@ -496,6 +496,7 @@
       const h2hTotal = Number(a.h2h?.total || 0);
       const streak = Number(a.streak_atual || 0);
       const bounty = Number(a.bounty_bonus || 0);
+      const revBonus = Number(a.revanche_bonus || 0);
       return `
       <div class="opponent-row">
         <div class="opponent-left">
@@ -510,6 +511,7 @@
               <span class="mini-attr-pill">VIT ${Number(a.pilares.vitalidade).toFixed(0)}</span>
               <span class="mini-attr-pill">INT ${Number(a.pilares.inteligencia).toFixed(0)}</span>
               ${pts > 0 ? `<span class="reward-pill ${rewardCls}">🏆 +${pts}${bounty > 0 ? `+${bounty}` : ''} pts</span>` : ''}
+              ${a.revanche_pendente ? `<span class="revanche-status-pill is-pending-loss">🔥 Revanche${revBonus > 0 ? ` (+${revBonus} pts)` : ''}</span>` : ''}
               ${h2hTotal > 0 ? `<span class="h2h-pill">Placar ${Number(a.h2h.vitorias)}x${Number(a.h2h.derrotas)}</span>` : ''}
               ${streak >= 3 ? `<span class="streak-pill">🔥 ${streak} seguidas</span>` : ''}
               ${a.dna_label ? `<span class="dna-pill">🧬 ${escapeHtml(a.dna_label)}</span>` : ''}
@@ -523,6 +525,62 @@
     }).join('');
   }
 
+  function renderRevancheRow(r) {
+    const blocked = r.pode_desafiar_hoje === false;
+    const status = r.status_revanche || (r.visto ? 'vista' : (r.voce_venceu_fantasma ? 'pendente_defesa' : 'pendente_derrota'));
+    const isPending = r.pendente === true || (r.pendente === undefined && !r.visto);
+    const blockedLabel = r.codigo_bloqueio === 'limite_por_oponente_dia'
+      ? '✅ Já lutou hoje'
+      : (r.codigo_bloqueio === 'checkin_obrigatorio' ? '🔒 Check-in' : '🔒 Bloqueado');
+
+    let cardClass = isPending ? 'revanche-card-pending' : 'revanche-card-done';
+    let badgeHtml = '';
+    let subText = '';
+    let mainBtnLabel = '⚔️ Desafiar de Novo';
+    let showDismiss = false;
+
+    if (status === 'pendente_derrota') {
+      const bonusPts = Number(r.bonus_revanche || 4);
+      badgeHtml = `<span class="revanche-status-pill is-pending-loss">🔥 Revanche (+${bonusPts} pts se vencer)</span>`;
+      subText = `${escapeHtml(r.prajied_nome)} • Desafiou seu Fantasma • Você perdeu por ${escapeHtml(r.placar)}`;
+      mainBtnLabel = '🔥 Fazer Revanche';
+    } else if (status === 'pendente_defesa') {
+      badgeHtml = `<span class="revanche-status-pill is-pending-win">🛡️ Defesa Vitoriosa</span>`;
+      subText = `${escapeHtml(r.prajied_nome)} • Desafiou seu Fantasma • Seu Fantasma venceu por ${escapeHtml(r.placar)}`;
+      mainBtnLabel = '⚔️ Devolver Desafio';
+      showDismiss = true;
+    } else if (status === 'vingada') {
+      badgeHtml = `<span class="revanche-status-pill is-avenged">✅ REVANCHE VENCIDA (${escapeHtml(r.resposta_placar || '')})</span>`;
+      subText = `Você deu o troco! (Antes: fantasma ${r.voce_venceu_fantasma ? 'venceu' : 'perdeu'} por ${escapeHtml(r.placar)})`;
+    } else if (status === 'respondida_derrota') {
+      badgeHtml = `<span class="revanche-status-pill is-lost">⚔️ Revanche disputada (${escapeHtml(r.resposta_placar || '')})</span>`;
+      subText = `Você tentou o troco e perdeu (Antes: fantasma ${r.voce_venceu_fantasma ? 'venceu' : 'perdeu'} por ${escapeHtml(r.placar)})`;
+    } else {
+      badgeHtml = `<span class="revanche-status-pill is-seen">🛡️ Defesa confirmada (${escapeHtml(r.placar)})</span>`;
+      subText = `${escapeHtml(r.prajied_nome)} • ${r.voce_venceu_fantasma ? 'Seu Fantasma venceu' : 'Seu Fantasma perdeu'} por ${escapeHtml(r.placar)}`;
+    }
+
+    const actionLabel = blocked ? blockedLabel : mainBtnLabel;
+    return `
+      <div class="opponent-row ${cardClass}">
+        <div class="opponent-left">
+          ${renderAvatarHtml(r.desafiante_foto_url, r.desafiante_nome, r.prajied_cor, false)}
+          <div class="opponent-meta">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <strong>${escapeHtml(r.desafiante_nome)}</strong>
+              ${badgeHtml}
+            </div>
+            <div class="opponent-sub">${subText}</div>
+          </div>
+        </div>
+        <div class="revanche-actions">
+          ${showDismiss ? `<button type="button" class="btn-8bit" data-dismiss-revanche-id="${Number(r.id)}" title="Marcar este aviso como ciente">✓ Ciente</button>` : ''}
+          <button type="button" class="btn-8bit ${blocked ? '' : 'primary'}" data-challenge-id="${Number(r.desafiante_id)}" ${blocked ? 'disabled' : ''} title="${escapeHtml(r.motivo_bloqueio || actionLabel)}">${actionLabel}</button>
+        </div>
+      </div>
+    `;
+  }
+
   function renderRevanchesList() {
     const listEl = document.getElementById('revanchesList');
     if (!listEl || !lobbyData) return;
@@ -531,24 +589,32 @@
       listEl.innerHTML = `<div style="padding:18px;text-align:center;color:#94a3b8;font-size:13px;">Nenhum colega desafiou seu Lutador Fantasma ainda.</div>`;
       return;
     }
-    listEl.innerHTML = rows.map(r => {
-      const blocked = r.pode_desafiar_hoje === false;
-      const btnLabel = blocked
-        ? (r.codigo_bloqueio === 'limite_por_oponente_dia' ? '✅ Já lutou hoje' : '🔒 Bloqueado')
-        : '🔥 Revanche';
-      return `
-      <div class="opponent-row">
-        <div class="opponent-left">
-          ${renderAvatarHtml(r.desafiante_foto_url, r.desafiante_nome, r.prajied_cor, false)}
-          <div class="opponent-meta">
-            <strong>${escapeHtml(r.desafiante_nome)} ${r.visto ? '' : '🆕'}</strong>
-            <div class="opponent-sub">${escapeHtml(r.prajied_nome)} • Seu fantasma ${r.voce_venceu_fantasma ? 'venceu' : 'perdeu'} (${escapeHtml(r.placar)})</div>
-          </div>
-        </div>
-        <button type="button" class="btn-8bit ${blocked ? '' : 'primary'}" data-challenge-id="${Number(r.desafiante_id)}" ${blocked ? 'disabled' : ''} title="${escapeHtml(r.motivo_bloqueio || 'Pedir revanche')}">${btnLabel}</button>
-      </div>
-    `;
-    }).join('');
+
+    const pendingRows = rows.filter(r => r.pendente === true || (r.pendente === undefined && !r.visto));
+    const doneRows = rows.filter(r => !pendingRows.includes(r));
+
+    const parts = [];
+    if (pendingRows.length > 0) {
+      parts.push(`<div class="revanche-section-title">🔥 Aguardando sua Resposta (${pendingRows.length})</div>`);
+      parts.push(pendingRows.map(renderRevancheRow).join(''));
+    }
+    if (doneRows.length > 0) {
+      parts.push(`<div class="revanche-section-title">📜 Histórico de Revanches &amp; Defesas (${doneRows.length})</div>`);
+      parts.push(doneRows.map(renderRevancheRow).join(''));
+    }
+    listEl.innerHTML = parts.join('');
+  }
+
+  async function dismissRevancheNotice(partidaId) {
+    try {
+      await apiRequest('/api/aluno/arena/revanches/marcar-vistas', {
+        method: 'POST',
+        body: JSON.stringify({ partida_id: Number(partidaId) })
+      });
+      await loadLobby();
+    } catch (err) {
+      alert(err.message || 'Não foi possível marcar o aviso como ciente.');
+    }
   }
 
   function renderRankingList() {
@@ -732,7 +798,20 @@
   }
 
   function renderVsScreen(match) {
-    const { player, opponent, ai_profile } = match;
+    const { player, opponent, ai_profile, revanche } = match;
+    const vsRevEl = document.getElementById('vsRevancheBanner');
+    if (vsRevEl) {
+      if (revanche) {
+        vsRevEl.style.display = 'block';
+        if (revanche.fantasma_perdeu) {
+          vsRevEl.textContent = `🔥 LUTA DE REVANCHE! Seu fantasma perdeu por ${revanche.placar_anterior} — vença agora para concluir a revanche e ganhar +${Number(revanche.bonus_elegivel || 4)} pts bônus!`;
+        } else {
+          vsRevEl.textContent = `🛡️ DEVOLUÇÃO DE DESAFIO! Seu fantasma já venceu por ${revanche.placar_anterior} — confirme sua vitória no ringue!`;
+        }
+      } else {
+        vsRevEl.style.display = 'none';
+      }
+    }
     document.getElementById('vsPlayerName').textContent = `${player.is_belt_holder ? '👑 ' : ''}${player.nome_curto}${player.em_ritmo_treino ? ' 🔥' : ''}`;
     const pTitleEl = document.getElementById('vsPlayerTitle');
     if (pTitleEl) pTitleEl.textContent = player.titulo_arena_label ? `🏅 ${player.titulo_arena_label}` : '';
@@ -828,11 +907,18 @@
     document.getElementById('resSpecials').textContent = String(t.agg.especiais_usados);
     document.getElementById('resDamage').textContent = String(t.agg.dano_causado);
     const rankBannerEl = document.getElementById('resultRankingBanner');
+    const revBannerEl = document.getElementById('resultRevancheBanner');
     const beltBannerEl = document.getElementById('resultBeltBanner');
     const titlesBannerEl = document.getElementById('resultTitlesBanner');
     if (rankBannerEl) rankBannerEl.style.display = 'none';
+    if (revBannerEl) revBannerEl.style.display = 'none';
     if (beltBannerEl) beltBannerEl.style.display = 'none';
     if (titlesBannerEl) titlesBannerEl.style.display = 'none';
+    const btnRematchReset = document.getElementById('btnResultRematch');
+    if (btnRematchReset) {
+      btnRematchReset.disabled = false;
+      btnRematchReset.textContent = 'Lutar Novamente';
+    }
     document.getElementById('resultBossBanner').style.display = 'none';
     document.getElementById('resultTrainingTip').textContent = 'Salvando escalada na Torre do Tatame...';
     showScreen('result');
@@ -899,11 +985,18 @@
     document.getElementById('resDamage').textContent = String(telemetry.dano_causado);
     document.getElementById('resultBossBanner').style.display = 'none';
     const rankBannerEl = document.getElementById('resultRankingBanner');
+    const revBannerEl = document.getElementById('resultRevancheBanner');
     const beltBannerEl = document.getElementById('resultBeltBanner');
     const titlesBannerEl = document.getElementById('resultTitlesBanner');
     if (rankBannerEl) rankBannerEl.style.display = 'none';
+    if (revBannerEl) revBannerEl.style.display = 'none';
     if (beltBannerEl) beltBannerEl.style.display = 'none';
     if (titlesBannerEl) titlesBannerEl.style.display = 'none';
+    const btnRematchReset = document.getElementById('btnResultRematch');
+    if (btnRematchReset) {
+      btnRematchReset.disabled = false;
+      btnRematchReset.textContent = 'Lutar Novamente';
+    }
     document.getElementById('resultTrainingTip').textContent = 'Salvando luta e analisando atributos...';
     showScreen('result');
 
@@ -930,14 +1023,38 @@
           dano_causado: telemetry.dano_causado
         })
       });
-      document.getElementById('resultTrainingTip').textContent = res.data?.dica_treino || 'Continue treinando no tatame para elevar seus atributos RPG!';
+      let tipMsg = res.data?.dica_treino || 'Continue treinando no tatame para elevar seus atributos RPG!';
+      if (res.data?.partida_id == null && lobbyData?.is_staff_preview) {
+        tipMsg += ' (Modo pré-visualização de professor: lutas não alteram o histórico de alunos.)';
+      }
+      document.getElementById('resultTrainingTip').textContent = tipMsg;
       if (rankBannerEl && res.data?.motivo_pontuacao) {
         const ptsGanhos = Number(res.data?.pontos_ranking_ganhos || 0);
         const bounty = Number(res.data?.bounty_bonus || 0);
+        const revBonusRes = Number(res.data?.revanche_bonus || 0);
+        const extraTags = [];
+        if (bounty > 0) extraTags.push(`+${bounty} bônus sequência`);
+        if (revBonusRes > 0) extraTags.push(`+${revBonusRes} bônus revanche`);
         rankBannerEl.textContent = ptsGanhos > 0
-          ? `🏆 +${ptsGanhos} pts no Ranking${bounty > 0 ? ` (+${bounty} bônus por quebrar sequência!)` : ''} — ${res.data.motivo_pontuacao}`
+          ? `🏆 +${ptsGanhos} pts no Ranking${extraTags.length > 0 ? ` (${extraTags.join(' • ')})` : ''} — ${res.data.motivo_pontuacao}`
           : `⚖️ ${res.data.motivo_pontuacao}`;
         rankBannerEl.style.display = 'block';
+      }
+      if (revBannerEl && res.data?.revanche_resultado) {
+        const rr = res.data.revanche_resultado;
+        if (rr.venceu && rr.fantasma_perdeu_antes) {
+          revBannerEl.textContent = `🔥 REVANCHE CONCLUÍDA! Você deu o troco em ${rr.oponente_nome} por ${rr.placar_revanche}${Number(rr.bonus_pontos || 0) > 0 ? ` (+${Number(rr.bonus_pontos)} pts bônus de Revanche)` : ''}!`;
+        } else if (rr.venceu && !rr.fantasma_perdeu_antes) {
+          revBannerEl.textContent = `🛡️ SUPERIORIDADE CONFIRMADA! Você venceu ${rr.oponente_nome} novamente (${rr.placar_revanche})!`;
+        } else {
+          revBannerEl.textContent = `⚔️ Revanche registrada contra ${rr.oponente_nome} (${rr.placar_revanche}). Evolua no tatame e desafie novamente amanhã!`;
+        }
+        revBannerEl.style.display = 'block';
+      }
+      const btnRematch = document.getElementById('btnResultRematch');
+      if (btnRematch && res.data?.pode_lutar_novamente_contra_oponente === false && lastOpponentUsed?.oponente_tipo === 'aluno') {
+        btnRematch.disabled = true;
+        btnRematch.textContent = '✅ Limite atingido contra este atleta';
       }
       if (beltBannerEl && res.data?.cinturao_evento) {
         const beltMsgs = {
@@ -964,6 +1081,7 @@
         guiaBtn.href = sug?.secao ? buildGuideUrl(sug.secao) : buildGuideUrl('evolucao');
         guiaBtn.textContent = `📖 ${sug?.titulo || 'Guia da Arena: Combos & Evolução'}`;
       }
+      loadLobby().catch(() => {});
     } catch (err) {
       document.getElementById('resultTrainingTip').textContent = err.message || 'Luta encerrada.';
     }
@@ -1141,7 +1259,15 @@
   document.getElementById('beltChampionBanner')?.addEventListener('error', hideBrokenAvatar, true);
 
   document.getElementById('opponentsList').addEventListener('click', delegateChallenge);
-  document.getElementById('revanchesList').addEventListener('click', delegateChallenge);
+  document.getElementById('revanchesList').addEventListener('click', (e) => {
+    const dismissBtn = e.target.closest('[data-dismiss-revanche-id]');
+    if (dismissBtn) {
+      const pid = Number(dismissBtn.getAttribute('data-dismiss-revanche-id'));
+      if (pid > 0) dismissRevancheNotice(pid);
+      return;
+    }
+    delegateChallenge(e);
+  });
 
   document.getElementById('btnVsBack').addEventListener('click', () => showScreen('lobby'));
   document.getElementById('btnStartFightNow').addEventListener('click', () => {

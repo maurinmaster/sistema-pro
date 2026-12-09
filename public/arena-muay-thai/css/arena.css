@@ -1046,3 +1046,96 @@ body.is-title #screen-title.active {
   .btn-press-start { font-size: 24px; padding: 13px 20px; width: 100%; }
   .title-kicker { font-size: 10px; letter-spacing: 0.08em; }
 }
+
+/* CENTRAL DE REVANCHES */
+.revanche-intro-banner {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(249, 115, 22, 0.1);
+  border: 1px solid rgba(249, 115, 22, 0.35);
+  color: #e2e8f0;
+  font-size: 12px;
+  line-height: 1.45;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.revanche-intro-banner strong {
+  color: #fed7aa;
+}
+.revanche-section-title {
+  font-size: 11.5px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #94a3b8;
+  margin: 8px 0 2px 0;
+  padding-bottom: 4px;
+  border-bottom: 1px solid #1e293b;
+}
+.revanche-card-pending {
+  border-color: rgba(249, 115, 22, 0.55);
+  background: linear-gradient(135deg, rgba(249, 115, 22, 0.12), rgba(12, 19, 36, 0.96));
+}
+.revanche-card-done {
+  opacity: 0.88;
+  background: #0a101f;
+  border-color: #1e293b;
+}
+.revanche-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+.revanche-status-pill.is-pending-loss {
+  background: rgba(239, 68, 68, 0.18);
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+}
+.revanche-status-pill.is-pending-win {
+  background: rgba(56, 189, 248, 0.15);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #bae6fd;
+}
+.revanche-status-pill.is-avenged {
+  background: rgba(34, 197, 94, 0.18);
+  border: 1px solid rgba(74, 222, 128, 0.55);
+  color: #bbf7d0;
+}
+.revanche-status-pill.is-lost {
+  background: rgba(245, 158, 11, 0.15);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+}
+.revanche-status-pill.is-seen {
+  background: rgba(148, 163, 184, 0.14);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #cbd5e1;
+}
+.revanche-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.vs-revanche-banner {
+  margin: 0 auto 14px auto;
+  padding: 9px 14px;
+  border-radius: 10px;
+  max-width: 620px;
+  background: rgba(249, 115, 22, 0.16);
+  border: 1px solid rgba(249, 115, 22, 0.55);
+  color: #ffedd5;
+  font-size: 12.5px;
+  font-weight: 800;
+}
+.revanche-result-banner {
+  background: rgba(249, 115, 22, 0.18);
+  border-color: rgba(251, 146, 60, 0.6);
+  color: #ffedd5;
+}

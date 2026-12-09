@@ -5,10 +5,12 @@ const rpgEvaluationService = require('../services/rpgEvaluationService');
 const { resolveOrRestoreUpload } = require('../services/uploadStorage');
 const {
     ARENA_URL,
+    REVENGE_WIN_BONUS_POINTS,
     mapRpgToFighterStats,
     computeFighterPower,
     calculateMatchRankingPoints,
     evaluateChallengeEligibility,
+    classifyRevengeMatch,
     deriveAiProfile,
     generateTrainingTip,
     validateMatchResultPayload,
@@ -610,6 +612,90 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
         const playerIsBelt = Boolean(alunoId && beltState.campeao_aluno_id === alunoId);
 
         const isStaffPreview = Boolean(isStaff && !alunoId);
+
+        // Desafios recebidos e cruzamento com respostas posteriores (para classificar revanches reais)
+        let revRows = [];
+        let classifiedRevMap = new Map();
+        const pendingRevengeMap = new Map();
+
+        if (alunoId) {
+            const [fetchedRevRows] = await pool.query(`
+                SELECT ap.id, ap.desafiante_id, ap.vencedor_lado, ap.rounds_desafiante, ap.rounds_oponente,
+                       ap.desafio_revanche_visto, ap.created_at,
+                       a.nome_completo AS desafiante_nome,
+                       a.foto_perfil_url AS desafiante_foto_url,
+                       gn.nome AS prajied_nome,
+                       gn.cor_hex_primaria AS prajied_cor
+                FROM arena_partidas ap
+                JOIN alunos a ON a.id = ap.desafiante_id AND a.deleted_at IS NULL
+                LEFT JOIN aluno_graduacoes ag ON ag.id = (
+                    SELECT ag2.id FROM aluno_graduacoes ag2
+                    WHERE ag2.aluno_id = a.id AND ag2.atual = 1
+                    ORDER BY ag2.id DESC LIMIT 1
+                )
+                LEFT JOIN graduacoes_niveis gn ON gn.id = ag.graduacao_nivel_id
+                WHERE ap.oponente_id = ?
+                  AND ap.oponente_tipo = 'aluno'
+                ORDER BY ap.id DESC
+                LIMIT 15
+            `, [alunoId]);
+            revRows = fetchedRevRows;
+
+            const revChallengerIds = [...new Set(revRows.map(r => Number(r.desafiante_id)).filter(id => id > 0))];
+            const repliesByOppId = new Map();
+            if (revChallengerIds.length > 0) {
+                const placeholders = revChallengerIds.map(() => '?').join(', ');
+                const [replyRows] = await pool.query(
+                    `SELECT id, oponente_id, vencedor_lado, rounds_desafiante, rounds_oponente, created_at
+                     FROM arena_partidas
+                     WHERE desafiante_id = ?
+                       AND oponente_id IN (${placeholders})
+                       AND oponente_tipo = 'aluno'
+                     ORDER BY id ASC`,
+                    [alunoId, ...revChallengerIds]
+                );
+                for (const rep of replyRows) {
+                    const oid = Number(rep.oponente_id);
+                    if (!repliesByOppId.has(oid)) repliesByOppId.set(oid, []);
+                    repliesByOppId.get(oid).push(rep);
+                }
+            }
+
+            const autoHealIds = [];
+            for (const r of revRows) {
+                const incomingId = Number(r.id);
+                const did = Number(r.desafiante_id);
+                const oppReplies = repliesByOppId.get(did) || [];
+                const replyMatch = oppReplies.find(rep => Number(rep.id) > incomingId) || null;
+                const classified = classifyRevengeMatch(r, replyMatch);
+                classifiedRevMap.set(incomingId, classified);
+
+                if (replyMatch && !Number(r.desafio_revanche_visto)) {
+                    autoHealIds.push(incomingId);
+                }
+
+                if (classified.pendente) {
+                    const existingPending = pendingRevengeMap.get(did);
+                    if (!existingPending || classified.bonus_revanche > existingPending.bonus_revanche) {
+                        pendingRevengeMap.set(did, {
+                            bonus_revanche: classified.bonus_revanche,
+                            fantasma_perdeu: !classified.voce_venceu_fantasma,
+                            placar: classified.placar
+                        });
+                    }
+                }
+            }
+
+            if (autoHealIds.length > 0) {
+                const healPlaceholders = autoHealIds.map(() => '?').join(', ');
+                pool.query(
+                    `UPDATE arena_partidas SET desafio_revanche_visto = 1
+                     WHERE id IN (${healPlaceholders}) AND oponente_id = ? AND desafio_revanche_visto = 0`,
+                    [...autoHealIds, alunoId]
+                ).catch(healErr => console.warn('[ArenaAluno] Aviso ao auto-curar revanche respondida:', healErr?.message));
+            }
+        }
+
         const adversarios = colleagueRows.map(row => {
             const aid = Number(row.id);
             const att = colleaguesAttMap.get(aid) || { emRitmoTreino: false, checkins30d: 0 };
@@ -627,6 +713,7 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
             const bountyBonus = calculateBountyBonus(oppCareer.streak_atual || 0);
             const lutasHojeContra = todayByOpponentMap.get(aid) || 0;
             const h2hRecord = h2hResult.h2h.get(aid) || { vitorias: 0, derrotas: 0, total: 0 };
+            const pendingRevInfo = pendingRevengeMap.get(aid) || null;
             const elig = evaluateChallengeEligibility({
                 cfg,
                 playerProfile,
@@ -635,7 +722,8 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
                 lutasHojeTotal: lutasHoje,
                 lutasHojeContraOponente: lutasHojeContra,
                 hasRecentCheckin,
-                isStaffPreview
+                isStaffPreview,
+                hasPendingRevenge: Boolean(pendingRevInfo)
             });
             return {
                 ...prof,
@@ -649,6 +737,8 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
                 titulo_arena_equipado: getTitleLabelById(oppCareer.titulo_arena_equipado),
                 h2h: h2hRecord,
                 is_maior_rival: h2hResult.maiorRivalId === aid,
+                revanche_pendente: Boolean(pendingRevInfo),
+                revanche_bonus: pendingRevInfo ? pendingRevInfo.bonus_revanche : 0,
                 lutas_hoje_contra: lutasHojeContra,
                 pode_desafiar_hoje: elig.allowed,
                 codigo_bloqueio: elig.allowed ? null : elig.code,
@@ -682,27 +772,6 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
             const der = Number(statsRows[0]?.derrotas || 0);
             minhasEstatisticas = { vitorias: vit, derrotas: der, lutas: vit + der };
 
-            const [revRows] = await pool.query(`
-                SELECT ap.id, ap.desafiante_id, ap.vencedor_lado, ap.rounds_desafiante, ap.rounds_oponente,
-                       ap.desafio_revanche_visto, ap.created_at,
-                       a.nome_completo AS desafiante_nome,
-                       a.foto_perfil_url AS desafiante_foto_url,
-                       gn.nome AS prajied_nome,
-                       gn.cor_hex_primaria AS prajied_cor
-                FROM arena_partidas ap
-                JOIN alunos a ON a.id = ap.desafiante_id AND a.deleted_at IS NULL
-                LEFT JOIN aluno_graduacoes ag ON ag.id = (
-                    SELECT ag2.id FROM aluno_graduacoes ag2
-                    WHERE ag2.aluno_id = a.id AND ag2.atual = 1
-                    ORDER BY ag2.id DESC LIMIT 1
-                )
-                LEFT JOIN graduacoes_niveis gn ON gn.id = ag.graduacao_nivel_id
-                WHERE ap.oponente_id = ?
-                  AND ap.oponente_tipo = 'aluno'
-                ORDER BY ap.id DESC
-                LIMIT 10
-            `, [alunoId]);
-
             const missingRevRpgIds = revRows
                 .map(r => Number(r.desafiante_id))
                 .filter(id => id > 0 && !colleaguesRpgMap.has(id));
@@ -711,10 +780,12 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
                 missingRevRpgIds.length > 0 ? fetchLatestRpgByAlunoIds(missingRevRpgIds) : Promise.resolve(new Map())
             ]);
             revanches = revRows.map(r => {
+                const incomingId = Number(r.id);
                 const did = Number(r.desafiante_id);
                 const photoKey = sanitizePhotoUrl(r.desafiante_foto_url);
                 const lutasHojeContra = todayByOpponentMap.get(did) || 0;
                 const oppEval = colleaguesRpgMap.has(did) || extraRevRpgMap.has(did);
+                const classified = classifiedRevMap.get(incomingId) || classifyRevengeMatch(r, null);
                 const elig = evaluateChallengeEligibility({
                     cfg,
                     playerProfile,
@@ -723,24 +794,45 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
                     lutasHojeTotal: lutasHoje,
                     lutasHojeContraOponente: lutasHojeContra,
                     hasRecentCheckin,
-                    isStaffPreview
+                    isStaffPreview,
+                    hasPendingRevenge: pendingRevengeMap.has(did)
                 });
                 return {
-                    id: Number(r.id),
+                    id: incomingId,
                     desafiante_id: did,
                     desafiante_nome: r.desafiante_nome,
                     desafiante_foto_url: photoKey ? (revPhotoMap.get(photoKey) || null) : null,
                     prajied_nome: r.prajied_nome || 'Iniciante',
                     prajied_cor: r.prajied_cor || '#e2e8f0',
-                    voce_venceu_fantasma: r.vencedor_lado === 'oponente',
-                    placar: `${r.rounds_desafiante} x ${r.rounds_oponente}`,
-                    visto: Boolean(r.desafio_revanche_visto),
+                    status_revanche: classified.status_revanche,
+                    pendente: classified.pendente,
+                    visto: !classified.pendente,
+                    bonus_revanche: classified.bonus_revanche,
+                    voce_venceu_fantasma: classified.voce_venceu_fantasma,
+                    placar: classified.placar,
+                    resposta_venceu: classified.resposta_venceu,
+                    resposta_placar: classified.resposta_placar,
+                    resposta_em: classified.resposta_em,
                     created_at: r.created_at,
                     lutas_hoje_contra: lutasHojeContra,
                     pode_desafiar_hoje: elig.allowed,
                     codigo_bloqueio: elig.allowed ? null : elig.code,
                     motivo_bloqueio: elig.allowed ? null : elig.error
                 };
+            });
+
+            const statusPriority = {
+                pendente_derrota: 0,
+                pendente_defesa: 1,
+                vingada: 2,
+                respondida_derrota: 3,
+                vista: 4
+            };
+            revanches.sort((a, b) => {
+                const pa = statusPriority[a.status_revanche] ?? 9;
+                const pb = statusPriority[b.status_revanche] ?? 9;
+                if (pa !== pb) return pa - pb;
+                return b.id - a.id;
             });
         }
 
@@ -1022,6 +1114,18 @@ alunoRouter.post('/iniciar', authenticateToken, async (req, res) => {
             });
         }
 
+        let pendingRevengeRow = null;
+        if (oponenteTipo === 'aluno' && alunoId) {
+            const [revPendingRows] = await pool.query(
+                `SELECT id, vencedor_lado, rounds_desafiante, rounds_oponente, created_at
+                 FROM arena_partidas
+                 WHERE oponente_id = ? AND desafiante_id = ? AND oponente_tipo = 'aluno' AND desafio_revanche_visto = 0
+                 ORDER BY id DESC LIMIT 1`,
+                [alunoId, rawOponenteId]
+            );
+            pendingRevengeRow = revPendingRows[0] || null;
+        }
+
         const eligibility = evaluateChallengeEligibility({
             cfg,
             playerProfile,
@@ -1030,7 +1134,8 @@ alunoRouter.post('/iniciar', authenticateToken, async (req, res) => {
             lutasHojeTotal: lutasHoje,
             lutasHojeContraOponente,
             hasRecentCheckin,
-            isStaffPreview
+            isStaffPreview,
+            hasPendingRevenge: Boolean(pendingRevengeRow)
         });
         if (!eligibility.allowed) {
             return res.status(eligibility.status || 403).json({
@@ -1039,6 +1144,13 @@ alunoRouter.post('/iniciar', authenticateToken, async (req, res) => {
                 error: eligibility.error
             });
         }
+
+        const revancheContext = pendingRevengeRow ? {
+            partida_origem_id: Number(pendingRevengeRow.id),
+            fantasma_perdeu: pendingRevengeRow.vencedor_lado === 'desafiante',
+            placar_anterior: `${Number(pendingRevengeRow.rounds_oponente || 0)} x ${Number(pendingRevengeRow.rounds_desafiante || 0)}`,
+            bonus_elegivel: pendingRevengeRow.vencedor_lado === 'desafiante' ? REVENGE_WIN_BONUS_POINTS : 0
+        } : null;
 
         await arenaPersistenceService.ensureTables();
         const idsToLoad = [alunoId, oponenteTipo === 'aluno' ? opponentProfile.id : null].filter(id => Number.isInteger(id) && id > 0);
@@ -1078,7 +1190,8 @@ alunoRouter.post('/iniciar', authenticateToken, async (req, res) => {
             oponenteId: oponenteTipo === 'aluno' ? opponentProfile.id : null,
             oponenteTipo,
             playerProfile,
-            opponentProfile
+            opponentProfile,
+            revancheContext
         });
 
         res.json({
@@ -1087,7 +1200,8 @@ alunoRouter.post('/iniciar', authenticateToken, async (req, res) => {
                 match_token: session.match_token,
                 player: playerProfile,
                 opponent: opponentProfile,
-                ai_profile: aiProfile
+                ai_profile: aiProfile,
+                revanche: revancheContext
             }
         });
     } catch (err) {
@@ -1125,7 +1239,10 @@ alunoRouter.post('/finalizar', authenticateToken, async (req, res) => {
         const bountyBonus = (pendingSession.oponente_tipo === 'aluno' && d.venceu)
             ? calculateBountyBonus(pendingSession.opponent_profile?.streak_atual || 0)
             : 0;
-        const pontosTotaisGanhos = rankingCalc.pontos_desafiante + bountyBonus;
+        const revancheBonus = (pendingSession.oponente_tipo === 'aluno' && d.venceu && Number(pendingSession.revanche_context?.bonus_elegivel || 0) > 0)
+            ? Number(pendingSession.revanche_context.bonus_elegivel)
+            : 0;
+        const pontosTotaisGanhos = rankingCalc.pontos_desafiante + bountyBonus + revancheBonus;
 
         let partidaId = null;
         let lutasHoje = 0;
@@ -1164,13 +1281,13 @@ alunoRouter.post('/finalizar', authenticateToken, async (req, res) => {
             ]);
             partidaId = ins.insertId;
 
-            if (pendingSession.oponente_id) {
+            if (pendingSession.oponente_tipo === 'aluno' && pendingSession.oponente_id) {
                 await pool.query(
                     `UPDATE arena_partidas
                      SET desafio_revanche_visto = 1
-                     WHERE oponente_id = ? AND desafiante_id = ? AND desafio_revanche_visto = 0`,
+                     WHERE oponente_id = ? AND desafiante_id = ? AND oponente_tipo = 'aluno' AND desafio_revanche_visto = 0`,
                     [alunoId, pendingSession.oponente_id]
-                ).catch(() => {});
+                ).catch(err => console.warn('[ArenaAluno] Aviso ao marcar revanche como vista:', err?.message));
             }
 
             [careerResult, beltTransition, lutasHoje] = await Promise.all([
@@ -1191,6 +1308,26 @@ alunoRouter.post('/finalizar', authenticateToken, async (req, res) => {
             ]);
         }
 
+        let podeLutarNovamenteContraOponente = false;
+        if (alunoId && pendingSession.oponente_tipo === 'aluno' && pendingSession.oponente_id) {
+            const oppTodayAfter = await arenaCombatService.countTodayMatchesAgainstOpponent(alunoId, pendingSession.oponente_id);
+            const perOppLimit = Number(cfg.limite_lutas_por_oponente_dia ?? 1);
+            podeLutarNovamenteContraOponente = lutasHoje < Number(cfg.limite_diario_lutas || 10)
+                && (perOppLimit <= 0 || oppTodayAfter < perOppLimit);
+        } else {
+            podeLutarNovamenteContraOponente = isStaff || lutasHoje < Number(cfg.limite_diario_lutas || 10);
+        }
+
+        const revancheResultado = pendingSession.revanche_context ? {
+            concluida: true,
+            venceu: d.venceu,
+            fantasma_perdeu_antes: Boolean(pendingSession.revanche_context.fantasma_perdeu),
+            placar_anterior: pendingSession.revanche_context.placar_anterior,
+            placar_revanche: `${d.rounds_desafiante} x ${d.rounds_oponente}`,
+            oponente_nome: pendingSession.opponent_profile?.nome_curto || 'Adversário',
+            bonus_pontos: revancheBonus
+        } : null;
+
         res.json({
             success: true,
             data: {
@@ -1199,6 +1336,8 @@ alunoRouter.post('/finalizar', authenticateToken, async (req, res) => {
                 boss_vencido_agora: bossVencidoAgora,
                 pontos_ranking_ganhos: pontosTotaisGanhos,
                 bounty_bonus: bountyBonus,
+                revanche_bonus: revancheBonus,
+                revanche_resultado: revancheResultado,
                 categoria_pontuacao: rankingCalc.categoria,
                 motivo_pontuacao: rankingCalc.motivo,
                 cinturao_evento: beltTransition?.evento || null,
@@ -1208,12 +1347,58 @@ alunoRouter.post('/finalizar', authenticateToken, async (req, res) => {
                 wiki_sugestao: wikiSugestao,
                 lutas_hoje: lutasHoje,
                 limite_diario: cfg.limite_diario_lutas,
-                restantes_hoje: Math.max(0, cfg.limite_diario_lutas - lutasHoje)
+                restantes_hoje: Math.max(0, cfg.limite_diario_lutas - lutasHoje),
+                pode_lutar_novamente_contra_oponente: podeLutarNovamenteContraOponente
             }
         });
     } catch (err) {
         console.error('[ArenaAluno] Erro ao finalizar combate:', err);
         res.status(500).json({ success: false, error: 'Erro interno ao registrar resultado do combate.' });
+    }
+});
+
+// POST /api/aluno/arena/revanches/marcar-vistas - Marca uma defesa/aviso específico ou todas as defesas vencidas como vistas
+alunoRouter.post('/revanches/marcar-vistas', authenticateToken, async (req, res) => {
+    try {
+        const { alunoId } = resolveArenaActor(req);
+        if (!alunoId) {
+            return res.status(401).json({ success: false, error: 'Atleta não autenticado.' });
+        }
+        await arenaCombatService.ensureTables();
+
+        const rawPartidaId = req.body?.partida_id;
+        if (rawPartidaId !== undefined && rawPartidaId !== null && rawPartidaId !== '') {
+            const partidaId = parseInt(rawPartidaId, 10);
+            if (!Number.isInteger(partidaId) || partidaId <= 0) {
+                return res.status(400).json({ success: false, error: 'Identificador da partida inválido.' });
+            }
+            const [result] = await pool.query(
+                `UPDATE arena_partidas
+                 SET desafio_revanche_visto = 1
+                 WHERE id = ? AND oponente_id = ? AND oponente_tipo = 'aluno'`,
+                [partidaId, alunoId]
+            );
+            return res.json({
+                success: true,
+                atualizadas: Number(result?.affectedRows || 0),
+                message: 'Aviso de desafio marcado como ciente.'
+            });
+        }
+
+        const [result] = await pool.query(
+            `UPDATE arena_partidas
+             SET desafio_revanche_visto = 1
+             WHERE oponente_id = ? AND oponente_tipo = 'aluno' AND vencedor_lado = 'oponente' AND desafio_revanche_visto = 0`,
+            [alunoId]
+        );
+        res.json({
+            success: true,
+            atualizadas: Number(result?.affectedRows || 0),
+            message: 'Defesas vencidas marcadas como vistas.'
+        });
+    } catch (err) {
+        console.error('[ArenaAluno] Erro ao marcar revanches como vistas:', err);
+        res.status(500).json({ success: false, error: 'Erro interno ao atualizar avisos de revanche.' });
     }
 });
 
