@@ -334,9 +334,10 @@ function getTitleLabelById(titleId) {
 }
 
 function buildSparringBotProfile(playerProfile) {
-    const p = playerProfile?.pilares || { inteligencia: 1, destreza: 1, agilidade: 1, forca: 1, vitalidade: 1 };
+    const p = playerProfile?.pilares_base || playerProfile?.pilares || { inteligencia: 1, destreza: 1, agilidade: 1, forca: 1, vitalidade: 1 };
     const avg = (Number(p.inteligencia || 1) + Number(p.destreza || 1) + Number(p.agilidade || 1) + Number(p.forca || 1) + Number(p.vitalidade || 1)) / 5;
     const clampBot = (val) => Math.max(1, Math.min(18, Number(val.toFixed(1))));
+    const botGradOrdem = Math.max(1, Math.min(11, Number(playerProfile?.prajied_ordem || 1)));
     const botRow = {
         is_rpg: true,
         pilares: {
@@ -347,13 +348,14 @@ function buildSparringBotProfile(playerProfile) {
             vitalidade: clampBot(avg + 1)
         }
     };
-    const stats = mapRpgToFighterStats(botRow);
+    const stats = mapRpgToFighterStats(botRow, { graduacaoOrdem: botGradOrdem });
     return {
         id: null,
         nome_completo: 'Mestre Sombra (Sparring IA)',
         primeiro_nome: 'Sombra',
         nome_curto: 'Mestre Sombra',
         prajied_nome: 'Sparring do Tatame',
+        prajied_ordem: botGradOrdem,
         prajied_cor: '#f59e0b',
         prajied_cor_sec: '#ef4444',
         luva_id: 'dark_elite',
@@ -384,11 +386,13 @@ function buildWeeklyBossProfile(cfg = {}) {
             vitalidade: Math.min(20, lvl + 1)
         }
     };
-    const stats = mapRpgToFighterStats(botRow);
+    const bossGradOrdem = Math.max(4, Math.min(10, Math.round(lvl / 2)));
+    const stats = mapRpgToFighterStats(botRow, { graduacaoOrdem: bossGradOrdem });
     return {
         id: null,
         is_boss_semanal: true,
         boss_nivel: lvl,
+        prajied_ordem: bossGradOrdem,
         nome_completo: bossName,
         primeiro_nome: bossName.split(/\s+/)[0] || 'Boss',
         nome_curto: bossName.split(/\s+/).slice(0, 2).join(' '),
@@ -564,13 +568,14 @@ alunoRouter.get('/lobby', authenticateToken, async (req, res) => {
             const staffStats = mapRpgToFighterStats({
                 is_rpg: true,
                 pilares: { inteligencia: 14, destreza: 14, agilidade: 13, forca: 14, vitalidade: 14 }
-            });
+            }, { emRitmoTreino: true, graduacaoOrdem: 5 });
             playerProfile = {
                 id: 0,
                 nome_completo: req.user.nome || 'Mestre (Visualização)',
                 primeiro_nome: String(req.user.nome || 'Mestre').split(/\s+/)[0],
                 nome_curto: String(req.user.nome || 'Mestre').split(/\s+/).slice(0, 2).join(' '),
                 prajied_nome: 'Instrutor',
+                prajied_ordem: 5,
                 prajied_cor: '#f59e0b',
                 prajied_cor_sec: '#ef4444',
                 luva_id: 'gold_champion',
@@ -1067,13 +1072,14 @@ alunoRouter.post('/iniciar', authenticateToken, async (req, res) => {
             const staffStats = mapRpgToFighterStats({
                 is_rpg: true,
                 pilares: { inteligencia: 14, destreza: 14, agilidade: 13, forca: 14, vitalidade: 14 }
-            });
+            }, { emRitmoTreino: true, graduacaoOrdem: 5 });
             playerProfile = {
                 id: 0,
                 nome_completo: req.user.nome || 'Mestre (Visualização)',
                 primeiro_nome: 'Mestre',
                 nome_curto: 'Mestre',
                 prajied_nome: 'Instrutor',
+                prajied_ordem: 5,
                 prajied_cor: '#f59e0b',
                 prajied_cor_sec: '#ef4444',
                 luva_id: 'gold_champion',
@@ -1547,13 +1553,14 @@ alunoRouter.post('/torre/iniciar', authenticateToken, async (req, res) => {
             const staffStats = mapRpgToFighterStats({
                 is_rpg: true,
                 pilares: { inteligencia: 14, destreza: 14, agilidade: 13, forca: 14, vitalidade: 14 }
-            });
+            }, { emRitmoTreino: true, graduacaoOrdem: 5 });
             playerProfile = {
                 id: 0,
                 nome_completo: req.user.nome || 'Mestre',
                 primeiro_nome: 'Mestre',
                 nome_curto: 'Mestre',
                 prajied_nome: 'Instrutor',
+                prajied_ordem: 5,
                 prajied_cor: '#f59e0b',
                 luva_cor: '#f59e0b',
                 tom_pele: 'branca',

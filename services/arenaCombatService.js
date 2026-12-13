@@ -25,46 +25,197 @@ const ARCHETYPE_SPECIALS = {
     tanque_de_pressao: {
         id: 'flying_knee',
         nome: 'Joelhada Voadora',
+        nome_curto: 'VOADORA',
         descricao: 'Salta e dispara uma joelhada explosiva com alto poder de quebra de guarda.',
         cor: '#ef4444'
     },
     velocista_francoatirador: {
         id: 'blitz_combo',
         nome: 'Sequência Relâmpago',
+        nome_curto: 'RELÂMPAGO',
         descricao: 'Rajada veloz de Jab + Direto + High Kick em fração de segundo.',
         cor: '#22c55e'
     },
     explosao_pura: {
         id: 'blitz_combo',
         nome: 'Sequência Relâmpago',
+        nome_curto: 'RELÂMPAGO',
         descricao: 'Rajada veloz de Jab + Direto + High Kick em fração de segundo.',
         cor: '#fb7185'
     },
     estrategista_cirurgico: {
         id: 'spinning_elbow',
         nome: 'Cotovelada Giratória',
+        nome_curto: 'GIRATÓRIA',
         descricao: 'Gira o quadril e corta a guarda rival com +15% de chance crítica.',
         cor: '#a855f7'
     },
     contra_atacante_fantasma: {
         id: 'spinning_elbow',
         nome: 'Cotovelada Giratória',
+        nome_curto: 'GIRATÓRIA',
         descricao: 'Gira o quadril e corta a guarda rival com +15% de chance crítica.',
         cor: '#38bdf8'
     },
     controlador_de_clinch: {
         id: 'clinch_sweep',
         nome: 'Clinch + Queda',
+        nome_curto: 'CLINCH+QUEDA',
         descricao: 'Trava a nuca, aplica joelhada pesada e derruba o oponente (atordoa).',
         cor: '#f97316'
     },
     default: {
         id: 'tiger_strike',
         nome: 'Golpe do Tigre',
+        nome_curto: 'TIGRE',
         descricao: 'Avanço poderoso do Muay Thai clássico com impacto de campeão.',
         cor: '#ffe34d'
     }
 };
+
+const RPG_RANK_ORDER = { D: 1, C: 2, B: 3, A: 4, S: 5 };
+const RPG_RANK_ATTR_BONUS_PER_TIER = 5;
+const GRADUACAO_ATTR_BONUS_PER_LEVEL = 5;
+
+const GRADUATION_SPECIAL_COMBOS = [
+    {
+        id: 'combo_grad_2',
+        grau_minimo: 2,
+        nome: 'Sequência 1-2-Chute',
+        nome_curto: '1-2-CHUTE',
+        descricao: 'Combo especial da 2ª graduação: Jab + Direto + Chute Circular explosivo.',
+        sequencia_label: 'Jab → Direto → Chute',
+        cor: '#facc15',
+        origem: 'graduacao',
+        hits: ['jab', 'cross', 'kick'],
+        totalDmgMult: 1.08,
+        guardBreakBonus: 1.1
+    },
+    {
+        id: 'combo_grad_3',
+        grau_minimo: 3,
+        nome: 'Fúria do Joelho',
+        nome_curto: 'FÚRIA JOELHO',
+        descricao: 'Combo especial da 3ª graduação: Direto + Joelhada + Chute Alto na cabeça.',
+        sequencia_label: 'Direto → Joelho → Chute Alto',
+        cor: '#fb923c',
+        origem: 'graduacao',
+        hits: ['cross', 'knee', 'high_kick'],
+        totalDmgMult: 1.12,
+        guardBreakBonus: 1.2
+    },
+    {
+        id: 'combo_grad_4',
+        grau_minimo: 4,
+        nome: 'Tempestade 8 Armas',
+        nome_curto: '8 ARMAS',
+        descricao: 'Combo especial da 4ª graduação: Soco, Cotovelo Curto, Cotovelada Giratória e Chute.',
+        sequencia_label: 'Soco → Cotovelo → Giratória → Chute',
+        cor: '#f97316',
+        origem: 'graduacao',
+        hits: ['jab', 'elbow', 'spinning_elbow', 'kick'],
+        totalDmgMult: 1.16,
+        extraCrit: 0.12,
+        guardBreakBonus: 1.15
+    },
+    {
+        id: 'combo_grad_5',
+        grau_minimo: 5,
+        nome: 'Maestria do Clinch',
+        nome_curto: 'CLINCH PRO',
+        descricao: 'Combo especial da 5ª graduação: pressão contínua de Joelho, Cotovelo e Chute Alto com atordoamento.',
+        sequencia_label: 'Joelho → Cotovelo → Joelho → Chute Alto',
+        cor: '#22c55e',
+        origem: 'graduacao',
+        hits: ['knee', 'elbow', 'knee', 'high_kick'],
+        totalDmgMult: 1.20,
+        guardBreakBonus: 1.25,
+        stunFinal: 0.65
+    },
+    {
+        id: 'combo_grad_6',
+        grau_minimo: 6,
+        nome: 'Furacão Circular',
+        nome_curto: 'FURACÃO',
+        descricao: 'Combo especial da 6ª graduação: Teep, Direto, Chute Alto e Joelhada Voadora.',
+        sequencia_label: 'Teep → Direto → Chute Alto → Voadora',
+        cor: '#38bdf8',
+        origem: 'graduacao',
+        hits: ['teep', 'cross', 'high_kick', 'flying_knee'],
+        totalDmgMult: 1.23,
+        guardBreakBonus: 1.25
+    },
+    {
+        id: 'combo_grad_7',
+        grau_minimo: 7,
+        nome: 'Lâmina Sok Klab',
+        nome_curto: 'SOK KLAB',
+        descricao: 'Combo especial da 7ª graduação: sequência de 5 impactos com cotovelo giratório crítico.',
+        sequencia_label: 'Jab → Direto → Cotovelo → Giratória → Chute Alto',
+        cor: '#818cf8',
+        origem: 'graduacao',
+        hits: ['jab', 'cross', 'elbow', 'spinning_elbow', 'high_kick'],
+        totalDmgMult: 1.26,
+        extraCrit: 0.18,
+        guardBreakBonus: 1.2
+    },
+    {
+        id: 'combo_grad_8',
+        grau_minimo: 8,
+        nome: 'Trovão de Bangkok',
+        nome_curto: 'BANGKOK',
+        descricao: 'Combo especial da 8ª graduação: combinação pesada de 5 golpes finalizada com Golpe do Tigre.',
+        sequencia_label: 'Direto → Chute → Joelho → Voadora → Tigre',
+        cor: '#a855f7',
+        origem: 'graduacao',
+        hits: ['cross', 'kick', 'knee', 'flying_knee', 'special'],
+        totalDmgMult: 1.29,
+        guardBreakBonus: 1.35
+    },
+    {
+        id: 'combo_grad_9',
+        grau_minimo: 9,
+        nome: 'Dança do Dragão',
+        nome_curto: 'DRAGÃO',
+        descricao: 'Combo especial da 9ª graduação: cadência relâmpago com giro e joelhada voadora.',
+        sequencia_label: 'Teep → Jab → Direto → Giratória → Voadora',
+        cor: '#ec4899',
+        origem: 'graduacao',
+        hits: ['teep', 'jab', 'cross', 'spinning_elbow', 'flying_knee'],
+        totalDmgMult: 1.32,
+        windupFactor: 0.8,
+        extraCrit: 0.15
+    },
+    {
+        id: 'combo_grad_10',
+        grau_minimo: 10,
+        nome: 'Oito Armas Supremas',
+        nome_curto: 'SUPREMO',
+        descricao: 'Combo especial da 10ª graduação: todas as armas do Muay Thai em 6 impactos demolidores.',
+        sequencia_label: 'Jab → Direto → Cotovelo → Joelho → Chute Alto → Voadora',
+        cor: '#ef4444',
+        origem: 'graduacao',
+        hits: ['jab', 'cross', 'elbow', 'knee', 'high_kick', 'flying_knee'],
+        totalDmgMult: 1.35,
+        guardBreakBonus: 1.4,
+        stunFinal: 0.7
+    },
+    {
+        id: 'combo_grad_11',
+        grau_minimo: 11,
+        nome: 'Lenda do Lumpinee',
+        nome_curto: 'LUMPINEE',
+        descricao: 'Combo especial de Mestre: 6 golpes perfeitos com quebra máxima de guarda e atordoamento.',
+        sequencia_label: 'Teep → Direto → Giratória → Joelho → Chute Alto → Tigre',
+        cor: '#f5b800',
+        origem: 'graduacao',
+        hits: ['teep', 'cross', 'spinning_elbow', 'knee', 'high_kick', 'special'],
+        totalDmgMult: 1.38,
+        extraCrit: 0.2,
+        guardBreakBonus: 1.45,
+        stunFinal: 0.8
+    }
+];
 
 const NOVICE_PILLARS = {
     inteligencia: 1,
@@ -96,6 +247,35 @@ function clampPillar(val, fallback = 1) {
     const num = Number(val);
     if (!Number.isFinite(num)) return fallback;
     return Math.max(0, Math.min(20, Number(num.toFixed(2))));
+}
+
+function clampEffectivePillar(val, fallback = 1) {
+    const num = Number(val);
+    if (!Number.isFinite(num)) return fallback;
+    return Math.max(0, Math.min(100, Number(num.toFixed(2))));
+}
+
+function getRpgRankAttributeBonus(rankCode) {
+    const clean = String(rankCode || 'D').trim().toUpperCase();
+    const order = RPG_RANK_ORDER[clean] || 1;
+    return Math.max(0, order - 2) * RPG_RANK_ATTR_BONUS_PER_TIER;
+}
+
+function getGraduationAttributeBonus(graduacaoOrdem) {
+    const parsed = parseInt(graduacaoOrdem, 10);
+    const ordem = Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+    const gradSteps = Math.min(10, Math.max(0, ordem - 1));
+    return gradSteps * GRADUACAO_ATTR_BONUS_PER_LEVEL;
+}
+
+function resolveGraduationSpecialCombos(graduacaoOrdem) {
+    const parsed = parseInt(graduacaoOrdem, 10);
+    const ordem = Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+    const extraCount = Math.min(GRADUATION_SPECIAL_COMBOS.length, Math.max(0, ordem - 1));
+    return GRADUATION_SPECIAL_COMBOS.slice(0, extraCount).map(combo => ({
+        ...combo,
+        hits: Array.isArray(combo.hits) ? [...combo.hits] : []
+    }));
 }
 
 function getBahiaDateIso(referenceDate = new Date()) {
@@ -346,26 +526,64 @@ function classifyRevengeMatch(incomingMatch = {}, replyMatch = null) {
 
 function resolveArchetypeSpecial(arquetipo) {
     const archId = String(arquetipo?.id || '').trim().toLowerCase();
-    return ARCHETYPE_SPECIALS[archId] || ARCHETYPE_SPECIALS.default;
+    const found = ARCHETYPE_SPECIALS[archId] || ARCHETYPE_SPECIALS.default;
+    return {
+        ...found,
+        origem: 'arquetipo',
+        nome_curto: found.nome_curto || String(found.nome || 'ESPECIAL').toUpperCase()
+    };
 }
 
 /**
- * Converte a última avaliação RPG normalizada, graduação, presença e tarefas desafio em atributos reais (~30% base + bônus de evolução).
+ * Converte a última avaliação RPG normalizada, graduação, presença e tarefas desafio em atributos reais,
+ * aplicando +5 por Rank acima do C, +5 por graduação acima da inicial e +1 combo especial por graduação.
  */
 function mapRpgToFighterStats(rpgNormalized = null, options = {}) {
     const isEvaluated = Boolean(rpgNormalized && rpgNormalized.is_rpg && rpgNormalized.pilares);
     const rawPilares = isEvaluated ? rpgNormalized.pilares : NOVICE_PILLARS;
     const emRitmoTreino = Boolean(options?.emRitmoTreino);
-    const graduacaoOrdem = Math.max(0, Math.min(12, parseInt(options?.graduacaoOrdem || 0, 10) || 0));
+    const parsedGrad = parseInt(options?.graduacaoOrdem, 10);
+    const graduacaoOrdem = Math.max(1, Math.min(12, Number.isFinite(parsedGrad) && parsedGrad > 0 ? parsedGrad : 1));
     const checkins30d = Math.max(0, parseInt(options?.checkins30d || 0, 10) || 0);
     const missoesConcluidas = Math.max(0, parseInt(options?.missoesConcluidas || 0, 10) || 0);
 
-    const pilares = {
+    const pilaresBase = {
         inteligencia: clampPillar(rawPilares.inteligencia, NOVICE_PILLARS.inteligencia),
         destreza: clampPillar(rawPilares.destreza, NOVICE_PILLARS.destreza),
         agilidade: clampPillar(rawPilares.agilidade, NOVICE_PILLARS.agilidade),
         forca: clampPillar(rawPilares.forca, NOVICE_PILLARS.forca),
         vitalidade: clampPillar(rawPilares.vitalidade, NOVICE_PILLARS.vitalidade)
+    };
+
+    const scoreTotal = isEvaluated && Number.isFinite(Number(rpgNormalized.score_total))
+        ? Number(rpgNormalized.score_total)
+        : Number((pilaresBase.vitalidade + pilaresBase.forca + pilaresBase.agilidade + pilaresBase.destreza + pilaresBase.inteligencia).toFixed(2));
+
+    const rankInfo = rpgEvaluationService.classifyRpgRank(scoreTotal);
+    const resolvedRank = isEvaluated && (rpgNormalized.rank_combate || rpgNormalized.rank)
+        ? String(rpgNormalized.rank_combate || rpgNormalized.rank).trim().toUpperCase()
+        : rankInfo.codigo;
+    const arquetipo = isEvaluated && rpgNormalized.arquetipo
+        ? rpgNormalized.arquetipo
+        : rpgEvaluationService.computeFighterArchetype(pilaresBase, scoreTotal);
+
+    // 1. Bônus de Atributos por Rank do RPG: +5 por nível acima do Rank C (B:+5, A:+10, S:+15)
+    const rankAttrBonus = getRpgRankAttributeBonus(resolvedRank);
+
+    // 2. Bônus de Atributos & Habilidades por Graduação (Prajied): +5 por graduação acima + 1 combo especial extra
+    const gradSteps = Math.min(10, Math.max(0, graduacaoOrdem - 1));
+    const gradAttrBonus = getGraduationAttributeBonus(graduacaoOrdem);
+    const gradHpBonus = gradSteps * 2;
+    const gradDamageBonus = gradSteps * 0.01;
+    const gradParryBonusMs = gradSteps * 3;
+    const combosEspeciaisGraduacao = resolveGraduationSpecialCombos(graduacaoOrdem);
+
+    const pilares = {
+        inteligencia: clampEffectivePillar(pilaresBase.inteligencia + rankAttrBonus + gradAttrBonus, NOVICE_PILLARS.inteligencia),
+        destreza: clampEffectivePillar(pilaresBase.destreza + rankAttrBonus + gradAttrBonus, NOVICE_PILLARS.destreza),
+        agilidade: clampEffectivePillar(pilaresBase.agilidade + rankAttrBonus + gradAttrBonus, NOVICE_PILLARS.agilidade),
+        forca: clampEffectivePillar(pilaresBase.forca + rankAttrBonus + gradAttrBonus, NOVICE_PILLARS.forca),
+        vitalidade: clampEffectivePillar(pilaresBase.vitalidade + rankAttrBonus + gradAttrBonus, NOVICE_PILLARS.vitalidade)
     };
 
     const vit = pilares.vitalidade;
@@ -374,47 +592,43 @@ function mapRpgToFighterStats(rpgNormalized = null, options = {}) {
     const des = pilares.destreza;
     const intel = pilares.inteligencia;
 
-    // 1. Vantagem por Graduação (Prajied): até +20 HP, +10% dano, +30ms Parry
-    const gradSteps = Math.min(10, Math.max(0, graduacaoOrdem - 1));
-    const gradHpBonus = gradSteps * 2;
-    const gradDamageBonus = gradSteps * 0.01;
-    const gradParryBonusMs = gradSteps * 3;
-
-    // 2. Vantagem por Presença em Aula: +5% regen fôlego recente e até +12 fôlego máximo (30d)
+    // 3. Vantagem por Presença em Aula: +5% regen fôlego recente e até +12 fôlego máximo (30d)
     const staminaPresencaBonus = Math.min(12, Math.floor(checkins30d / 4) * 2);
 
-    // 3. Vantagem por Tarefas Desafio (Missões): até +20% carga especial e +5% crítico
+    // 4. Vantagem por Tarefas Desafio (Missões): até +20% carga especial e +5% crítico
     const missaoSteps = Math.min(10, missoesConcluidas);
     const missaoSpecialBonus = missaoSteps * 0.02;
     const missaoCritBonus = missaoSteps * 0.005;
 
-    const scoreTotal = isEvaluated && Number.isFinite(Number(rpgNormalized.score_total))
-        ? Number(rpgNormalized.score_total)
-        : Number((vit + forca + agi + des + intel).toFixed(2));
-
-    const rankInfo = rpgEvaluationService.classifyRpgRank(scoreTotal);
-    const arquetipo = isEvaluated && rpgNormalized.arquetipo
-        ? rpgNormalized.arquetipo
-        : rpgEvaluationService.computeFighterArchetype(pilares, scoreTotal);
     const especialAssinatura = resolveArchetypeSpecial(arquetipo);
-    const baseStaminaRegen = 18 + vit * 0.45;
+    const especiaisDisponiveis = [especialAssinatura, ...combosEspeciaisGraduacao];
+    const baseStaminaRegen = 18 + Math.min(30, vit * 0.35);
     const staminaRegen = Number((emRitmoTreino ? baseStaminaRegen * 1.05 : baseStaminaRegen).toFixed(2));
 
     return {
         avaliado_pelo_professor: isEvaluated,
+        pilares_base: pilaresBase,
         pilares,
+        atributo_bonus_rank: rankAttrBonus,
+        atributo_bonus_graduacao: gradAttrBonus,
         score_total: scoreTotal,
-        rank: isEvaluated && (rpgNormalized.rank_combate || rpgNormalized.rank)
-            ? (rpgNormalized.rank_combate || rpgNormalized.rank)
-            : rankInfo.codigo,
+        rank: resolvedRank,
         rank_titulo: isEvaluated && rpgNormalized.rank_titulo ? rpgNormalized.rank_titulo : rankInfo.titulo,
         arquetipo,
         especial_assinatura: especialAssinatura,
+        combos_especiais_graduacao: combosEspeciaisGraduacao,
+        especiais_disponiveis: especiaisDisponiveis,
         em_ritmo_treino: emRitmoTreino,
         bonus_ritmo_label: emRitmoTreino ? '🔥 Em Ritmo de Treino (+5% Fôlego)' : null,
         bonus_evolucao: {
+            ranking_rpg: {
+                rank: resolvedRank,
+                atributos_bonus: rankAttrBonus
+            },
             graduacao: {
                 ordem: graduacaoOrdem,
+                atributos_bonus: gradAttrBonus,
+                combos_extras: combosEspeciaisGraduacao.length,
                 hp_bonus: gradHpBonus,
                 dano_bonus_pct: Math.round(gradDamageBonus * 100),
                 parry_bonus_ms: gradParryBonusMs
@@ -432,34 +646,33 @@ function mapRpgToFighterStats(rpgNormalized = null, options = {}) {
             }
         },
         combat_stats: {
-            maxHp: Math.round(100 + vit * 1.75 + gradHpBonus),
-            maxStamina: Math.round(100 + vit * 1.5 + staminaPresencaBonus),
+            maxHp: Math.round(100 + vit * 2.0 + gradHpBonus),
+            maxStamina: Math.round(100 + vit * 1.2 + staminaPresencaBonus),
             staminaRegen,
-            damageMult: Number((1.0 + forca * 0.015 + gradDamageBonus).toFixed(3)),
-            guardBreakMult: Number((1.0 + forca * 0.02 + gradDamageBonus * 0.5).toFixed(3)),
-            moveSpeedMult: Number((1.0 + agi * 0.015).toFixed(3)),
-            cooldownScale: Number((1.0 - agi * 0.011).toFixed(3)),
-            critChance: Number((0.05 + des * 0.0075 + missaoCritBonus).toFixed(4)),
-            parryWindowMs: Math.round(110 + des * 4.5 + gradParryBonusMs),
-            counterBonus: Number((0.10 + intel * 0.0125).toFixed(4)),
-            specialChargeMult: Number((1.0 + intel * 0.015 + missaoSpecialBonus).toFixed(3)),
-            telegraphBonusMs: Math.round(40 + intel * 6)
+            damageMult: Number(Math.min(2.15, 1.0 + forca * 0.012 + gradDamageBonus).toFixed(3)),
+            guardBreakMult: Number(Math.min(2.2, 1.0 + forca * 0.014 + gradDamageBonus * 0.5).toFixed(3)),
+            moveSpeedMult: Number(Math.min(1.55, 1.0 + agi * 0.0065).toFixed(3)),
+            cooldownScale: Number(Math.max(0.62, 1.0 - agi * 0.0045).toFixed(3)),
+            critChance: Number(Math.min(0.45, 0.05 + des * 0.004 + missaoCritBonus).toFixed(4)),
+            parryWindowMs: Math.min(280, Math.round(110 + des * 1.8 + gradParryBonusMs)),
+            counterBonus: Number(Math.min(0.65, 0.10 + intel * 0.006).toFixed(4)),
+            specialChargeMult: Number(Math.min(2.0, 1.0 + intel * 0.01 + missaoSpecialBonus).toFixed(3)),
+            telegraphBonusMs: Math.min(240, Math.round(40 + intel * 2.2))
         }
     };
 }
 
 /**
- * Calcula o poder efetivo de um lutador considerando avaliação RPG e graduação.
+ * Calcula o poder efetivo de um lutador considerando avaliação RPG, Rank e graduação.
  */
 function computeFighterPower(profile = null) {
     const gradBonus = Math.max(0, Math.min(10, Number(profile?.prajied_ordem || 1) - 1));
-    if (!profile || !profile.avaliado_pelo_professor) {
-        return Math.round(5 + gradBonus * 1.5);
-    }
-    const p = profile.pilares || {};
+    const p = profile?.pilares || {};
     const pillarsSum = Number(p.forca || 1) + Number(p.agilidade || 1) + Number(p.destreza || 1) + Number(p.vitalidade || 1) + Number(p.inteligencia || 1);
-    const scoreTotal = Number(profile.score_total) > 0 ? Number(profile.score_total) : pillarsSum;
-    return Math.round(Math.max(5, Math.min(120, scoreTotal + gradBonus * 2)));
+    if (!profile || !profile.avaliado_pelo_professor) {
+        return Math.round(Math.max(5, Math.min(200, pillarsSum * 0.45 + gradBonus * 1.5)));
+    }
+    return Math.round(Math.max(5, Math.min(220, pillarsSum * 0.45 + 10 + gradBonus)));
 }
 
 /**
@@ -552,11 +765,11 @@ function deriveAiProfile(fighterProfile = {}) {
     const pilares = fighterProfile.pilares || NOVICE_PILLARS;
     const archId = String(fighterProfile.arquetipo?.id || '').toLowerCase();
 
-    const forcaNorm = clampPillar(pilares.forca) / 20;
-    const agiNorm = clampPillar(pilares.agilidade) / 20;
-    const desNorm = clampPillar(pilares.destreza) / 20;
-    const vitNorm = clampPillar(pilares.vitalidade) / 20;
-    const intNorm = clampPillar(pilares.inteligencia) / 20;
+    const forcaNorm = Math.min(1, clampEffectivePillar(pilares.forca) / 45);
+    const agiNorm = Math.min(1, clampEffectivePillar(pilares.agilidade) / 45);
+    const desNorm = Math.min(1, clampEffectivePillar(pilares.destreza) / 45);
+    const vitNorm = Math.min(1, clampEffectivePillar(pilares.vitalidade) / 45);
+    const intNorm = Math.min(1, clampEffectivePillar(pilares.inteligencia) / 45);
 
     let aggression = 0.45 + (forcaNorm * 0.22) + (agiNorm * 0.14) - (intNorm * 0.08);
     let guardRate = 0.22 + (desNorm * 0.20) + (vitNorm * 0.14);
@@ -627,8 +840,8 @@ function generateTrainingTip(playerProfile = {}, opponentProfile = {}, won = fal
     let lowestVal = Infinity;
 
     for (const key of Object.keys(pillarNames)) {
-        const pv = clampPillar(pPilares[key]);
-        const ov = clampPillar(oPilares[key]);
+        const pv = clampEffectivePillar(pPilares[key]);
+        const ov = clampEffectivePillar(oPilares[key]);
         const diff = ov - pv;
         if (diff > worstDiff) {
             worstDiff = diff;
@@ -641,7 +854,7 @@ function generateTrainingTip(playerProfile = {}, opponentProfile = {}, won = fal
     }
 
     if (!won && worstKey && worstDiff >= 1.5) {
-        return `Seu adversário teve vantagem em ${pillarNames[worstKey]} (${clampPillar(oPilares[worstKey]).toFixed(1)} vs ${clampPillar(pPilares[worstKey]).toFixed(1)}). ${PILLAR_TIPS[worstKey]}`;
+        return `Seu adversário teve vantagem em ${pillarNames[worstKey]} (${clampEffectivePillar(oPilares[worstKey]).toFixed(1)} vs ${clampEffectivePillar(pPilares[worstKey]).toFixed(1)}). ${PILLAR_TIPS[worstKey]}`;
     }
 
     if (won) {
@@ -677,8 +890,8 @@ function resolveWikiRecommendation(playerProfile = {}, opponentProfile = {}, won
     let lowestVal = Infinity;
 
     for (const key of Object.keys(focusMap)) {
-        const pv = clampPillar(pPilares[key]);
-        const ov = clampPillar(oPilares[key]);
+        const pv = clampEffectivePillar(pPilares[key]);
+        const ov = clampEffectivePillar(oPilares[key]);
         if (!won && (ov - pv) > worstGap) {
             worstGap = ov - pv;
             targetKey = key;
@@ -1272,6 +1485,10 @@ module.exports = {
     DEFAULT_ARENA_CONFIG,
     NOVICE_PILLARS,
     REVENGE_WIN_BONUS_POINTS,
+    GRADUATION_SPECIAL_COMBOS,
+    getRpgRankAttributeBonus,
+    getGraduationAttributeBonus,
+    resolveGraduationSpecialCombos,
     normalizeArenaConfig,
     evaluateChallengeEligibility,
     classifyRevengeMatch,

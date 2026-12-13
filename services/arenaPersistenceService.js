@@ -332,8 +332,8 @@ function sanitizeVictoryQuote(rawQuote) {
 
 function buildTowerBotProfile(floorNumber, playerProfile = {}) {
     const targetLevel = Math.min(20, 4 + floorNumber * 3);
-    const p = playerProfile?.pilares || {};
-    const playerAvg = (Number(p.forca || 1) + Number(p.agilidade || 1) + Number(p.destreza || 1) + Number(p.vitalidade || 1) + Number(p.inteligencia || 1)) / 5;
+    const p = playerProfile?.pilares_base || playerProfile?.pilares || {};
+    const playerAvg = Math.min(20, (Number(p.forca || 1) + Number(p.agilidade || 1) + Number(p.destreza || 1) + Number(p.vitalidade || 1) + Number(p.inteligencia || 1)) / 5);
     const avg = Math.max(targetLevel * 0.75, Math.min(19, (playerAvg * 0.35) + (targetLevel * 0.65)));
     const clampBot = (v) => Math.max(1, Math.min(19.5, Number(v.toFixed(1))));
 
@@ -400,17 +400,17 @@ const TOWER_FLOOR_CONFIG = [
 function scaleTowerFloorOpponent(baseOpponent = {}, floorNumber = 1, playerProfile = {}, baseAi = null) {
     const floorIdx = Math.max(0, Math.min(4, (parseInt(floorNumber, 10) || 1) - 1));
     const cfgFloor = TOWER_FLOOR_CONFIG[floorIdx];
-    const pp = playerProfile?.pilares || {};
-    const playerAvg = (
+    const pp = playerProfile?.pilares_base || playerProfile?.pilares || {};
+    const playerAvg = Math.min(20, (
         Number(pp.forca || 1) +
         Number(pp.agilidade || 1) +
         Number(pp.destreza || 1) +
         Number(pp.vitalidade || 1) +
         Number(pp.inteligencia || 1)
-    ) / 5;
+    ) / 5);
     const playerMaxHp = Number(playerProfile?.combat_stats?.maxHp || 120);
 
-    const oppPilares = baseOpponent?.pilares || {};
+    const oppPilares = baseOpponent?.pilares_base || baseOpponent?.pilares || {};
     const targetFloorPillar = Math.min(20, Math.max(cfgFloor.minPillar, playerAvg * cfgFloor.pillarRatio));
     const oppVals = ['forca', 'agilidade', 'destreza', 'vitalidade', 'inteligencia']
         .map(k => Number(oppPilares[k] || 1));
@@ -467,12 +467,15 @@ function scaleTowerFloorOpponent(baseOpponent = {}, floorNumber = 1, playerProfi
     const scaledOpponent = {
         ...baseOpponent,
         prajied_ordem: gradOrdem,
-        pilares: scaledPilares,
+        pilares_base: recomputed.pilares_base,
+        pilares: recomputed.pilares,
         score_total: scoreTotal,
         rank: recomputed.rank,
         rank_titulo: recomputed.rank_titulo,
         arquetipo: recomputed.arquetipo,
         especial_assinatura: recomputed.especial_assinatura,
+        combos_especiais_graduacao: recomputed.combos_especiais_graduacao,
+        especiais_disponiveis: recomputed.especiais_disponiveis,
         combat_stats: cs,
         tower_tier_label: cfgFloor.tierLabel,
         rounds_to_win: cfgFloor.roundsToWin

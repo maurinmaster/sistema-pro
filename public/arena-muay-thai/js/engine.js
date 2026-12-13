@@ -18,6 +18,9 @@
 
   function makeFighterActor(profile, side, startX) {
     const cs = profile.combat_stats;
+    const rawSpecials = Array.isArray(profile.especiais_disponiveis) && profile.especiais_disponiveis.length > 0
+      ? profile.especiais_disponiveis
+      : [profile.especial_assinatura || { id: 'tiger_strike', nome: 'Golpe do Tigre', nome_curto: 'TIGRE', cor: '#ffe34d', origem: 'arquetipo' }];
     return {
       profile,
       side,
@@ -31,6 +34,12 @@
       stamina: cs.maxStamina,
       maxStamina: cs.maxStamina,
       special: 0,
+      specials: rawSpecials,
+      selectedSpecialIdx: 0,
+      activeSpecialMove: null,
+      specialComboQueue: [],
+      specialComboTotalHits: 1,
+      specialComboHitIndex: 0,
       pose: 'idle',
       poseTimer: 0,
       attackType: null,
@@ -87,6 +96,8 @@
     const arenaDirLeft = document.getElementById('arenaDirLeft');
     const arenaDirRight = document.getElementById('arenaDirRight');
     const fightScreenEl = document.getElementById('screen-fight');
+    const arenaSpecialTrayEl = document.getElementById('arenaSpecialTray');
+    const btnSpecialTouchEl = document.getElementById('btnSpecialTouch');
 
     function updateArenaAnalogVisual(nx, ny, maxTravel) {
       if (arenaAnalogKnob) {
@@ -117,6 +128,17 @@
       document.querySelectorAll('.arcade-btn.is-down').forEach(b => b.classList.remove('is-down'));
     }
 
+    function clearSpecialTrayUi() {
+      if (arenaSpecialTrayEl) {
+        arenaSpecialTrayEl.style.display = 'none';
+        arenaSpecialTrayEl.textContent = '';
+      }
+      if (btnSpecialTouchEl) {
+        const smallEl = btnSpecialTouchEl.querySelector('small');
+        if (smallEl) smallEl.textContent = '[Esp]';
+      }
+    }
+
     function stopCombat() {
       Sound8Bit.stopSarama();
       if (fightInstance && typeof fightInstance.destroy === 'function') {
@@ -127,6 +149,7 @@
         rafId = null;
       }
       fightInstance = null;
+      clearSpecialTrayUi();
       resetArenaControls();
     }
 
@@ -186,6 +209,47 @@
         P.hp = Math.max(10, Math.round(P.maxHp * activeMatch.startHpRatio));
       }
       const E = makeFighterActor(activeMatch.opponent, 'enemy', 710);
+      const specialTrayButtons = [];
+
+      const syncSelectedSpecialLabel = () => {
+        const chosen = P.specials[P.selectedSpecialIdx] || P.specials[0];
+        if (btnSpecialTouchEl) {
+          const smallEl = btnSpecialTouchEl.querySelector('small');
+          if (smallEl) {
+            smallEl.textContent = chosen?.nome_curto ? String(chosen.nome_curto).slice(0, 10) : '[Esp]';
+          }
+        }
+        specialTrayButtons.forEach((btn, idx) => {
+          btn.classList.toggle('is-selected', idx === P.selectedSpecialIdx);
+        });
+      };
+
+      if (arenaSpecialTrayEl) {
+        arenaSpecialTrayEl.textContent = '';
+        if (P.specials.length > 1) {
+          arenaSpecialTrayEl.style.display = 'flex';
+          P.specials.forEach((sp, idx) => {
+            const pill = document.createElement('button');
+            pill.type = 'button';
+            pill.className = 'special-combo-pill';
+            const shortTag = sp.nome_curto || sp.nome || `Esp ${idx + 1}`;
+            const hitCountLabel = Array.isArray(sp.hits) && sp.hits.length > 1 ? ` (${sp.hits.length}x)` : '';
+            pill.textContent = `[${idx + 1}] ${shortTag}${hitCountLabel}`;
+            pill.title = `${sp.nome || 'Especial'}${sp.sequencia_label ? ` — ${sp.sequencia_label}` : ''}`;
+            pill.addEventListener('pointerdown', (ev) => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              Sound8Bit.init();
+              if (fightInstance) fightInstance.selectSpecial(idx, true);
+            });
+            arenaSpecialTrayEl.appendChild(pill);
+            specialTrayButtons.push(pill);
+          });
+        } else {
+          arenaSpecialTrayEl.style.display = 'none';
+        }
+      }
+      syncSelectedSpecialLabel();
       const ai = activeMatch.ai_profile;
       const isTowerMode = Boolean(activeMatch.is_tower);
       const towerFloor = Number(activeMatch.tower_floor || 1);
@@ -315,6 +379,31 @@
         return true;
       };
 
+      const startSpecialComboStep = (actor, hitPose, specialMove, isFirst, isFinal) => {
+        const fatigueMult = actor.isExhausted ? 1.22 : 1.0;
+        const scale = actor.profile.combat_stats.cooldownScale * fatigueMult;
+        const windupFactor = isFirst ? Number(specialMove?.windupFactor || 0.85) : 0.35;
+        const stepDef = ATTACK_DEFS[hitPose] || ATTACK_DEFS.special;
+        actor.attackType = 'special';
+        actor.attackHitDone = false;
+        actor.attackPhase = 'windup';
+        actor.attackElapsed = 0;
+        actor.attackWindup = Math.max(0.045, (stepDef.windup || 0.14) * scale * windupFactor);
+        actor.attackActive = Math.max(0.06, (isFinal ? 0.14 : 0.085) * scale);
+        actor.attackDuration = actor.attackWindup + actor.attackActive + (isFinal ? 0.24 : 0.05) * scale;
+        actor.pose = hitPose === 'special' ? 'special' : hitPose;
+        actor.poseTimer = actor.attackDuration;
+        actor.cooldown = isFinal ? (actor.attackDuration + 0.06 * scale) : 0;
+        if (hitPose === 'flying_knee') {
+          actor.vy = -260;
+          actor.vx = actor.dir * 320;
+        } else if (hitPose === 'spinning_elbow' || hitPose === 'cross' || hitPose === 'high_kick' || hitPose === 'special') {
+          actor.vx = actor.dir * (isFirst ? 290 : 210);
+        } else {
+          actor.vx = actor.dir * (isFirst ? 240 : 175);
+        }
+      };
+
       const launchAttack = (actor, requestedType, opts = {}) => {
         if (statePhase !== 'fight') return false;
         if (clinchState.active) {
@@ -341,10 +430,20 @@
         const def = ATTACK_DEFS[type];
         if (!def) return false;
 
-        const specialId = actor.profile?.especial_assinatura?.id || 'tiger_strike';
+        let chosenSpecial = null;
         if (type === 'special') {
           if (actor.special < 100) return false;
+          const specialsPool = Array.isArray(actor.specials) && actor.specials.length > 0
+            ? actor.specials
+            : [actor.profile?.especial_assinatura || { id: 'tiger_strike', nome: 'Golpe do Tigre', cor: '#ffe34d' }];
+          const chosenIdx = opts.specialIndex !== undefined
+            ? Math.max(0, Math.min(specialsPool.length - 1, Number(opts.specialIndex) || 0))
+            : (actor === E && specialsPool.length > 1
+              ? Math.floor(Math.random() * specialsPool.length)
+              : Math.max(0, Math.min(specialsPool.length - 1, actor.selectedSpecialIdx || 0)));
+          chosenSpecial = specialsPool[chosenIdx] || specialsPool[0];
           actor.special = 0;
+          actor.activeSpecialMove = chosenSpecial;
           if (actor === P) telemetry.especiais_usados++;
           Sound8Bit.sfx('special');
           haptic([35, 25, 55]);
@@ -365,11 +464,24 @@
         actor.comboBonus = inComboChain ? 0.15 : 0;
         actor.comboWindowTimer = 0;
 
+        if (type === 'special' && Array.isArray(chosenSpecial?.hits) && chosenSpecial.hits.length > 1) {
+          actor.specialComboTotalHits = chosenSpecial.hits.length;
+          actor.specialComboHitIndex = 0;
+          actor.specialComboQueue = chosenSpecial.hits.slice(1);
+          addFloat(actor.x, actor.y - 158, `${String(chosenSpecial.nome || 'COMBO ESPECIAL').toUpperCase()}!`, chosenSpecial.cor || '#ffe34d');
+          startSpecialComboStep(actor, chosenSpecial.hits[0], chosenSpecial, true, false);
+          return true;
+        }
+
+        const specialId = chosenSpecial?.id || actor.profile?.especial_assinatura?.id || 'tiger_strike';
         const fatigueMult = actor.isExhausted ? 1.22 : 1.0;
         const scale = actor.profile.combat_stats.cooldownScale * fatigueMult;
         const comboSpeed = inComboChain ? 0.82 : 1.0;
         const specialWindupFactor = (type === 'special' && specialId === 'blitz_combo') ? 0.65 : 1.0;
 
+        actor.specialComboQueue = [];
+        actor.specialComboTotalHits = 1;
+        actor.specialComboHitIndex = 0;
         actor.attackType = type;
         actor.attackHitDone = false;
         actor.attackPhase = 'windup';
@@ -400,6 +512,7 @@
             addFloat(actor.x, actor.y - 155, 'GOLPE DO TIGRE!', '#ffe34d');
           }
         } else {
+          actor.activeSpecialMove = null;
           actor.pose = type;
           if (type === 'cross' || type === 'knee') actor.vx += actor.dir * 120;
         }
@@ -424,11 +537,21 @@
           }
           launchAttack(P, act);
         },
+        selectSpecial(idx, triggerIfReady = false) {
+          if (!Array.isArray(P.specials) || P.specials.length === 0) return;
+          if (idx < 0 || idx >= P.specials.length) return;
+          P.selectedSpecialIdx = idx;
+          syncSelectedSpecialLabel();
+          if (triggerIfReady && statePhase === 'fight' && P.special >= 100) {
+            launchAttack(P, 'special', { specialIndex: idx });
+          }
+        },
         triggerDash(moveDir) {
           triggerDash(P, moveDir);
         },
         destroy() {
           cleanupFightListeners();
+          clearSpecialTrayUi();
           if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
         }
       };
@@ -451,11 +574,25 @@
 
         const atkStats = attacker.profile.combat_stats;
         const defStats = defender.profile.combat_stats;
-        const specialId = atkType === 'special' ? (attacker.profile?.especial_assinatura?.id || 'tiger_strike') : null;
+        const activeSpecial = atkType === 'special' ? attacker.activeSpecialMove : null;
+        const specialId = atkType === 'special' ? (activeSpecial?.id || attacker.profile?.especial_assinatura?.id || 'tiger_strike') : null;
+        const totalComboHits = Math.max(1, Number(attacker.specialComboTotalHits || 1));
+        const isMultiHitSpecial = atkType === 'special' && totalComboHits > 1;
+        const isFinalSpecialHit = !isMultiHitSpecial || Number(attacker.specialComboHitIndex || 0) >= (totalComboHits - 1);
 
-        let dmg = def.dmg * atkStats.damageMult * (1 + (attacker.comboBonus || 0));
-        if (specialId === 'flying_knee') dmg *= 1.08;
-        const extraCrit = specialId === 'spinning_elbow' ? 0.15 : 0;
+        let dmg;
+        if (isMultiHitSpecial) {
+          const totalSpecialDmg = def.dmg * (activeSpecial?.totalDmgMult || 1.15) * atkStats.damageMult * (1 + (attacker.comboBonus || 0));
+          const weightSum = (totalComboHits - 1) + 1.35;
+          const stepWeight = isFinalSpecialHit ? 1.35 : 1.0;
+          dmg = totalSpecialDmg * (stepWeight / weightSum);
+        } else {
+          dmg = def.dmg * atkStats.damageMult * (1 + (attacker.comboBonus || 0));
+          if (specialId === 'flying_knee') dmg *= 1.08;
+        }
+        const extraCrit = atkType === 'special'
+          ? (specialId === 'spinning_elbow' ? 0.15 : Number(activeSpecial?.extraCrit || 0))
+          : 0;
         const isCrit = Math.random() < (atkStats.critChance + extraCrit);
         if (isCrit) {
           dmg *= 1.25;
@@ -539,10 +676,13 @@
           const exhaustChip = defender.isExhausted ? 0.45 : 0.25;
           const chip = Math.max(2, Math.round(dmg * exhaustChip * atkStats.guardBreakMult));
           defender.hp = Math.max(0, defender.hp - chip);
-          const guardBreakBonus = specialId === 'flying_knee' ? 1.35 : 1.0;
-          const guardDrain = def.guardDmg * atkStats.guardBreakMult * guardBreakBonus * (defender.isExhausted ? 1.4 : 1.0);
+          const guardBreakBonus = specialId === 'flying_knee'
+            ? 1.35
+            : (isMultiHitSpecial ? Number(activeSpecial?.guardBreakBonus || 1.2) / totalComboHits : 1.0);
+          const baseGuardDrain = isMultiHitSpecial ? (def.guardDmg / totalComboHits) * (isFinalSpecialHit ? 1.4 : 0.9) : def.guardDmg;
+          const guardDrain = baseGuardDrain * atkStats.guardBreakMult * guardBreakBonus * (defender.isExhausted ? 1.4 : 1.0);
           defender.stamina = Math.max(0, defender.stamina - guardDrain);
-          defender.vx = attacker.dir * (def.knockback * 0.45);
+          defender.vx = attacker.dir * (def.knockback * (isMultiHitSpecial && !isFinalSpecialHit ? 0.18 : 0.45));
           if (attacker === P) telemetry.dano_causado += chip;
 
           if (defender.stamina <= 0) {
@@ -574,13 +714,16 @@
         defender.hp = Math.max(0, defender.hp - finalDmg);
         defender.hurtTimer = isCounterHit ? 0.30 : 0.18;
         defender.pose = 'hit';
-        defender.vx = attacker.dir * (def.knockback || 180) * (isCounterHit ? 1.2 : 1.0);
-        if (specialId === 'clinch_sweep') {
-          defender.stunTimer = Math.max(defender.stunTimer, 0.75);
+        const kbFactor = (isMultiHitSpecial && !isFinalSpecialHit) ? 0.24 : 1.0;
+        defender.vx = attacker.dir * (def.knockback || 180) * kbFactor * (isCounterHit ? 1.2 : 1.0);
+        if (specialId === 'clinch_sweep' || (isMultiHitSpecial && isFinalSpecialHit && Number(activeSpecial?.stunFinal || 0) > 0)) {
+          defender.stunTimer = Math.max(defender.stunTimer, Number(activeSpecial?.stunFinal || 0.75));
           defender.pose = 'guard_break';
           addFloat(defender.x, defender.y - 160, 'SWEEP!', '#f97316');
         }
-        attacker.special = Math.min(100, attacker.special + 14 * atkStats.specialChargeMult);
+        if (atkType !== 'special') {
+          attacker.special = Math.min(100, attacker.special + 14 * atkStats.specialChargeMult);
+        }
         defender.special = Math.min(100, defender.special + 8 * defStats.specialChargeMult);
         if (attacker === P) telemetry.dano_causado += finalDmg;
 
@@ -618,6 +761,10 @@
           a.vy = 0;
           a.hp = a.maxHp;
           a.stamina = a.maxStamina;
+          a.activeSpecialMove = null;
+          a.specialComboQueue = [];
+          a.specialComboTotalHits = 1;
+          a.specialComboHitIndex = 0;
           a.pose = 'idle';
           a.attackType = null;
           a.attackPhase = null;
@@ -749,6 +896,10 @@
             if (a.stunTimer > 0) a.stunTimer = Math.max(0, a.stunTimer - dt);
             if (a.hurtTimer > 0) a.hurtTimer = Math.max(0, a.hurtTimer - dt);
             if (a.checkTimer > 0) a.checkTimer = Math.max(0, a.checkTimer - dt);
+            if (a.stunTimer > 0 || a.hurtTimer > 0 || a.guardBrokenTimer > 0) {
+              a.specialComboQueue = [];
+              a.activeSpecialMove = null;
+            }
             if (a.dashTimer > 0) a.dashTimer = Math.max(0, a.dashTimer - dt);
             if (a.dashCooldown > 0) a.dashCooldown = Math.max(0, a.dashCooldown - dt);
             if (a.dashInvulnTimer > 0) a.dashInvulnTimer = Math.max(0, a.dashInvulnTimer - dt);
@@ -810,14 +961,27 @@
                 }
               }
               if (a.poseTimer <= 0) {
-                if (a.attackType && a.comboStep < 3) {
-                  a.comboWindowTimer = 0.36;
+                const foe = a === P ? E : P;
+                if (a.attackType === 'special' && Array.isArray(a.specialComboQueue) && a.specialComboQueue.length > 0 && a.stunTimer <= 0 && a.hurtTimer <= 0 && foe.hp > 0) {
+                  const nextPose = a.specialComboQueue.shift();
+                  a.specialComboHitIndex = Number(a.specialComboHitIndex || 0) + 1;
+                  const isFinalHit = a.specialComboQueue.length === 0;
+                  Sound8Bit.sfx('swing');
+                  startSpecialComboStep(a, nextPose, a.activeSpecialMove, false, isFinalHit);
                 } else {
-                  a.comboStep = 0;
+                  if (a.attackType && a.attackType !== 'special' && a.comboStep < 3) {
+                    a.comboWindowTimer = 0.36;
+                  } else {
+                    a.comboStep = 0;
+                  }
+                  a.attackType = null;
+                  a.attackPhase = null;
+                  a.activeSpecialMove = null;
+                  a.specialComboQueue = [];
+                  a.specialComboTotalHits = 1;
+                  a.specialComboHitIndex = 0;
+                  a.pose = 'idle';
                 }
-                a.attackType = null;
-                a.attackPhase = null;
-                a.pose = 'idle';
               }
             } else if (a.guardBrokenTimer > 0) {
               a.pose = 'guard_break';
@@ -854,13 +1018,17 @@
             }
           }
 
-          // Botão Especial touch
-          const specBtn = document.getElementById('btnSpecialTouch');
+          // Botão Especial touch e bandeja de combos especiais
+          const specBtn = btnSpecialTouchEl;
+          const canSpec = P.special >= 100;
           if (specBtn) {
-            const canSpec = P.special >= 100;
             specBtn.disabled = !canSpec;
             specBtn.classList.toggle('is-ready', canSpec);
           }
+          specialTrayButtons.forEach((pill, idx) => {
+            pill.classList.toggle('is-selected', idx === P.selectedSpecialIdx);
+            pill.classList.toggle('is-ready', canSpec);
+          });
 
           // IA do Lutador Fantasma (Tática: Esquiva, Defesa Real, Enrage e Combos de 3 Golpes)
           if (ai.enrageEnabled && !E.enraged && (E.hp / E.maxHp) <= 0.42 && E.hp > 0) {
@@ -1291,6 +1459,9 @@
       if (e.key === 'k' || e.key === 'K') fightInstance.triggerPlayerAction('kick');
       if (e.key === 'l' || e.key === 'L') fightInstance.triggerPlayerAction('knee');
       if (e.key === ' ') fightInstance.triggerPlayerAction('special');
+      if (/^[1-9]$/.test(e.key)) {
+        fightInstance.selectSpecial(parseInt(e.key, 10) - 1, true);
+      }
     });
 
     window.addEventListener('keyup', (e) => {

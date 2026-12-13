@@ -4684,11 +4684,12 @@ test('Arena 8-Bit PRO COMBATE: Conversão RPG -> Combate, Anti-Trapaça, CSP Sam
     const fighterB = mapRpgToFighterStats(normB);
     assert.equal(fighterA.avaliado_pelo_professor, true);
     assert.equal(fighterA.rank, 'B');
-    assert.deepEqual(fighterA.pilares, { inteligencia: 16, destreza: 14, agilidade: 18, forca: 12, vitalidade: 15 });
+    assert.deepEqual(fighterA.pilares_base, { inteligencia: 16, destreza: 14, agilidade: 18, forca: 12, vitalidade: 15 });
+    assert.deepEqual(fighterA.pilares, { inteligencia: 21, destreza: 19, agilidade: 23, forca: 17, vitalidade: 20 });
     assert.equal(fighterB.avaliado_pelo_professor, true);
     assert.equal(fighterB.rank, 'C');
     assert.notDeepEqual(fighterA.pilares, fighterB.pilares);
-    assert.ok(fighterB.combat_stats.damageMult > fighterA.combat_stats.damageMult);
+    assert.equal(fighterB.pilares.forca, fighterA.pilares.forca);
     assert.ok(fighterA.combat_stats.moveSpeedMult > fighterB.combat_stats.moveSpeedMult);
 
     const arenaRoutesSrc = fs.readFileSync(path.join(__dirname, '../routes/arena.js'), 'utf8');
@@ -4699,11 +4700,14 @@ test('Arena 8-Bit PRO COMBATE: Conversão RPG -> Combate, Anti-Trapaça, CSP Sam
         pilares: { inteligencia: 20, destreza: 20, agilidade: 20, forca: 20, vitalidade: 20 }
     });
     assert.equal(maxStats.avaliado_pelo_professor, true);
-    assert.equal(maxStats.combat_stats.maxHp, 135);
-    assert.equal(maxStats.combat_stats.damageMult, 1.3);
-    assert.equal(maxStats.combat_stats.moveSpeedMult, 1.3);
-    assert.equal(maxStats.combat_stats.parryWindowMs, 200);
-    assert.equal(maxStats.combat_stats.counterBonus, 0.35);
+    assert.equal(maxStats.rank, 'S');
+    assert.equal(maxStats.atributo_bonus_rank, 15);
+    assert.equal(maxStats.pilares.forca, 35);
+    assert.equal(maxStats.combat_stats.maxHp, 170);
+    assert.equal(maxStats.combat_stats.damageMult, 1.42);
+    assert.equal(maxStats.combat_stats.moveSpeedMult, 1.228);
+    assert.equal(maxStats.combat_stats.parryWindowMs, 173);
+    assert.equal(maxStats.combat_stats.counterBonus, 0.31);
     assert.ok(maxStats.combat_stats.maxHp > noviceStats.combat_stats.maxHp);
     assert.ok(maxStats.combat_stats.damageMult > noviceStats.combat_stats.damageMult);
 
@@ -4953,11 +4957,11 @@ test('Arena 8-Bit PRO COMBATE: Módulos Externos, Controles Ergonômicos e Reali
     // 1. HTML limpo sem scripts/estilos inline (permite CSP script-src 'self')
     assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), false, 'index.html não deve conter <script> inline');
     assert.equal(html.includes('<style>'), false, 'index.html não deve conter <style> inline');
-    assert.ok(html.includes('/arena-muay-thai/css/arena.css?v=2.0'));
+    assert.ok(html.includes('/arena-muay-thai/css/arena.css?v=2.1'));
     assert.ok(html.includes('/arena-muay-thai/js/sound.js?v=1.1'));
     assert.ok(html.includes('/arena-muay-thai/js/sprites.js?v=2.0'));
-    assert.ok(html.includes('/arena-muay-thai/js/engine.js?v=1.4'));
-    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=2.3'));
+    assert.ok(html.includes('/arena-muay-thai/js/engine.js?v=1.5'));
+    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=2.4'));
 
     assert.ok(html.includes('id="arenaTouchControls"'));
     assert.ok(html.includes('id="arenaAnalogBase"'));
@@ -7508,6 +7512,80 @@ test('Arena 8-Bit PRO COMBATE: Tela Pós-Luta Responsiva no Mobile (Retrato e Pa
     assert.ok(lobbyJs.includes('window.scrollTo(0, 0)'));
     assert.ok(engineJs.includes('ctx.fillText(bannerText, viewW / 2, by + 46, bw - 24)'));
     assert.ok(engineJs.includes('ctx.fillText(subBannerText, viewW / 2, by + 76, bw - 24)'));
+});
+
+test('Arena 8-Bit PRO COMBATE: Bônus de Atributos por Rank RPG (+5/tier), Graduação (+5/nível) e Combos Especiais por Graduação', () => {
+    const {
+        GRADUATION_SPECIAL_COMBOS,
+        getRpgRankAttributeBonus,
+        getGraduationAttributeBonus,
+        resolveGraduationSpecialCombos,
+        mapRpgToFighterStats,
+        computeFighterPower
+    } = require('../services/arenaCombatService');
+
+    // 1. Bônus por Rank RPG (+5 por tier acima de C)
+    assert.equal(getRpgRankAttributeBonus('D'), 0);
+    assert.equal(getRpgRankAttributeBonus('C'), 0);
+    assert.equal(getRpgRankAttributeBonus('B'), 5);
+    assert.equal(getRpgRankAttributeBonus('A'), 10);
+    assert.equal(getRpgRankAttributeBonus('S'), 15);
+
+    // 2. Bônus por Graduação (+5 por nível acima da inicial) e 1 Combo Especial extra por graduação
+    assert.equal(getGraduationAttributeBonus(1), 0);
+    assert.equal(getGraduationAttributeBonus(2), 5);
+    assert.equal(getGraduationAttributeBonus(4), 15);
+    assert.equal(getGraduationAttributeBonus(11), 50);
+
+    assert.equal(resolveGraduationSpecialCombos(1).length, 0);
+    assert.equal(resolveGraduationSpecialCombos(2).length, 1);
+    assert.equal(resolveGraduationSpecialCombos(4).length, 3);
+    assert.equal(resolveGraduationSpecialCombos(11).length, GRADUATION_SPECIAL_COMBOS.length);
+
+    // 3. Empilhamento Rank A (+10) + Graduação 4 (+15) = +25 em cada atributo + 3 combos especiais extras (4 especiais totais)
+    const basePillars = { forca: 16, agilidade: 16, destreza: 16, vitalidade: 16, inteligencia: 16 }; // total 80 => Rank A
+    const stacked = mapRpgToFighterStats({ is_rpg: true, pilares: basePillars, rank_combate: 'A' }, { graduacaoOrdem: 4 });
+    assert.equal(stacked.atributo_bonus_rank, 10);
+    assert.equal(stacked.atributo_bonus_graduacao, 15);
+    assert.deepEqual(stacked.pilares_base, basePillars);
+    assert.deepEqual(stacked.pilares, { forca: 41, agilidade: 41, destreza: 41, vitalidade: 41, inteligencia: 41 });
+    assert.equal(stacked.bonus_evolucao.ranking_rpg.atributos_bonus, 10);
+    assert.equal(stacked.bonus_evolucao.graduacao.atributos_bonus, 15);
+    assert.equal(stacked.bonus_evolucao.graduacao.combos_extras, 3);
+    assert.equal(stacked.combos_especiais_graduacao.length, 3);
+    assert.equal(stacked.especiais_disponiveis.length, 4);
+
+    // 4. Limites seguros de jogabilidade no topo máximo (Rank S + Graduação 11 => pilares base 20 + 15 + 50 = 85)
+    const apex = mapRpgToFighterStats(
+        { is_rpg: true, pilares: { forca: 20, agilidade: 20, destreza: 20, vitalidade: 20, inteligencia: 20 }, rank_combate: 'S' },
+        { graduacaoOrdem: 11 }
+    );
+    assert.equal(apex.pilares.forca, 85);
+    assert.equal(apex.especiais_disponiveis.length, 11);
+    assert.ok(apex.combat_stats.cooldownScale >= 0.62);
+    assert.ok(apex.combat_stats.moveSpeedMult <= 1.55);
+    assert.ok(apex.combat_stats.critChance <= 0.45);
+    assert.ok(apex.combat_stats.parryWindowMs <= 280);
+    assert.ok(computeFighterPower({ ...apex, prajied_ordem: 11 }) > computeFighterPower({ ...stacked, prajied_ordem: 4 }));
+
+    // 5. Contratos Frontend & CSP (bandeja de especiais e multi-hit na engine)
+    const arenaDir = path.join(__dirname, '../public/arena-muay-thai');
+    const html = fs.readFileSync(path.join(arenaDir, 'index.html'), 'utf8');
+    const css = fs.readFileSync(path.join(arenaDir, 'css/arena.css'), 'utf8');
+    const engineJs = fs.readFileSync(path.join(arenaDir, 'js/engine.js'), 'utf8');
+    const lobbyJs = fs.readFileSync(path.join(arenaDir, 'js/lobby.js'), 'utf8');
+
+    assert.ok(html.includes('id="arenaSpecialTray"'));
+    assert.ok(css.includes('.arena-special-tray'));
+    assert.ok(css.includes('.special-combo-pill'));
+    assert.ok(engineJs.includes('specialComboQueue'));
+    assert.ok(engineJs.includes('startSpecialComboStep'));
+    assert.ok(engineJs.includes('selectSpecial'));
+    assert.ok(lobbyJs.includes('combos_especiais_graduacao'));
+    assert.ok(lobbyJs.includes('ranking_rpg'));
+    assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), false);
+    assert.equal(html.includes('<style>'), false);
+    assert.equal(/\son(error|click)\s*=/i.test(html) || /\son(error|click)\s*=/i.test(lobbyJs), false);
 });
 
 test.after(async () => {

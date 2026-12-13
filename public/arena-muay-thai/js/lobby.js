@@ -447,9 +447,11 @@
   ];
 
   function renderPillarBars(pilares) {
+    const maxVal = Math.max(20, ...PILLAR_UI.map(p => Number(pilares?.[p.key] ?? 1)));
+    const barCap = Math.ceil(maxVal / 10) * 10;
     return PILLAR_UI.map(p => {
       const val = Number(pilares?.[p.key] ?? 1);
-      const pct = Math.min(100, Math.round((val / 20) * 100));
+      const pct = Math.min(100, Math.round((val / barCap) * 100));
       return `
         <div class="stat-bar-row">
           <span class="stat-sigla" style="color:${p.cor}">${p.sigla}</span>
@@ -513,8 +515,12 @@
       rankTagEl.textContent = `RANK ${p.rank}`;
       rankTagEl.title = p.rank_titulo || `Rank ${p.rank}`;
     }
-    document.getElementById('playerArchetypeBox').innerHTML = `Arquétipo: <strong style="color:${escapeHtml(p.arquetipo?.cor || '#38bdf8')}">${escapeHtml(p.arquetipo?.titulo || 'Equilibrado')}</strong>`;
-    document.getElementById('playerSpecialBox').innerHTML = `Especial: <strong style="color:${escapeHtml(p.especial_assinatura?.cor || '#ffe34d')}">${escapeHtml(p.especial_assinatura?.nome || 'Golpe do Tigre')}</strong>`;
+    document.getElementById('playerArchetypeBox').innerHTML = `Arquétipo: <strong style="color:${sanitizeColor(p.arquetipo?.cor, '#38bdf8')}">${escapeHtml(p.arquetipo?.titulo || 'Equilibrado')}</strong>`;
+    const extraCombos = Array.isArray(p.combos_especiais_graduacao) ? p.combos_especiais_graduacao : [];
+    const combosHtml = extraCombos.length > 0
+      ? `<div class="special-combos-list">${extraCombos.map(c => `<span class="special-combo-chip" style="border-color:${sanitizeColor(c.cor, '#f5b800')};" title="${escapeHtml(c.sequencia_label || c.descricao || '')}">🔥 ${escapeHtml(c.nome)} (${Array.isArray(c.hits) ? c.hits.length : 3}x)</span>`).join('')}</div>`
+      : `<div style="font-size:10.5px;color:#94a3b8;margin:2px 0 6px 0;">Suba de graduação para liberar Combos Especiais extras na luta!</div>`;
+    document.getElementById('playerSpecialBox').innerHTML = `Especial: <strong style="color:${sanitizeColor(p.especial_assinatura?.cor, '#ffe34d')}">${escapeHtml(p.especial_assinatura?.nome || 'Golpe do Tigre')}</strong>${combosHtml}`;
     document.getElementById('playerRitmoBox').innerHTML = p.em_ritmo_treino
       ? `<span class="ritmo-badge">${escapeHtml(p.bonus_ritmo_label || '🔥 Em Ritmo de Treino (+5% Fôlego)')}</span>`
       : `<span style="font-size:11px;color:#94a3b8;">Treine presencialmente (check-in nos últimos 2 dias) para ganhar +5% fôlego!</span>`;
@@ -531,12 +537,17 @@
     const evoBox = document.getElementById('playerEvolutionBonuses');
     if (evoBox) {
       const be = p.bonus_evolucao || {};
+      const rk = be.ranking_rpg || {};
       const grad = be.graduacao || {};
       const pres = be.presenca || {};
       const mis = be.missoes || {};
+      const rkBonus = Number(rk.atributos_bonus ?? p.atributo_bonus_rank ?? 0);
+      const gradAttr = Number(grad.atributos_bonus ?? p.atributo_bonus_graduacao ?? 0);
+      const gradCombos = Number(grad.combos_extras ?? extraCombos.length ?? 0);
       evoBox.innerHTML = `
         <strong style="color:#ffe34d;display:block;margin-bottom:4px;">🚀 Vantagens Reais Ativas</strong>
-        <div>🥋 Graduação: <strong>+${Number(grad.hp_bonus || 0)} HP</strong> • <strong>+${Number(grad.dano_bonus_pct || 0)}% dano</strong> • <strong>+${Number(grad.parry_bonus_ms || 0)}ms Parry</strong></div>
+        <div>🏅 Rank RPG (${escapeHtml(rk.rank || p.rank || 'D')}): <strong>+${rkBonus} em cada atributo</strong></div>
+        <div>🥋 Graduação: <strong>+${gradAttr} por atributo</strong> • <strong>+${gradCombos} combo(s) especial(is)</strong> • +${Number(grad.hp_bonus || 0)} HP / +${Number(grad.dano_bonus_pct || 0)}% dano / +${Number(grad.parry_bonus_ms || 0)}ms Parry</div>
         <div>🔥 Presença (30d: ${Number(pres.checkins_30d || 0)}): <strong>+${Number(pres.stamina_bonus || 0)} Fôlego Máx.</strong>${pres.em_ritmo_treino ? ' • <strong>+5% regen</strong>' : ''}</div>
         <div>🎯 Tarefas Desafio (${Number(mis.concluidas || 0)}): <strong>+${Number(mis.especial_bonus_pct || 0)}% Especial</strong> • <strong>+${Number(mis.crit_bonus_pct || 0)}% Crítico</strong></div>
         <div style="margin-top:5px;"><a href="${escapeHtml(buildGuideUrl('evolucao'))}" style="color:#38bdf8;font-weight:800;text-decoration:none;">Ver como evoluir mais rápido →</a></div>
@@ -1080,12 +1091,14 @@
     document.getElementById('vsPlayerName').textContent = `${player.is_belt_holder ? '👑 ' : ''}${player.nome_curto}${player.em_ritmo_treino ? ' 🔥' : ''}`;
     const pTitleEl = document.getElementById('vsPlayerTitle');
     if (pTitleEl) pTitleEl.textContent = player.titulo_arena_label ? `🏅 ${player.titulo_arena_label}` : '';
-    document.getElementById('vsPlayerMeta').textContent = `${player.prajied_nome} • Rank ${player.rank} • ${player.especial_assinatura?.nome || 'Especial'}`;
+    const pExtras = Array.isArray(player.combos_especiais_graduacao) ? player.combos_especiais_graduacao.length : 0;
+    const oExtras = Array.isArray(opponent.combos_especiais_graduacao) ? opponent.combos_especiais_graduacao.length : 0;
+    document.getElementById('vsPlayerMeta').textContent = `${player.prajied_nome} • Rank ${player.rank} • ${player.especial_assinatura?.nome || 'Especial'}${pExtras > 0 ? ` (+${pExtras} combo${pExtras > 1 ? 's' : ''})` : ''}`;
 
     document.getElementById('vsOpponentName').textContent = `${opponent.is_belt_holder ? '👑 ' : ''}${opponent.nome_curto}${opponent.is_boss_semanal ? ' 👑' : (opponent.em_ritmo_treino ? ' 🔥' : '')}`;
     const oTitleEl = document.getElementById('vsOpponentTitle');
     if (oTitleEl) oTitleEl.textContent = opponent.titulo_arena_label ? `🏅 ${opponent.titulo_arena_label}` : '';
-    document.getElementById('vsOpponentMeta').textContent = `${opponent.prajied_nome} • IA: ${ai_profile.estilo_label}${ai_profile.dna_label ? ` (${ai_profile.dna_label})` : ''}`;
+    document.getElementById('vsOpponentMeta').textContent = `${opponent.prajied_nome} • IA: ${ai_profile.estilo_label}${ai_profile.dna_label ? ` (${ai_profile.dna_label})` : ''}${oExtras > 0 ? ` • +${oExtras} combo${oExtras > 1 ? 's' : ''}` : ''}`;
 
     const vc1 = document.getElementById('vsPlayerCanvas');
     if (vc1) {
@@ -1115,15 +1128,20 @@
       });
     }
 
+    const vsMaxRaw = Math.max(
+      20,
+      ...PILLAR_UI.flatMap(p => [Number(player.pilares[p.key] || 0), Number(opponent.pilares[p.key] || 0)])
+    );
+    const vsCap = Math.ceil(vsMaxRaw / 10) * 10;
     document.getElementById('vsCompareList').innerHTML = PILLAR_UI.map(p => {
       const pv = Number(player.pilares[p.key] || 0);
       const ov = Number(opponent.pilares[p.key] || 0);
       return `
         <div class="vs-compare-row">
           <span style="text-align:right;color:${pv >= ov ? '#4ade80' : '#cbd5e1'}">${pv.toFixed(1)}</span>
-          <div class="stat-track"><div class="stat-fill" style="width:${(pv/20)*100}%;background:${p.cor};float:right;"></div></div>
+          <div class="stat-track"><div class="stat-fill" style="width:${Math.min(100, (pv/vsCap)*100)}%;background:${p.cor};float:right;"></div></div>
           <span style="text-align:center;color:${p.cor}">${p.sigla}</span>
-          <div class="stat-track"><div class="stat-fill" style="width:${(ov/20)*100}%;background:${p.cor};"></div></div>
+          <div class="stat-track"><div class="stat-fill" style="width:${Math.min(100, (ov/vsCap)*100)}%;background:${p.cor};"></div></div>
           <span style="color:${ov >= pv ? '#fca5a5' : '#cbd5e1'}">${ov.toFixed(1)}</span>
         </div>
       `;
