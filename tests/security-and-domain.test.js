@@ -4957,11 +4957,11 @@ test('Arena 8-Bit PRO COMBATE: Módulos Externos, Controles Ergonômicos e Reali
     // 1. HTML limpo sem scripts/estilos inline (permite CSP script-src 'self')
     assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), false, 'index.html não deve conter <script> inline');
     assert.equal(html.includes('<style>'), false, 'index.html não deve conter <style> inline');
-    assert.ok(html.includes('/arena-muay-thai/css/arena.css?v=2.1'));
+    assert.ok(html.includes('/arena-muay-thai/css/arena.css?v=2.2'));
     assert.ok(html.includes('/arena-muay-thai/js/sound.js?v=1.1'));
     assert.ok(html.includes('/arena-muay-thai/js/sprites.js?v=2.0'));
-    assert.ok(html.includes('/arena-muay-thai/js/engine.js?v=1.5'));
-    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=2.4'));
+    assert.ok(html.includes('/arena-muay-thai/js/engine.js?v=1.6'));
+    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=2.5'));
 
     assert.ok(html.includes('id="arenaTouchControls"'));
     assert.ok(html.includes('id="arenaAnalogBase"'));
@@ -7586,6 +7586,45 @@ test('Arena 8-Bit PRO COMBATE: Bônus de Atributos por Rank RPG (+5/tier), Gradu
     assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), false);
     assert.equal(html.includes('<style>'), false);
     assert.equal(/\son(error|click)\s*=/i.test(html) || /\son(error|click)\s*=/i.test(lobbyJs), false);
+});
+
+test('Arena 8-Bit PRO COMBATE: Área de Treino na Academia (Saco de Pancadas, Golpes, Combos e Especiais)', () => {
+    const arenaDir = path.join(__dirname, '../public/arena-muay-thai');
+    const html = fs.readFileSync(path.join(arenaDir, 'index.html'), 'utf8');
+    const css = fs.readFileSync(path.join(arenaDir, 'css/arena.css'), 'utf8');
+    const engineJs = fs.readFileSync(path.join(arenaDir, 'js/engine.js'), 'utf8');
+    const lobbyJs = fs.readFileSync(path.join(arenaDir, 'js/lobby.js'), 'utf8');
+
+    assert.ok(html.includes('id="trainingBagBanner"'));
+    assert.ok(html.includes('id="btnStartBagTraining"'));
+    assert.ok(html.includes('id="arenaTrainingBar"'));
+    assert.ok(html.includes('id="btnTrainingFillSpecial"'));
+    assert.ok(html.includes('id="btnTrainingAutoSpec"'));
+    assert.ok(html.includes('id="btnTrainingMovesToggle"'));
+    assert.ok(html.includes('id="arenaTrainingMovesPanel"'));
+    assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), false);
+    assert.equal(html.includes('<style>'), false);
+    assert.equal(/\son(error|click)\s*=/i.test(html) || /\son(error|click)\s*=/i.test(lobbyJs) || /\son(error|click)\s*=/i.test(engineJs), false);
+
+    assert.ok(css.includes('.training-banner'));
+    assert.ok(css.includes('.arena-training-bar'));
+    assert.ok(css.includes('.arena-training-moves-panel'));
+
+    assert.ok(engineJs.includes('isTrainingMode'));
+    assert.ok(engineJs.includes('drawGymStage'));
+    assert.ok(engineJs.includes('drawHeavyPunchingBag'));
+    assert.ok(engineJs.includes('ACADEMIA PRO COMBATE'));
+    assert.ok(engineJs.includes('bagState'));
+    assert.ok(engineJs.includes('trainingStats'));
+    assert.ok(engineJs.includes('autoFillSpecial'));
+
+    assert.ok(lobbyJs.includes('startBagTraining'));
+    assert.ok(lobbyJs.includes('btnStartBagTraining'));
+    assert.ok(lobbyJs.includes('is_training: true'));
+
+    for (const [name, src] of [['engine.js', engineJs], ['lobby.js', lobbyJs]]) {
+        assert.doesNotThrow(() => new Function(src), `Módulo ${name} deve compilar sem erros de sintaxe`);
+    }
 });
 
 test.after(async () => {

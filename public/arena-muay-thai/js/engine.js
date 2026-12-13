@@ -74,6 +74,173 @@
     };
   }
 
+  function drawGymStage(ctx, WORLD_FLOOR_Y, animT, flashTimer) {
+    // Parede de tijolos escuros da Academia PRO COMBATE
+    ctx.fillStyle = '#12151f';
+    ctx.fillRect(-200, -40, 1360, WORLD_FLOOR_Y + 45);
+    ctx.fillStyle = '#191e2c';
+    for (let row = 0; row < 12; row++) {
+      const by = 92 + row * 28;
+      const shift = (row % 2) * 26;
+      for (let bx = -180 + shift; bx <= 1120; bx += 52) {
+        ctx.fillRect(bx, by, 46, 22);
+      }
+    }
+
+    // Viga de aço do teto (onde ficam pendurados os sacos e lâmpadas)
+    ctx.fillStyle = '#090b10';
+    ctx.fillRect(-200, 74, 1360, 26);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(-200, 96, 1360, 6);
+
+    // Luminárias de teto com fachos de luz sobre a área de treino
+    [220, 480, 740].forEach((lx) => {
+      const glowAlpha = flashTimer > 0 ? 0.16 : 0.08;
+      ctx.fillStyle = `rgba(253, 224, 71, ${glowAlpha})`;
+      ctx.beginPath();
+      ctx.moveTo(lx - 18, 108);
+      ctx.lineTo(lx - 135, WORLD_FLOOR_Y);
+      ctx.lineTo(lx + 135, WORLD_FLOOR_Y);
+      ctx.lineTo(lx + 18, 108);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(lx - 22, 98, 44, 10);
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(lx - 14, 106, 28, 4);
+    });
+
+    // Espelho grande de treino na parede esquerda + suporte de luvas
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(70, 165, 190, 175);
+    ctx.fillStyle = '#0b1324';
+    ctx.fillRect(78, 173, 174, 159);
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.12)';
+    ctx.beginPath();
+    ctx.moveTo(92, 330);
+    ctx.lineTo(140, 175);
+    ctx.lineTo(175, 175);
+    ctx.lineTo(128, 330);
+    ctx.closePath();
+    ctx.fill();
+
+    // Suporte com luvas e faixas penduradas
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(285, 250, 78, 10);
+    ['#e62429', '#38bdf8', '#f5b800'].forEach((col, i) => {
+      ctx.fillStyle = col;
+      ctx.fillRect(294 + i * 22, 260, 14, 18);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(296 + i * 22, 274, 10, 4);
+    });
+
+    // Banner central da Academia PRO COMBATE + bandeira estilizada do Muay Thai
+    ctx.fillStyle = '#090b10';
+    ctx.fillRect(350, 134, 260, 62);
+    ctx.strokeStyle = '#e62429';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(350, 134, 260, 62);
+    ctx.font = 'bold 24px VT323, monospace';
+    ctx.fillStyle = '#f5b800';
+    ctx.textAlign = 'center';
+    ctx.fillText('ACADEMIA PRO COMBATE', 480, 162);
+    ctx.font = 'bold 17px VT323, monospace';
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText('MUAY THAI • TREINO DE SACO', 480, 184);
+
+    // Sacos de fundo em silhueta na lateral direita para compor a academia
+    [765, 845].forEach((bx, idx) => {
+      const sway = Math.sin(animT * 1.4 + idx) * 2;
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(bx - 2, 102, 4, 52);
+      ctx.fillStyle = idx === 0 ? '#1f2433' : '#261820';
+      ctx.fillRect(bx - 18 + sway, 154, 36, 136);
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      ctx.fillRect(bx - 12 + sway, 162, 6, 118);
+    });
+
+    // Tatame quadriculado EVA da Academia (preto/cinza/vermelho)
+    ctx.fillStyle = '#181c28';
+    ctx.fillRect(-200, WORLD_FLOOR_Y, 1360, 560);
+    for (let tx = -160; tx <= 1080; tx += 80) {
+      ctx.fillStyle = (Math.abs(Math.floor(tx / 80)) % 2 === 0) ? '#261217' : '#1b2232';
+      ctx.fillRect(tx, WORLD_FLOOR_Y, 78, 42);
+    }
+    ctx.fillStyle = '#e62429';
+    ctx.fillRect(-200, WORLD_FLOOR_Y, 1360, 6);
+    ctx.font = 'bold 24px VT323, monospace';
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.28)';
+    ctx.textAlign = 'center';
+    ctx.fillText('ÁREA DE TREINO • SACO DE PANCADAS', 480, WORLD_FLOOR_Y + 72);
+  }
+
+  function drawHeavyPunchingBag(ctx, bagState, WORLD_FLOOR_Y) {
+    const anchorX = bagState.x;
+    const pivotY = bagState.pivotY;
+    const bagTopOffset = 78;
+    const bagH = 198;
+    const bagW = 66 + Math.round(bagState.squish * 6);
+    const swayEndX = anchorX + Math.sin(bagState.angle) * (bagTopOffset + bagH * 0.55);
+
+    // Sombra no tatame acompanha o pêndulo do saco
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+    ctx.fillRect(Math.round(swayEndX - 34), WORLD_FLOOR_Y - 4, 68, 10);
+
+    // Suporte fixo na viga do teto
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(anchorX - 14, pivotY - 14, 28, 14);
+    ctx.fillStyle = '#f5b800';
+    ctx.fillRect(anchorX - 5, pivotY - 4, 10, 8);
+
+    ctx.save();
+    ctx.translate(anchorX, pivotY);
+    ctx.rotate(bagState.angle);
+
+    // Correntes de aço em 3 pontos
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(0, 0); ctx.lineTo(-20, bagTopOffset);
+    ctx.moveTo(0, 0); ctx.lineTo(0, bagTopOffset);
+    ctx.moveTo(0, 0); ctx.lineTo(20, bagTopOffset);
+    ctx.stroke();
+
+    // Corpo do saco pesado de couro pixelado
+    const bx = -Math.round(bagW / 2);
+    const by = bagTopOffset;
+    const isFlash = bagState.flashTimer > 0;
+    ctx.fillStyle = '#090b10';
+    ctx.fillRect(bx - 3, by - 3, bagW + 6, bagH + 6);
+    ctx.fillStyle = isFlash ? '#fde047' : '#181a24';
+    ctx.fillRect(bx, by, bagW, bagH);
+
+    if (!isFlash) {
+      // Faixa vermelha + dourada PRO COMBATE no centro do saco
+      ctx.fillStyle = '#991b1b';
+      ctx.fillRect(bx, by + 18, bagW, 32);
+      ctx.fillStyle = '#e62429';
+      ctx.fillRect(bx + 4, by + 22, bagW - 8, 22);
+      ctx.fillStyle = '#f5b800';
+      ctx.fillRect(bx, by + 50, bagW, 4);
+      // Sombreamento lateral e brilho do couro
+      ctx.fillStyle = 'rgba(0,0,0,0.34)';
+      ctx.fillRect(bx + bagW - 14, by, 14, bagH);
+      ctx.fillStyle = 'rgba(255,255,255,0.14)';
+      ctx.fillRect(bx + 6, by + 6, 8, bagH - 12);
+      // Costuras e alvo de impacto central
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(-10, by + 94, 20, 4);
+      ctx.fillRect(-4, by + 88, 8, 16);
+      ctx.font = 'bold 20px VT323, monospace';
+      ctx.fillStyle = '#f5b800';
+      ctx.textAlign = 'center';
+      ctx.fillText('PRO', 0, by + 40);
+    }
+
+    ctx.restore();
+  }
+
   function createController({ showScreen, onMatchComplete }) {
     const inputState = { left: false, right: false, guard: false };
     const arenaAnalog = {
@@ -98,6 +265,11 @@
     const fightScreenEl = document.getElementById('screen-fight');
     const arenaSpecialTrayEl = document.getElementById('arenaSpecialTray');
     const btnSpecialTouchEl = document.getElementById('btnSpecialTouch');
+    const arenaTrainingBarEl = document.getElementById('arenaTrainingBar');
+    const btnTrainingFillSpecialEl = document.getElementById('btnTrainingFillSpecial');
+    const btnTrainingAutoSpecEl = document.getElementById('btnTrainingAutoSpec');
+    const btnTrainingMovesToggleEl = document.getElementById('btnTrainingMovesToggle');
+    const arenaTrainingMovesPanelEl = document.getElementById('arenaTrainingMovesPanel');
 
     function updateArenaAnalogVisual(nx, ny, maxTravel) {
       if (arenaAnalogKnob) {
@@ -136,6 +308,11 @@
       if (btnSpecialTouchEl) {
         const smallEl = btnSpecialTouchEl.querySelector('small');
         if (smallEl) smallEl.textContent = '[Esp]';
+      }
+      if (arenaTrainingBarEl) arenaTrainingBarEl.style.display = 'none';
+      if (arenaTrainingMovesPanelEl) {
+        arenaTrainingMovesPanelEl.style.display = 'none';
+        arenaTrainingMovesPanelEl.textContent = '';
       }
     }
 
@@ -199,16 +376,120 @@
       window.addEventListener('resize', syncCanvasResolution);
       window.addEventListener('orientationchange', syncCanvasResolution);
 
-      const cleanupFightListeners = () => {
-        window.removeEventListener('resize', syncCanvasResolution);
-        window.removeEventListener('orientationchange', syncCanvasResolution);
-      };
-
-      const P = makeFighterActor(activeMatch.player, 'player', 250);
+      const isTrainingMode = Boolean(activeMatch.is_training);
+      const P = makeFighterActor(activeMatch.player, 'player', isTrainingMode ? 380 : 250);
       if (typeof activeMatch.startHpRatio === 'number' && activeMatch.startHpRatio > 0 && activeMatch.startHpRatio <= 1) {
         P.hp = Math.max(10, Math.round(P.maxHp * activeMatch.startHpRatio));
       }
-      const E = makeFighterActor(activeMatch.opponent, 'enemy', 710);
+      const E = makeFighterActor(activeMatch.opponent, 'enemy', isTrainingMode ? 620 : 710);
+      const bagState = {
+        x: 620,
+        pivotY: 98,
+        angle: 0,
+        angularVel: 0,
+        squish: 0,
+        flashTimer: 0
+      };
+      const trainingStats = {
+        currentHits: 0,
+        maxHits: 0,
+        comboDamage: 0,
+        totalDamage: 0,
+        lastMove: 'PRONTO',
+        hitResetTimer: 0,
+        elapsedSec: 0,
+        autoFillSpecial: true,
+        autoFillTimer: 0
+      };
+      if (isTrainingMode) {
+        P.special = 100;
+      }
+
+      const renderTrainingMovesList = () => {
+        if (!arenaTrainingMovesPanelEl) return;
+        arenaTrainingMovesPanelEl.textContent = '';
+        const addHeading = (txt) => {
+          const h = document.createElement('div');
+          h.className = 'training-moves-heading';
+          h.textContent = txt;
+          arenaTrainingMovesPanelEl.appendChild(h);
+        };
+        const addRow = (name, keys) => {
+          const row = document.createElement('div');
+          row.className = 'training-move-row';
+          const n = document.createElement('span');
+          n.className = 'training-move-name';
+          n.textContent = name;
+          const k = document.createElement('span');
+          k.className = 'training-move-keys';
+          k.textContent = keys;
+          row.appendChild(n);
+          row.appendChild(k);
+          arenaTrainingMovesPanelEl.appendChild(row);
+        };
+        addHeading('🥊 GOLPES & COMBO BASE');
+        addRow('Jab (Soco Rápido)', 'J / SOCO');
+        addRow('Direto (Sequência)', 'J → J');
+        addRow('Cotovelada Curta', 'PERTO + J');
+        addRow('Chute Circular', 'K / CHUTE');
+        addRow('Teep (Frontal)', '◀ + K');
+        addRow('Chute Alto (Cabeça)', '▶ + K');
+        addRow('Joelhada Pesada', 'L / JOELHO');
+        addRow('Combo 1-2-Chute', 'J → J → K');
+        addRow('Esquiva / Pular / Guarda', '2x ◀/▶ • ▲ • ▼');
+        addHeading('🔥 SEUS ESPECIAIS DESBLOQUEADOS');
+        P.specials.forEach((sp, idx) => {
+          const seq = sp.sequencia_label ? ` (${sp.sequencia_label})` : '';
+          addRow(`${sp.nome || 'Especial'}${seq}`, `TECLA ${idx + 1} / ESP`);
+        });
+      };
+
+      const onFillSpecialClick = () => {
+        if (!isTrainingMode) return;
+        Sound8Bit.init();
+        P.special = 100;
+        Sound8Bit.sfx('parry');
+        addFloat(P.x, P.y - 145, 'ESPECIAL 100%!', '#ffe34d');
+      };
+      const onToggleAutoSpec = () => {
+        if (!isTrainingMode || !btnTrainingAutoSpecEl) return;
+        trainingStats.autoFillSpecial = !trainingStats.autoFillSpecial;
+        btnTrainingAutoSpecEl.textContent = trainingStats.autoFillSpecial ? '♻️ Esp. Infinito: ON' : '♻️ Esp. Infinito: OFF';
+        btnTrainingAutoSpecEl.classList.toggle('is-active', trainingStats.autoFillSpecial);
+        if (trainingStats.autoFillSpecial && P.special < 100) {
+          P.special = 100;
+        }
+      };
+      const onToggleMovesPanel = () => {
+        if (!isTrainingMode || !arenaTrainingMovesPanelEl) return;
+        const show = arenaTrainingMovesPanelEl.style.display === 'none';
+        arenaTrainingMovesPanelEl.style.display = show ? 'block' : 'none';
+      };
+
+      if (arenaTrainingBarEl) {
+        if (isTrainingMode) {
+          arenaTrainingBarEl.style.display = 'flex';
+          if (btnTrainingAutoSpecEl) {
+            btnTrainingAutoSpecEl.textContent = '♻️ Esp. Infinito: ON';
+            btnTrainingAutoSpecEl.classList.add('is-active');
+          }
+          renderTrainingMovesList();
+          btnTrainingFillSpecialEl?.addEventListener('click', onFillSpecialClick);
+          btnTrainingAutoSpecEl?.addEventListener('click', onToggleAutoSpec);
+          btnTrainingMovesToggleEl?.addEventListener('click', onToggleMovesPanel);
+        } else {
+          arenaTrainingBarEl.style.display = 'none';
+        }
+      }
+      if (arenaTrainingMovesPanelEl) arenaTrainingMovesPanelEl.style.display = 'none';
+
+      const cleanupFightListeners = () => {
+        window.removeEventListener('resize', syncCanvasResolution);
+        window.removeEventListener('orientationchange', syncCanvasResolution);
+        btnTrainingFillSpecialEl?.removeEventListener('click', onFillSpecialClick);
+        btnTrainingAutoSpecEl?.removeEventListener('click', onToggleAutoSpec);
+        btnTrainingMovesToggleEl?.removeEventListener('click', onToggleMovesPanel);
+      };
       const specialTrayButtons = [];
 
       const syncSelectedSpecialLabel = () => {
@@ -270,11 +551,15 @@
       let roundNum = 1;
       let roundTimer = 60;
       let statePhase = 'intro'; // intro | fight | round_over | match_over
-      let phaseTimer = 1.2;
-      let bannerText = isTowerMode
-        ? (towerTierLabel ? `TORRE ${towerFloor}/5 — ${towerTierLabel.toUpperCase()}!` : `TORRE ANDAR ${towerFloor}/5 — LUTE!`)
-        : 'ROUND 1 — LUTE!';
-      let subBannerText = isTowerMode && roundsToWin >= 2 ? 'Melhor de 3 rounds!' : '';
+      let phaseTimer = isTrainingMode ? 0.75 : 1.2;
+      let bannerText = isTrainingMode
+        ? 'ACADEMIA — TREINO LIVRE!'
+        : (isTowerMode
+          ? (towerTierLabel ? `TORRE ${towerFloor}/5 — ${towerTierLabel.toUpperCase()}!` : `TORRE ANDAR ${towerFloor}/5 — LUTE!`)
+          : 'ROUND 1 — LUTE!');
+      let subBannerText = isTrainingMode
+        ? 'Pratique golpes, combos e especiais no saco de pancadas!'
+        : (isTowerMode && roundsToWin >= 2 ? 'Melhor de 3 rounds!' : '');
       let aiDecisionCooldown = 0.25;
       let hitstopTimer = 0;
       let shakeTime = 0;
@@ -418,7 +703,7 @@
 
         const opponent = actor === P ? E : P;
         const dist = Math.abs(actor.x - opponent.x);
-        if (requestedType === 'knee' && dist <= 62 && opponent.y >= WORLD_FLOOR_Y && opponent.stunTimer <= 0 && !opponent.attackType && actor.stamina >= 18) {
+        if (!isTrainingMode && requestedType === 'knee' && dist <= 62 && opponent.y >= WORLD_FLOOR_Y && opponent.stunTimer <= 0 && !opponent.attackType && actor.stamina >= 18) {
           actor.stamina -= 18;
           startClinch(actor, opponent);
           return true;
@@ -711,6 +996,37 @@
         }
 
         const finalDmg = Math.max(1, Math.round(dmg));
+        if (isTrainingMode && defender === E) {
+          E.hp = E.maxHp;
+          const kickImpulse = (def.knockback || 180) / 145;
+          const stepFactor = (isMultiHitSpecial && !isFinalSpecialHit) ? 0.45 : 1.0;
+          bagState.angularVel = Math.max(-4.5, Math.min(4.5, bagState.angularVel + attacker.dir * kickImpulse * stepFactor * 1.45));
+          bagState.squish = 1.0;
+          bagState.flashTimer = 0.10;
+          trainingStats.currentHits++;
+          if (trainingStats.currentHits > trainingStats.maxHits) trainingStats.maxHits = trainingStats.currentHits;
+          trainingStats.comboDamage += finalDmg;
+          trainingStats.totalDamage += finalDmg;
+          trainingStats.hitResetTimer = 1.8;
+          trainingStats.lastMove = atkType === 'special'
+            ? String(activeSpecial?.nome || def.label || 'ESPECIAL')
+            : def.label;
+          if (atkType !== 'special') {
+            attacker.special = Math.min(100, attacker.special + 18 * atkStats.specialChargeMult);
+          }
+          hitstopTimer = Math.max(hitstopTimer, (def.hitstop || 0.045) * (isMultiHitSpecial && !isFinalSpecialHit ? 0.55 : 1.0));
+          triggerShake((def.shake || 5) * (isMultiHitSpecial && !isFinalSpecialHit ? 0.5 : 0.9), 0.14);
+          haptic(atkType === 'special' ? [35, 25, 55] : (['kick', 'high_kick', 'knee', 'teep'].includes(atkType) ? 35 : 15));
+          Sound8Bit.sfx(isCrit ? 'crit' : (ATTACK_DEFS[atkType] ? (atkType === 'high_kick' ? 'kick' : atkType) : 'hit'));
+          if (atkType === 'special') {
+            Sound8Bit.sfx('crowd');
+            crowdFlashTimer = 0.35;
+          }
+          addSparks(bagState.x - 16, bagState.pivotY + 150, isCrit || atkType === 'special' ? '#ffe34d' : '#f97316', isCrit ? 12 : 8);
+          addFloat(bagState.x - 10, bagState.pivotY + 95, `${trainingStats.currentHits} HIT! -${finalDmg}`, isCrit || atkType === 'special' ? '#ffe34d' : '#fca5a5');
+          return;
+        }
+
         defender.hp = Math.max(0, defender.hp - finalDmg);
         defender.hurtTimer = isCounterHit ? 0.30 : 0.18;
         defender.pose = 'hit';
@@ -853,10 +1169,41 @@
             resetRoundPositions();
           }
         } else if (statePhase === 'fight' && dt > 0) {
-          roundTimer = Math.max(0, roundTimer - dt);
+          if (isTrainingMode) {
+            trainingStats.elapsedSec += dt;
+            if (trainingStats.hitResetTimer > 0) {
+              trainingStats.hitResetTimer = Math.max(0, trainingStats.hitResetTimer - dt);
+              if (trainingStats.hitResetTimer <= 0) {
+                trainingStats.currentHits = 0;
+                trainingStats.comboDamage = 0;
+              }
+            }
+            if (bagState.flashTimer > 0) bagState.flashTimer = Math.max(0, bagState.flashTimer - dt);
+            if (bagState.squish > 0) bagState.squish = Math.max(0, bagState.squish - dt * 5.5);
+            const angularAcc = (-26 * bagState.angle) - (4.2 * bagState.angularVel);
+            bagState.angularVel += angularAcc * dt;
+            bagState.angle = Math.max(-0.62, Math.min(0.62, bagState.angle + bagState.angularVel * dt));
+
+            if (trainingStats.autoFillSpecial && P.special < 100 && !P.attackType && P.specialComboQueue.length === 0) {
+              trainingStats.autoFillTimer += dt;
+              if (trainingStats.autoFillTimer >= 1.1) {
+                P.special = 100;
+                trainingStats.autoFillTimer = 0;
+              }
+            } else {
+              trainingStats.autoFillTimer = 0;
+            }
+            P.hp = P.maxHp;
+            E.hp = E.maxHp;
+          } else {
+            roundTimer = Math.max(0, roundTimer - dt);
+          }
 
           // Atualiza face direction
-          if (P.x < E.x) { P.dir = 1; E.dir = -1; }
+          if (isTrainingMode) {
+            P.dir = 1;
+            E.dir = -1;
+          } else if (P.x < E.x) { P.dir = 1; E.dir = -1; }
           else { P.dir = -1; E.dir = 1; }
 
           // Mini-Clinch na curta distância
@@ -910,7 +1257,11 @@
             }
 
             if (a.pose !== 'guard' && !a.attackType) {
-              a.stamina = Math.min(a.maxStamina, a.stamina + a.profile.combat_stats.staminaRegen * dt);
+              const regenMult = isTrainingMode ? 2.5 : 1.0;
+              a.stamina = Math.min(a.maxStamina, a.stamina + a.profile.combat_stats.staminaRegen * regenMult * dt);
+            }
+            if (isTrainingMode && a === P) {
+              a.isExhausted = false;
             }
 
             // Fadiga realista (abaixo de 20% entra em Ofegante até recuperar 30%)
@@ -1030,8 +1381,8 @@
             pill.classList.toggle('is-ready', canSpec);
           });
 
-          // IA do Lutador Fantasma (Tática: Esquiva, Defesa Real, Enrage e Combos de 3 Golpes)
-          if (ai.enrageEnabled && !E.enraged && (E.hp / E.maxHp) <= 0.42 && E.hp > 0) {
+          // IA do Lutador Fantasma (Tática: Esquiva, Defesa Real, Enrage e Combos de 3 Golpes) — desativada no modo Treino
+          if (!isTrainingMode && ai.enrageEnabled && !E.enraged && (E.hp / E.maxHp) <= 0.42 && E.hp > 0) {
             E.enraged = true;
             E.special = Math.min(100, E.special + 40);
             E.profile.combat_stats.staminaRegen = Number((E.profile.combat_stats.staminaRegen * 1.18).toFixed(2));
@@ -1048,7 +1399,10 @@
             E.aiGuardEvaluatedAtk = null;
           }
 
-          if (!clinchState.active && E.telegraphTimer > 0) {
+          if (isTrainingMode) {
+            E.x = bagState.x;
+            E.y = WORLD_FLOOR_Y;
+          } else if (!clinchState.active && E.telegraphTimer > 0) {
             E.telegraphTimer -= dt;
             if (E.telegraphTimer <= 0 && E.queuedAiAction) {
               const act = E.queuedAiAction;
@@ -1135,24 +1489,29 @@
             E.x = Math.max(60, Math.min(900, E.x));
           }
 
-          // Colisão Corporal Sólida
-          const bodyDist = Math.abs(P.x - E.x);
-          if (bodyDist < MIN_BODY_DIST) {
-            const pushEach = (MIN_BODY_DIST - bodyDist) / 2;
-            const sign = P.x <= E.x ? -1 : 1;
-            P.x = Math.max(60, Math.min(900, P.x + sign * pushEach));
-            E.x = Math.max(60, Math.min(900, E.x - sign * pushEach));
-            const afterDist = Math.abs(P.x - E.x);
-            if (afterDist < MIN_BODY_DIST) {
-              if (P.x <= 61) E.x = Math.min(900, P.x + MIN_BODY_DIST);
-              else if (P.x >= 899) E.x = Math.max(60, P.x - MIN_BODY_DIST);
-              else if (E.x <= 61) P.x = Math.min(900, E.x + MIN_BODY_DIST);
-              else if (E.x >= 899) P.x = Math.max(60, E.x - MIN_BODY_DIST);
+          // Colisão Corporal Sólida (ou limite contra o Saco de Pancadas no Treino)
+          if (isTrainingMode) {
+            P.x = Math.max(80, Math.min(bagState.x - 56, P.x));
+            E.x = bagState.x;
+          } else {
+            const bodyDist = Math.abs(P.x - E.x);
+            if (bodyDist < MIN_BODY_DIST) {
+              const pushEach = (MIN_BODY_DIST - bodyDist) / 2;
+              const sign = P.x <= E.x ? -1 : 1;
+              P.x = Math.max(60, Math.min(900, P.x + sign * pushEach));
+              E.x = Math.max(60, Math.min(900, E.x - sign * pushEach));
+              const afterDist = Math.abs(P.x - E.x);
+              if (afterDist < MIN_BODY_DIST) {
+                if (P.x <= 61) E.x = Math.min(900, P.x + MIN_BODY_DIST);
+                else if (P.x >= 899) E.x = Math.max(60, P.x - MIN_BODY_DIST);
+                else if (E.x <= 61) P.x = Math.min(900, E.x + MIN_BODY_DIST);
+                else if (E.x >= 899) P.x = Math.max(60, E.x - MIN_BODY_DIST);
+              }
             }
           }
 
-          // Verifica fim do round (HP 0 ou tempo 0)
-          if (P.hp <= 0 || E.hp <= 0 || roundTimer <= 0) {
+          // Verifica fim do round (desativado no modo Treino)
+          if (!isTrainingMode && (P.hp <= 0 || E.hp <= 0 || roundTimer <= 0)) {
             statePhase = 'round_over';
             phaseTimer = 1.95;
             koSlowMoTimer = 0.55;
@@ -1237,39 +1596,44 @@
         const shakeX = shakeTime > 0 ? (Math.random() - 0.5) * shakeIntensity * 2 : 0;
         const shakeY = shakeTime > 0 ? (Math.random() - 0.5) * shakeIntensity * 1.5 : 0;
 
+        const animT = now / 1000;
         ctx.save();
         ctx.translate(viewW / 2 + shakeX, floorScreenY + shakeY);
         ctx.scale(smoothCamZoom, smoothCamZoom);
         ctx.translate(-smoothCamX, -WORLD_FLOOR_Y);
 
-        const crowdTime = now / 1000;
-        const crowdJumpFreq = crowdFlashTimer > 0 ? 18 : 3.5;
-        const crowdAmp = crowdFlashTimer > 0 ? 7 : 2;
-        for (let cx = -140; cx <= 1080; cx += 46) {
-          const bounce = Math.abs(Math.sin(crowdTime * crowdJumpFreq + cx * 0.05)) * crowdAmp;
-          ctx.fillStyle = crowdFlashTimer > 0 ? '#475569' : '#1e293b';
-          ctx.fillRect(cx, WORLD_FLOOR_Y - 115 - bounce, 24, 34);
-          ctx.fillStyle = stageId === 'lumpinee'
-            ? ((Math.abs(cx) % 92 === 0) ? '#facc15' : '#ec4899')
-            : ((Math.abs(cx) % 92 === 0) ? '#38bdf8' : '#f97316');
-          ctx.fillRect(cx + 5, WORLD_FLOOR_Y - 126 - bounce, 14, 11);
-        }
+        if (isTrainingMode || stageId === 'academia') {
+          drawGymStage(ctx, WORLD_FLOOR_Y, animT, crowdFlashTimer);
+        } else {
+          const crowdTime = now / 1000;
+          const crowdJumpFreq = crowdFlashTimer > 0 ? 18 : 3.5;
+          const crowdAmp = crowdFlashTimer > 0 ? 7 : 2;
+          for (let cx = -140; cx <= 1080; cx += 46) {
+            const bounce = Math.abs(Math.sin(crowdTime * crowdJumpFreq + cx * 0.05)) * crowdAmp;
+            ctx.fillStyle = crowdFlashTimer > 0 ? '#475569' : '#1e293b';
+            ctx.fillRect(cx, WORLD_FLOOR_Y - 115 - bounce, 24, 34);
+            ctx.fillStyle = stageId === 'lumpinee'
+              ? ((Math.abs(cx) % 92 === 0) ? '#facc15' : '#ec4899')
+              : ((Math.abs(cx) % 92 === 0) ? '#38bdf8' : '#f97316');
+            ctx.fillRect(cx + 5, WORLD_FLOOR_Y - 126 - bounce, 14, 11);
+          }
 
-        ctx.fillStyle = stageId === 'templo' ? '#451a03' : (stageId === 'lumpinee' ? '#1e1b4b' : '#0f172a');
-        ctx.fillRect(-200, WORLD_FLOOR_Y, 1360, 560);
-        ctx.fillStyle = stageId === 'templo' ? '#78350f' : (stageId === 'lumpinee' ? '#701a75' : '#1e293b');
-        ctx.fillRect(-200, WORLD_FLOOR_Y, 1360, 12);
-        ctx.font = 'bold 26px VT323, monospace';
-        ctx.fillStyle = 'rgba(248, 250, 252, 0.16)';
-        ctx.textAlign = 'center';
-        const matLabel = stageId === 'lumpinee' ? 'LUMPINEE STADIUM 8-BIT' : (stageId === 'templo' ? 'MUAY THAI TEMPLE' : 'PRO COMBATE MUAY THAI');
-        ctx.fillText(matLabel, 480, WORLD_FLOOR_Y + 46);
-        ctx.fillStyle = '#334155';
-        ctx.fillRect(36, 295, 12, 155);
-        ctx.fillRect(912, 295, 12, 155);
-        ctx.fillStyle = stageId === 'lumpinee' ? '#facc15' : '#dc2626'; ctx.fillRect(45, 315, 870, 5);
-        ctx.fillStyle = '#f8fafc'; ctx.fillRect(45, 355, 870, 5);
-        ctx.fillStyle = stageId === 'templo' ? '#f59e0b' : '#2563eb'; ctx.fillRect(45, 395, 870, 5);
+          ctx.fillStyle = stageId === 'templo' ? '#451a03' : (stageId === 'lumpinee' ? '#1e1b4b' : '#0f172a');
+          ctx.fillRect(-200, WORLD_FLOOR_Y, 1360, 560);
+          ctx.fillStyle = stageId === 'templo' ? '#78350f' : (stageId === 'lumpinee' ? '#701a75' : '#1e293b');
+          ctx.fillRect(-200, WORLD_FLOOR_Y, 1360, 12);
+          ctx.font = 'bold 26px VT323, monospace';
+          ctx.fillStyle = 'rgba(248, 250, 252, 0.16)';
+          ctx.textAlign = 'center';
+          const matLabel = stageId === 'lumpinee' ? 'LUMPINEE STADIUM 8-BIT' : (stageId === 'templo' ? 'MUAY THAI TEMPLE' : 'PRO COMBATE MUAY THAI');
+          ctx.fillText(matLabel, 480, WORLD_FLOOR_Y + 46);
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(36, 295, 12, 155);
+          ctx.fillRect(912, 295, 12, 155);
+          ctx.fillStyle = stageId === 'lumpinee' ? '#facc15' : '#dc2626'; ctx.fillRect(45, 315, 870, 5);
+          ctx.fillStyle = '#f8fafc'; ctx.fillRect(45, 355, 870, 5);
+          ctx.fillStyle = stageId === 'templo' ? '#f59e0b' : '#2563eb'; ctx.fillRect(45, 395, 870, 5);
+        }
 
         for (let i = strikeTrails.length - 1; i >= 0; i--) {
           const tr = strikeTrails[i];
@@ -1293,7 +1657,6 @@
           ctx.restore();
         }
 
-        const animT = now / 1000;
         const showIntroMongkon = statePhase === 'intro';
         ctx.imageSmoothingEnabled = false;
         drawPixelFighter(ctx, {
@@ -1309,19 +1672,23 @@
           isExhausted: P.isExhausted, hpPct: P.hp / P.maxHp, isDashing: P.dashTimer > 0,
           animT
         });
-        drawPixelFighter(ctx, {
-          x: E.x, y: E.y, dir: E.dir, facing: E.dir, scale: 3.4, pose: E.pose, attackPhase: E.attackPhase,
-          prajiedCor: E.profile.prajied_cor, prajiedCorSec: E.profile.prajied_cor_sec || E.profile.prajied_cor,
-          luvaCor: E.profile.luva_cor, tomPele: E.profile.tom_pele, cabelo: E.profile.cabelo || null,
-          genero: E.profile.genero,
-          showMongkon: Boolean(showIntroMongkon || E.profile.show_mongkon || E.profile.is_boss_semanal || E.profile.prajied_nome === 'Instrutor'),
-          emRitmoTreino: E.profile.em_ritmo_treino,
-          shortEstilo: E.profile.short_equipado || 'padrao', isBeltHolder: Boolean(E.profile.is_belt_holder),
-          isHurt: E.hurtTimer > 0, isStunned: E.stunTimer > 0,
-          telegraphWarning: E.telegraphTimer > 0,
-          isExhausted: E.isExhausted, hpPct: E.hp / E.maxHp, isDashing: E.dashTimer > 0,
-          animT
-        });
+        if (isTrainingMode) {
+          drawHeavyPunchingBag(ctx, bagState, WORLD_FLOOR_Y);
+        } else {
+          drawPixelFighter(ctx, {
+            x: E.x, y: E.y, dir: E.dir, facing: E.dir, scale: 3.4, pose: E.pose, attackPhase: E.attackPhase,
+            prajiedCor: E.profile.prajied_cor, prajiedCorSec: E.profile.prajied_cor_sec || E.profile.prajied_cor,
+            luvaCor: E.profile.luva_cor, tomPele: E.profile.tom_pele, cabelo: E.profile.cabelo || null,
+            genero: E.profile.genero,
+            showMongkon: Boolean(showIntroMongkon || E.profile.show_mongkon || E.profile.is_boss_semanal || E.profile.prajied_nome === 'Instrutor'),
+            emRitmoTreino: E.profile.em_ritmo_treino,
+            shortEstilo: E.profile.short_equipado || 'padrao', isBeltHolder: Boolean(E.profile.is_belt_holder),
+            isHurt: E.hurtTimer > 0, isStunned: E.stunTimer > 0,
+            telegraphWarning: E.telegraphTimer > 0,
+            isExhausted: E.isExhausted, hpPct: E.hp / E.maxHp, isDashing: E.dashTimer > 0,
+            animT
+          });
+        }
 
         for (let i = particles.length - 1; i >= 0; i--) {
           const pt = particles[i];
@@ -1355,7 +1722,7 @@
         };
 
         const padX = isPortrait ? 18 : 32;
-        const hudTop = isPortrait ? 48 : 42;
+        const hudTop = isTrainingMode ? (isPortrait ? 82 : 54) : (isPortrait ? 48 : 42);
         const timerW = isPortrait ? 58 : 72;
         const timerH = isPortrait ? 40 : 48;
         const timerX = Math.round((viewW - timerW) / 2);
@@ -1368,41 +1735,76 @@
         drawHudBar(padX, hudTop + hpH + 4, stamW, 9, P.stamina / P.maxStamina, P.isExhausted ? '#f97316' : '#38bdf8');
         drawHudBar(padX, hudTop + hpH + 16, specW, 7, P.special / 100, P.special >= 100 ? '#ffe34d' : '#f59e0b');
 
-        const rightBarX = viewW - padX - barMaxW;
-        drawHudBar(rightBarX, hudTop, barMaxW, hpH, E.hp / E.maxHp, E.hp / E.maxHp > 0.35 ? '#22c55e' : '#ef4444', true);
-        drawHudBar(viewW - padX - stamW, hudTop + hpH + 4, stamW, 9, E.stamina / E.maxStamina, E.isExhausted ? '#f97316' : '#38bdf8', true);
-        drawHudBar(viewW - padX - specW, hudTop + hpH + 16, specW, 7, E.special / 100, E.special >= 100 ? '#ffe34d' : '#f59e0b', true);
+        if (isTrainingMode) {
+          const panelW = Math.max(150, barMaxW + 10);
+          const panelX = viewW - padX - panelW;
+          ctx.fillStyle = 'rgba(11, 12, 16, 0.85)';
+          ctx.fillRect(panelX, hudTop - 4, panelW, isPortrait ? 60 : 66);
+          ctx.strokeStyle = '#34d399';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(panelX, hudTop - 4, panelW, isPortrait ? 60 : 66);
+          ctx.textAlign = 'right';
+          ctx.font = `bold ${isPortrait ? 16 : 19}px VT323, monospace`;
+          ctx.fillStyle = '#34d399';
+          ctx.fillText(`SACO: ${trainingStats.lastMove}`, viewW - padX - 8, hudTop + 14, panelW - 14);
+          ctx.fillStyle = '#ffe34d';
+          ctx.fillText(`COMBO: ${trainingStats.currentHits}x (MAX ${trainingStats.maxHits}x)`, viewW - padX - 8, hudTop + 34, panelW - 14);
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillText(`DANO: ${trainingStats.comboDamage} • TOTAL: ${trainingStats.totalDamage}`, viewW - padX - 8, hudTop + 53, panelW - 14);
 
-        ctx.font = `bold ${isPortrait ? 19 : 22}px VT323, monospace`;
-        ctx.fillStyle = '#f8fafc';
-        ctx.textAlign = 'left';
-        ctx.fillText(`${P.profile.nome_curto} (${Math.ceil(P.hp)}/${P.maxHp})${P.isExhausted ? ' • OFEGANTE' : ''}`, padX, hudTop + hpH + 42);
-        ctx.textAlign = 'right';
-        ctx.fillText(`${E.isExhausted ? 'OFEGANTE • ' : ''}(${Math.ceil(E.hp)}/${E.maxHp}) ${E.profile.nome_curto}`, viewW - padX, hudTop + hpH + 42);
+          ctx.font = `bold ${isPortrait ? 19 : 22}px VT323, monospace`;
+          ctx.fillStyle = '#f8fafc';
+          ctx.textAlign = 'left';
+          ctx.fillText(`${P.profile.nome_curto} • ACADEMIA`, padX, hudTop + hpH + 42);
 
-        for (let r = 0; r < roundsToWin; r++) {
-          ctx.fillStyle = r < P.roundsWon ? '#ffe34d' : '#334155';
-          ctx.fillRect(timerX - 18 - r * 16, hudTop + timerH + 6, 11, 11);
-          ctx.fillStyle = r < E.roundsWon ? '#ffe34d' : '#334155';
-          ctx.fillRect(timerX + timerW + 7 + r * 16, hudTop + timerH + 6, 11, 11);
-        }
+          const mm = String(Math.floor(trainingStats.elapsedSec / 60)).padStart(2, '0');
+          const ss = String(Math.floor(trainingStats.elapsedSec % 60)).padStart(2, '0');
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(timerX - 6, hudTop - 4, timerW + 12, timerH);
+          ctx.strokeStyle = '#34d399';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(timerX - 6, hudTop - 4, timerW + 12, timerH);
+          ctx.font = `bold ${isPortrait ? 24 : 30}px VT323, monospace`;
+          ctx.fillStyle = '#34d399';
+          ctx.textAlign = 'center';
+          ctx.fillText(`${mm}:${ss}`, viewW / 2, hudTop + (isPortrait ? 24 : 28));
+        } else {
+          const rightBarX = viewW - padX - barMaxW;
+          drawHudBar(rightBarX, hudTop, barMaxW, hpH, E.hp / E.maxHp, E.hp / E.maxHp > 0.35 ? '#22c55e' : '#ef4444', true);
+          drawHudBar(viewW - padX - stamW, hudTop + hpH + 4, stamW, 9, E.stamina / E.maxStamina, E.isExhausted ? '#f97316' : '#38bdf8', true);
+          drawHudBar(viewW - padX - specW, hudTop + hpH + 16, specW, 7, E.special / 100, E.special >= 100 ? '#ffe34d' : '#f59e0b', true);
 
-        if (isTowerMode) {
-          ctx.font = 'bold 18px VT323, monospace';
+          ctx.font = `bold ${isPortrait ? 19 : 22}px VT323, monospace`;
+          ctx.fillStyle = '#f8fafc';
+          ctx.textAlign = 'left';
+          ctx.fillText(`${P.profile.nome_curto} (${Math.ceil(P.hp)}/${P.maxHp})${P.isExhausted ? ' • OFEGANTE' : ''}`, padX, hudTop + hpH + 42);
+          ctx.textAlign = 'right';
+          ctx.fillText(`${E.isExhausted ? 'OFEGANTE • ' : ''}(${Math.ceil(E.hp)}/${E.maxHp}) ${E.profile.nome_curto}`, viewW - padX, hudTop + hpH + 42);
+
+          for (let r = 0; r < roundsToWin; r++) {
+            ctx.fillStyle = r < P.roundsWon ? '#ffe34d' : '#334155';
+            ctx.fillRect(timerX - 18 - r * 16, hudTop + timerH + 6, 11, 11);
+            ctx.fillStyle = r < E.roundsWon ? '#ffe34d' : '#334155';
+            ctx.fillRect(timerX + timerW + 7 + r * 16, hudTop + timerH + 6, 11, 11);
+          }
+
+          if (isTowerMode) {
+            ctx.font = 'bold 18px VT323, monospace';
+            ctx.fillStyle = '#ffe34d';
+            ctx.textAlign = 'center';
+            ctx.fillText(`TORRE ANDAR ${towerFloor}/5`, viewW / 2, hudTop + timerH + 22);
+          }
+
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(timerX, hudTop - 4, timerW, timerH);
+          ctx.strokeStyle = '#ffe34d';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(timerX, hudTop - 4, timerW, timerH);
+          ctx.font = `bold ${isPortrait ? 34 : 42}px VT323, monospace`;
           ctx.fillStyle = '#ffe34d';
           ctx.textAlign = 'center';
-          ctx.fillText(`TORRE ANDAR ${towerFloor}/5`, viewW / 2, hudTop + timerH + 22);
+          ctx.fillText(String(Math.ceil(roundTimer)).padStart(2, '0'), viewW / 2, hudTop + (isPortrait ? 27 : 32));
         }
-
-        ctx.fillStyle = '#0f172a';
-        ctx.fillRect(timerX, hudTop - 4, timerW, timerH);
-        ctx.strokeStyle = '#ffe34d';
-        ctx.lineWidth = 3;
-        ctx.strokeRect(timerX, hudTop - 4, timerW, timerH);
-        ctx.font = `bold ${isPortrait ? 34 : 42}px VT323, monospace`;
-        ctx.fillStyle = '#ffe34d';
-        ctx.textAlign = 'center';
-        ctx.fillText(String(Math.ceil(roundTimer)).padStart(2, '0'), viewW / 2, hudTop + (isPortrait ? 27 : 32));
 
         if (statePhase === 'intro' || statePhase === 'round_over') {
           const bw = Math.min(viewW - 40, 580);

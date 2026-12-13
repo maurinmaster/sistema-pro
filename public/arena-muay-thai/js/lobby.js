@@ -1148,6 +1148,39 @@
     }).join('');
   }
 
+  function startBagTraining() {
+    if (!lobbyData || !lobbyData.player || !engineCtrl) return;
+    activeMatch = {
+      is_training: true,
+      ringue_equipado: 'academia',
+      match_token: null,
+      player: lobbyData.player,
+      opponent: {
+        id: null,
+        nome_completo: 'Saco de Pancadas PRO',
+        nome_curto: 'Saco de Pancadas',
+        prajied_nome: 'Academia PRO COMBATE',
+        pilares: { forca: 1, agilidade: 1, destreza: 1, vitalidade: 1, inteligencia: 1 },
+        combat_stats: {
+          maxHp: 9999,
+          maxStamina: 999,
+          staminaRegen: 50,
+          damageMult: 1,
+          guardBreakMult: 1,
+          moveSpeedMult: 1,
+          cooldownScale: 1,
+          critChance: 0,
+          parryWindowMs: 0,
+          counterBonus: 0,
+          specialChargeMult: 1,
+          telegraphBonusMs: 0
+        }
+      },
+      ai_profile: { is_heavy_bag: true }
+    };
+    engineCtrl.startCombat(activeMatch);
+  }
+
   async function startTowerRun() {
     try {
       const res = await apiRequest('/api/aluno/arena/torre/iniciar', { method: 'POST', body: '{}' });
@@ -1571,6 +1604,9 @@
 
   document.getElementById('btnStartSparring').addEventListener('click', () => {
     prepareVsMatch({ oponente_tipo: 'sparring_ia' });
+  });
+  document.getElementById('btnStartBagTraining')?.addEventListener('click', () => {
+    startBagTraining();
   });
   document.getElementById('btnStartWeeklyBoss').addEventListener('click', () => {
     prepareVsMatch({ oponente_tipo: 'boss_semanal' });

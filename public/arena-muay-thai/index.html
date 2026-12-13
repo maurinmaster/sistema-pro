@@ -6,7 +6,7 @@
 <title>Arena 8-Bit PRO COMBATE — Muay Thai</title>
 <link rel="stylesheet" href="/guia-interativo-muay-thai/fonts/fonts.css" />
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Press+Start+2P&family=Silkscreen:wght@400;700&display=swap" />
-<link rel="stylesheet" href="/arena-muay-thai/css/arena.css?v=2.1" />
+<link rel="stylesheet" href="/arena-muay-thai/css/arena.css?v=2.2" />
 </head>
 <body class="is-title">
 <div class="arena-shell">
@@ -138,6 +138,14 @@
               </div>
               <button type="button" class="btn-8bit primary mode-card-btn" id="btnStartSparring">🥊 Lutar IA</button>
             </div>
+
+            <div class="training-banner mode-card" id="trainingBagBanner">
+              <div class="mode-card-text">
+                <strong class="mode-title-emerald">🥊 Treino no Saco</strong>
+                <span>Academia PRO COMBATE • Treine golpes, combos e especiais</span>
+              </div>
+              <button type="button" class="btn-8bit cyan mode-card-btn" id="btnStartBagTraining">🏋️ Treinar</button>
+            </div>
           </div>
         </div>
 
@@ -240,6 +248,12 @@
       <button type="button" class="fight-float-btn" id="btnFightExit">← Sair</button>
       <button type="button" class="fight-float-btn" id="btnFightSoundToggle">🔊 Som: ON</button>
     </div>
+    <div class="arena-training-bar" id="arenaTrainingBar" aria-label="Ferramentas da Academia" style="display: none;">
+      <button type="button" class="fight-float-btn training-tool-btn" id="btnTrainingFillSpecial">⚡ Encher Especial</button>
+      <button type="button" class="fight-float-btn training-tool-btn is-active" id="btnTrainingAutoSpec">♻️ Esp. Infinito: ON</button>
+      <button type="button" class="fight-float-btn training-tool-btn" id="btnTrainingMovesToggle">📋 Golpes &amp; Combos</button>
+    </div>
+    <div class="arena-training-moves-panel" id="arenaTrainingMovesPanel" aria-label="Lista de Golpes, Combos e Especiais" style="display: none;"></div>
     <div class="fight-stage-wrap" id="fightStageWrap">
       <canvas id="fightCanvas" width="960" height="540"></canvas>
     </div>
@@ -324,7 +338,7 @@
 
 <script src="/arena-muay-thai/js/sound.js?v=1.1"></script>
 <script src="/arena-muay-thai/js/sprites.js?v=2.0"></script>
-<script src="/arena-muay-thai/js/engine.js?v=1.5"></script>
-<script src="/arena-muay-thai/js/lobby.js?v=2.4"></script>
+<script src="/arena-muay-thai/js/engine.js?v=1.6"></script>
+<script src="/arena-muay-thai/js/lobby.js?v=2.5"></script>
 </body>
 </html>
