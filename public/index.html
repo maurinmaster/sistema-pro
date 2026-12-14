@@ -15,9 +15,9 @@
     <!-- CSS Design Tokens & Components -->
     <link rel="stylesheet" href="/css/variables.css?v=3.7">
     <link rel="stylesheet" href="/css/animations.css?v=3.7">
-    <link rel="stylesheet" href="/css/style.css?v=6.8">
+    <link rel="stylesheet" href="/css/style.css?v=6.9">
     <link rel="stylesheet" href="/css/components.css?v=4.0">
-    <link rel="stylesheet" href="/css/responsive.css?v=4.6">
+    <link rel="stylesheet" href="/css/responsive.css?v=4.7">
 </head>
 
 <body>
@@ -327,7 +327,8 @@
                             data-kpi-nav="financeiro-atrasado" title="Ver mensalidades em atraso">
                             <div class="stat-header">
                                 <span class="stat-title">Inadimplentes</span>
-                                <div class="stat-icon" style="background: rgba(239, 68, 68, 0.15); color: #ef4444;">
+                                <div class="stat-icon" id="stat-inadimplentes-icon"
+                                    style="background: rgba(148, 163, 184, 0.14); color: #94a3b8;">
                                     <svg viewBox="0 0 24 24">
                                         <circle cx="12" cy="12" r="10" />
                                         <line x1="12" y1="8" x2="12" y2="12" />
@@ -407,8 +408,7 @@
                                     Horário (30d)</button>
                             </div>
                         </div>
-                        <div id="dashboard-modalidades-list"
-                            style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px;">
+                        <div id="dashboard-modalidades-list" class="dashboard-dist-grid">
                             <div class="spinner"></div>
                         </div>
                     </div>
@@ -5499,7 +5499,7 @@
     <script src="/js/rpg-avaliacao.js?v=2.4"></script>
     <script src="/js/aluno-detalhes.js?v=3.2"></script>
     <script src="/js/alunos.js?v=6.2"></script>
-    <script src="/js/dashboard.js?v=1.6"></script>
+    <script src="/js/dashboard.js?v=1.7"></script>
     <script src="/js/checkins.js?v=2.5"></script>
     <script src="/js/graduacoes.js?v=1.1"></script>
     <script src="/js/planos.js?v=5.2"></script>

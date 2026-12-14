@@ -218,8 +218,11 @@ const DashboardModule = {
         document.getElementById('stat-inadimplentes').textContent = inadimplentesNum;
         document.getElementById('stat-receita').textContent = UI.formatCurrency(receitaMesVal);
 
-        // Subtítulo claro diferenciando Vencidos vs Em aberto / A vencer
+        // Subtítulo e ícone semânticos diferenciando Vencidos vs A vencer vs Em dia
         const inadMetaEl = document.getElementById('stat-inadimplentes-meta');
+        const inadIconEl = document.getElementById('stat-inadimplentes-icon');
+        const alertCircleSvg = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>';
+        const checkCircleSvg = '<svg viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" /></svg>';
         if (inadMetaEl) {
             if (inadimplentesNum > 0) {
                 inadMetaEl.className = 'danger';
@@ -232,6 +235,21 @@ const DashboardModule = {
             } else {
                 inadMetaEl.className = 'positive';
                 inadMetaEl.textContent = '0 vencidos • tudo em dia';
+            }
+        }
+        if (inadIconEl) {
+            if (inadimplentesNum > 0) {
+                inadIconEl.style.background = 'rgba(239, 68, 68, 0.15)';
+                inadIconEl.style.color = '#ef4444';
+                inadIconEl.innerHTML = alertCircleSvg;
+            } else if (alunosAVencerNum > 0) {
+                inadIconEl.style.background = 'rgba(245, 158, 11, 0.15)';
+                inadIconEl.style.color = '#f59e0b';
+                inadIconEl.innerHTML = alertCircleSvg;
+            } else {
+                inadIconEl.style.background = 'rgba(16, 185, 129, 0.15)';
+                inadIconEl.style.color = '#10b981';
+                inadIconEl.innerHTML = checkCircleSvg;
             }
         }
 
@@ -260,18 +278,35 @@ const DashboardModule = {
                 freqSubEl.textContent = `${totalSemanaSoma} check-ins nos últimos 7 dias`;
             }
 
-            freqContainer.innerHTML = series.map(f => {
+            freqContainer.innerHTML = series.map((f, idx) => {
                 const total = Number(f.total) || 0;
+                const isToday = idx === series.length - 1;
                 const pct = total > 0 ? Math.max(Math.round((total / maxRef) * 100), 6) : 0;
-                const valColor = total > 0 ? 'var(--primary-light)' : '#94a3b8';
+                const valColor = total > 0 ? 'var(--primary-light)' : (isToday ? '#38bdf8' : '#94a3b8');
+                const trackStateClass = total === 0
+                    ? (isToday ? ' is-today-empty' : ' is-zero-past')
+                    : '';
+                const tooltipTitle = isToday
+                    ? (total === 0
+                        ? `${f.dia} (Hoje): 0 check-ins até o momento — dia em andamento`
+                        : `${f.dia} (Hoje): ${total} ${total === 1 ? 'check-in aprovado' : 'check-ins aprovados'} — dia em andamento`)
+                    : (total === 0
+                        ? `${f.dia}: Sem check-ins registrados`
+                        : `${f.dia}: ${total} ${total === 1 ? 'check-in aprovado' : 'check-ins aprovados'}`);
+                const dayTagHtml = isToday
+                    ? '<span class="freq-day-tag is-today">Hoje</span>'
+                    : (total === 0
+                        ? '<span class="freq-day-tag"><span class="freq-tag-full">Sem check-ins</span><span class="freq-tag-short">—</span></span>'
+                        : '<span class="freq-day-tag" aria-hidden="true">&nbsp;</span>');
                 return `
-                    <div title="${UI.escapeHtml(f.dia)}: ${total} ${total === 1 ? 'check-in aprovado' : 'check-ins aprovados'}"
-                         style="display: flex; flex-direction: column; align-items: center; flex: 1; min-width: 0; gap: 8px;">
+                    <div title="${UI.escapeHtml(tooltipTitle)}"
+                         style="display: flex; flex-direction: column; align-items: center; flex: 1; min-width: 0; gap: 6px;">
                         <span style="font-size: 11.5px; font-weight: 700; color: ${valColor};">${total}</span>
-                        <div style="width: 100%; max-width: 32px; height: 120px; background: rgba(30, 41, 59, 0.65); border-radius: 4px; display: flex; align-items: flex-end; overflow: hidden;">
+                        <div class="freq-bar-track${trackStateClass}">
                             <div style="width: 100%; height: ${pct}%; background: linear-gradient(180deg, var(--primary-light) 0%, var(--primary) 100%); border-radius: 4px 4px 0 0; transition: height 0.5s ease;"></div>
                         </div>
-                        <span style="font-size: 11px; color: #cbd5e1; white-space: nowrap;">${UI.escapeHtml(f.dia)}</span>
+                        <span style="font-size: 11px; color: ${isToday ? '#e0f2fe' : '#cbd5e1'}; font-weight: ${isToday ? '700' : '500'}; white-space: nowrap;">${UI.escapeHtml(f.dia)}</span>
+                        ${dayTagHtml}
                     </div>
                 `;
             }).join('');
@@ -319,6 +354,60 @@ const DashboardModule = {
 
         // Card de Distribuição (modalidades quando > 1, ou visão gerencial por Graduação/Horário quando modalidade única)
         this.renderDistributionCard(data);
+    },
+
+    resolveGraduationPaint(grad) {
+        const sanitize = (val, fb) => (window.UI && typeof UI.sanitizeColor === 'function' ? UI.sanitizeColor(val, fb) : (val || fb));
+        const primary = sanitize(grad?.cor_hex_primaria, '#38bdf8');
+        const rawSec = grad?.cor_hex_secundaria ? sanitize(grad.cor_hex_secundaria, '') : '';
+        const nome = String(grad?.nome || '');
+
+        const colorMap = {
+            branc: '#ffffff',
+            amarel: '#eab308',
+            vermelh: '#ef4444',
+            laranj: '#f97316',
+            verde: '#22c55e',
+            azul: '#3b82f6',
+            marrom: '#78350f',
+            pret: '#0f172a',
+            rox: '#a855f7',
+            cinz: '#64748b'
+        };
+        const inferHex = (word) => {
+            const lower = String(word || '').toLowerCase();
+            for (const [prefix, hex] of Object.entries(colorMap)) {
+                if (lower.startsWith(prefix)) return hex;
+            }
+            return '';
+        };
+
+        const bicolorMatch = nome.match(/\b(branc[oa]|amarel[oa]|vermelh[oa]|laranja|verde|azul|marrom|pret[oa]|rox[oa]|cinza)\s*(?:e|\/|\+)\s*(branc[oa]|amarel[oa]|vermelh[oa]|laranja|verde|azul|marrom|pret[oa]|rox[oa]|cinza)\b/i);
+        let secondary = '';
+        if (bicolorMatch) {
+            const inferred = inferHex(bicolorMatch[2]);
+            secondary = (rawSec && rawSec.toLowerCase() !== primary.toLowerCase()) ? rawSec : inferred;
+        } else if (rawSec && ['#ffffff', '#f8fafc', '#f1f5f9'].includes(rawSec.toLowerCase()) && rawSec.toLowerCase() !== primary.toLowerCase()) {
+            secondary = rawSec;
+        }
+
+        const isBicolor = Boolean(secondary && secondary.toLowerCase() !== primary.toLowerCase());
+        if (isBicolor) {
+            return {
+                isBicolor: true,
+                primary,
+                secondary,
+                swatchBg: `linear-gradient(135deg, ${primary} 0% 50%, ${secondary} 50% 100%)`,
+                barBg: `linear-gradient(180deg, ${primary} 0% 50%, ${secondary} 50% 100%)`
+            };
+        }
+        return {
+            isBicolor: false,
+            primary,
+            secondary: primary,
+            swatchBg: primary,
+            barBg: primary
+        };
     },
 
     renderDistributionCard(data) {
@@ -444,19 +533,19 @@ const DashboardModule = {
         modContainer.innerHTML = gradRows.map((g) => {
             const totalG = Number(g.total_alunos) || 0;
             const pct = Math.min(Math.round((totalG / baseAtivos) * 100), 100);
-            const cor = UI.sanitizeColor ? UI.sanitizeColor(g.cor_hex_primaria, '#38bdf8') : '#38bdf8';
+            const paint = this.resolveGraduationPaint(g);
             const labelG = `${totalG} ${totalG === 1 ? 'aluno' : 'alunos'} (${pct}%)`;
             return `
-                <div style="margin-bottom: 12px;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 600; margin-bottom: 5px; gap: 8px;">
-                        <span style="display: inline-flex; align-items: center; gap: 7px; color: #f8fafc; min-width: 0;">
-                            <span style="width: 10px; height: 10px; border-radius: 3px; background: ${cor}; border: 1px solid rgba(255,255,255,0.28); flex-shrink: 0;"></span>
+                <div style="min-width: 0;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 600; margin-bottom: 6px; gap: 8px;">
+                        <span style="display: inline-flex; align-items: center; gap: 8px; color: #f8fafc; min-width: 0;">
+                            <span style="width: 12px; height: 12px; border-radius: 3px; background: ${paint.swatchBg}; border: 1px solid rgba(255,255,255,0.38); flex-shrink: 0;"></span>
                             <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${UI.escapeHtml(g.nome)}</span>
                         </span>
                         <span style="color: #e2e8f0; white-space: nowrap;">${labelG}</span>
                     </div>
-                    <div style="width: 100%; height: 8px; background: var(--bg-input); border-radius: 4px; overflow: hidden;">
-                        <div style="width: ${pct}%; height: 100%; background: ${cor};"></div>
+                    <div class="dashboard-grad-bar-track">
+                        <div style="width: ${pct}%; height: 100%; background: ${paint.barBg};"></div>
                     </div>
                 </div>
             `;

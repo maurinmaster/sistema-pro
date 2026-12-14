@@ -280,6 +280,10 @@ body {
     margin-bottom: 28px;
 }
 
+#view-dashboard .stats-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .stat-card {
     background: var(--bg-card);
     backdrop-filter: blur(12px);
@@ -443,7 +447,65 @@ body {
     color: #7dd3fc;
 }
 
-.topbar-more-btn,
+.dashboard-dist-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 28px;
+}
+
+.dashboard-grad-bar-track {
+    width: 100%;
+    height: 10px;
+    background: var(--bg-input);
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    border-radius: 5px;
+    overflow: hidden;
+}
+
+.freq-bar-track {
+    width: 100%;
+    max-width: 34px;
+    height: 120px;
+    background: rgba(30, 41, 59, 0.65);
+    border: 1px solid transparent;
+    border-radius: 5px;
+    display: flex;
+    align-items: flex-end;
+    overflow: hidden;
+}
+
+.freq-bar-track.is-today-empty {
+    border: 1px dashed rgba(56, 189, 248, 0.5);
+    background: rgba(56, 189, 248, 0.06);
+}
+
+.freq-bar-track.is-zero-past {
+    border-bottom: 2px solid rgba(148, 163, 184, 0.35);
+}
+
+.freq-day-tag {
+    font-size: 10px;
+    line-height: 1.1;
+    min-height: 14px;
+    color: #64748b;
+    white-space: nowrap;
+    text-align: center;
+}
+
+.freq-day-tag.is-today {
+    color: #38bdf8;
+    font-weight: 700;
+    background: rgba(56, 189, 248, 0.14);
+    padding: 1px 6px;
+    border-radius: 999px;
+}
+
+.freq-tag-short {
+    display: none;
+}
+
+.topbar-actions .btn.topbar-more-btn,
+#btn-topbar-more-mobile,
 .btn-label-mobile {
     display: none;
 }

@@ -4505,7 +4505,7 @@ test('Check-in Fora da Grade, Registro Avulso/Particular e Agrupamento Único de
     assert.ok(indexHtmlSrc.includes('id="checkin-outside-schedule-alert"'));
     assert.ok(indexHtmlSrc.includes('id="checkin-tipo-avulso"'));
     assert.ok(indexHtmlSrc.includes('checkins.js?v=2.5'));
-    assert.ok(indexHtmlSrc.includes('dashboard.js?v=1.6'));
+    assert.ok(indexHtmlSrc.includes('dashboard.js?v=1.7'));
 });
 
 test('Guia Interativo Muay Thai: Controle Admin, Regra de Balão Único, CSP Same-Origin e RBAC', async () => {
@@ -7020,7 +7020,7 @@ test('Check-in & Mensagens Automáticas: Faltas em sequência (Dossiê 360), ale
     assert.ok(indexHtml.includes('id="msg-dirty-save-bar"'));
     assert.ok(indexHtml.includes('id="msg-servicos-summary-bar"'));
     assert.ok(indexHtml.includes('id="msg-filtro-categoria-bar"'));
-    assert.ok(indexHtml.includes('/css/style.css?v=6.8'));
+    assert.ok(indexHtml.includes('/css/style.css?v=6.9'));
     assert.ok(msgConfigJs.includes('expandedKeys'));
     assert.ok(msgConfigJs.includes('markDirty'));
     assert.ok(msgConfigJs.includes('updateServicesSummary'));
@@ -7625,6 +7625,74 @@ test('Arena 8-Bit PRO COMBATE: Área de Treino na Academia (Saco de Pancadas, Go
     for (const [name, src] of [['engine.js', engineJs], ['lobby.js', lobbyJs]]) {
         assert.doesNotThrow(() => new Function(src), `Módulo ${name} deve compilar sem erros de sintaxe`);
     }
+});
+
+test('Dashboard Admin UX: Grade KPI 3x2, Inadimplentes Semântico, Prajied Bicolor 2x2, Topbar Desktop e Gráfico 7 Dias', () => {
+    const indexHtml = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+    const styleCss = fs.readFileSync(path.join(__dirname, '../public/css/style.css'), 'utf8');
+    const respCss = fs.readFileSync(path.join(__dirname, '../public/css/responsive.css'), 'utf8');
+    const dashJs = fs.readFileSync(path.join(__dirname, '../public/js/dashboard.js'), 'utf8');
+
+    // 1. HTML e versões cacheadas
+    assert.ok(indexHtml.includes('/css/style.css?v=6.9'));
+    assert.ok(indexHtml.includes('/css/responsive.css?v=4.7'));
+    assert.ok(indexHtml.includes('/js/dashboard.js?v=1.7'));
+    assert.ok(indexHtml.includes('id="stat-inadimplentes-icon"'));
+    assert.ok(indexHtml.includes('id="dashboard-modalidades-list" class="dashboard-dist-grid"'));
+
+    // 2. CSS Desktop 3x2 (KPIs), 2x2 (Graduações), "..." oculto no desktop e eixo gráfico 7d
+    assert.ok(styleCss.includes('#view-dashboard .stats-grid'));
+    assert.ok(styleCss.includes('grid-template-columns: repeat(3, minmax(0, 1fr))'));
+    assert.ok(styleCss.includes('.dashboard-dist-grid'));
+    assert.ok(styleCss.includes('grid-template-columns: repeat(2, minmax(0, 1fr))'));
+    assert.ok(styleCss.includes('.topbar-actions .btn.topbar-more-btn'));
+    assert.ok(styleCss.includes('.freq-day-tag.is-today'));
+    assert.ok(styleCss.includes('.freq-bar-track.is-today-empty'));
+
+    // 3. CSS Mobile mantém 2x3 nos KPIs, 1 coluna nas graduações e restaura "..." no mobile
+    assert.ok(respCss.includes('.topbar-actions .btn.topbar-more-btn'));
+    assert.ok(respCss.includes('.dashboard-dist-grid'));
+    assert.ok(respCss.includes('.freq-tag-short'));
+
+    // 4. Compilação limpa e testes comportamentais do DashboardModule
+    const sandboxWindow = {};
+    const sandboxDocument = { getElementById: () => null, querySelector: () => null };
+    const sandboxUI = {
+        sanitizeColor: (c, fb) => (typeof c === 'string' && /^#[0-9a-f]{3,6}$/i.test(c.trim()) ? c.trim() : fb),
+        escapeHtml: (s) => String(s || ''),
+        formatCurrency: (v) => `R$ ${Number(v || 0).toFixed(2)}`
+    };
+    assert.doesNotThrow(() => {
+        new Function('window', 'document', 'UI', 'API', dashJs)(sandboxWindow, sandboxDocument, sandboxUI, { get: async () => ({}) });
+    }, 'dashboard.js deve compilar e inicializar sem erros');
+
+    const DM = sandboxWindow.DashboardModule;
+    assert.equal(typeof DM?.resolveGraduationPaint, 'function');
+
+    // Prajied Amarelo (monocromático) vs Prajied Amarelo e Branco (bicolor linear-gradient)
+    const solidYellow = DM.resolveGraduationPaint({
+        nome: 'Prajied Amarelo',
+        cor_hex_primaria: '#EAB308',
+        cor_hex_secundaria: '#CA8A04'
+    });
+    assert.equal(solidYellow.isBicolor, false);
+    assert.equal(solidYellow.swatchBg, '#EAB308');
+    assert.equal(solidYellow.barBg, '#EAB308');
+
+    const bicolorYellowWhite = DM.resolveGraduationPaint({
+        nome: 'Prajied Amarelo e Branco',
+        cor_hex_primaria: '#EAB308',
+        cor_hex_secundaria: '#FFFFFF'
+    });
+    assert.equal(bicolorYellowWhite.isBicolor, true);
+    assert.match(bicolorYellowWhite.swatchBg, /^linear-gradient\(/);
+    assert.match(bicolorYellowWhite.barBg, /^linear-gradient\(/);
+    assert.ok(bicolorYellowWhite.swatchBg.includes('#EAB308') && bicolorYellowWhite.swatchBg.includes('#FFFFFF'));
+
+    // Contratos semânticos Inadimplentes e Rótulos do gráfico semanal
+    assert.ok(dashJs.includes('#10b981') && dashJs.includes('#ef4444'));
+    assert.ok(dashJs.includes('Sem check-ins'));
+    assert.ok(dashJs.includes('Hoje'));
 });
 
 test.after(async () => {
