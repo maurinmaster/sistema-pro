@@ -623,7 +623,28 @@
     }
 
     #modal-dossie .modal-header {
-        padding: 14px 14px 12px;
+        padding: 12px 12px 10px;
+        gap: 10px;
+        align-items: flex-start;
+    }
+
+    #modal-dossie .dossier-header-main {
+        gap: 10px;
+        align-items: flex-start;
+    }
+
+    #modal-dossie .dossier-meta-grad {
+        font-size: 11px;
+        padding: 3px 8px;
+        white-space: normal;
+        max-width: 100%;
+    }
+
+    #modal-dossie .dossier-close-btn {
+        width: 34px;
+        height: 34px;
+        min-width: 34px;
+        min-height: 34px;
     }
 
     #dossie-avatar,

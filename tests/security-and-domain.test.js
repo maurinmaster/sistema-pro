@@ -7635,7 +7635,7 @@ test('Dashboard Admin UX: Grade KPI 3x2, Inadimplentes Semântico, Prajied Bicol
 
     // 1. HTML e versões cacheadas
     assert.ok(indexHtml.includes('/css/style.css?v=7.0'));
-    assert.ok(indexHtml.includes('/css/responsive.css?v=4.9'));
+    assert.ok(indexHtml.includes('/css/responsive.css?v=5.0'));
     assert.ok(indexHtml.includes('/js/dashboard.js?v=1.7'));
     assert.ok(indexHtml.includes('id="stat-inadimplentes-icon"'));
     assert.ok(indexHtml.includes('id="dashboard-modalidades-list" class="dashboard-dist-grid"'));
@@ -7712,8 +7712,8 @@ test('Página Alunos UX: 5 Colunas, tabular-nums, Prajied Diagonal Bicolor, Hier
     assert.ok(indexHtml.includes('id="btn-limpar-filtros-alunos"'));
     assert.ok(indexHtml.includes('id="alunos-mobile-list"'));
     assert.ok(indexHtml.includes('/css/style.css?v=7.0'));
-    assert.ok(indexHtml.includes('/css/components.css?v=4.2'));
-    assert.ok(indexHtml.includes('/css/responsive.css?v=4.9'));
+    assert.ok(indexHtml.includes('/css/components.css?v=4.3'));
+    assert.ok(indexHtml.includes('/css/responsive.css?v=5.0'));
     assert.ok(indexHtml.includes('/js/ui.js?v=1.7'));
     assert.ok(indexHtml.includes('/js/alunos.js?v=6.3'));
 
@@ -7771,8 +7771,8 @@ test('Modal 360° (Dossiê): hierarquia de ações, status de matrícula, Prajie
     assert.ok(indexHtml.includes('id="dossier-tabs-wrap"'));
     assert.ok(indexHtml.includes('id="dossie-tabs-scroll-left"'));
     assert.ok(indexHtml.includes('id="dossie-tabs-scroll-right"'));
-    assert.ok(indexHtml.includes('/css/components.css?v=4.2'));
-    assert.ok(indexHtml.includes('/css/responsive.css?v=4.9'));
+    assert.ok(indexHtml.includes('/css/components.css?v=4.3'));
+    assert.ok(indexHtml.includes('/css/responsive.css?v=5.0'));
     assert.ok(indexHtml.includes('/js/ui.js?v=1.7'));
     assert.ok(indexHtml.includes('/js/aluno-detalhes.js?v=3.3'));
 
@@ -7797,6 +7797,9 @@ test('Modal 360° (Dossiê): hierarquia de ações, status de matrícula, Prajie
     assert.ok(componentsCss.includes('.dossier-account-footer'));
     assert.ok(componentsCss.includes('.dossier-collapsible'));
     assert.ok(componentsCss.includes('.dossier-contract-status-note'));
+    assert.match(componentsCss, /\.modal-box-dossier\s+\.modal-header\s*\{[^}]*align-items:\s*flex-start;/);
+    assert.match(componentsCss, /\.dossier-header-main\s*\{[^}]*overflow:\s*hidden;/);
+    assert.match(componentsCss, /\.dossier-meta-grad\s*\{[^}]*white-space:\s*normal;[^}]*max-width:\s*100%;/);
     const mobileDangerMatch = responsiveCss.match(/\.dossier-action-danger\s*\{[^}]*\}/);
     assert.ok(mobileDangerMatch, 'Regra mobile .dossier-action-danger deve existir');
     assert.equal(mobileDangerMatch[0].includes('grid-column'), false, 'Botão excluir não deve virar barra larga no mobile');
