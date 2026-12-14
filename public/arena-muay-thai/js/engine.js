@@ -74,7 +74,22 @@
     };
   }
 
+  function isShadowMasterProfile(profile = {}) {
+    if (!profile) return false;
+    if (Boolean(profile.is_boss_semanal)) return true;
+    const nome = String(profile.nome_curto || profile.nome_completo || '');
+    return /sombra/i.test(nome);
+  }
+
   function resolveOpponentCornerPalette(playerProfile = {}, enemyProfile = {}) {
+    if (isShadowMasterProfile(enemyProfile)) {
+      return {
+        luvaCor: '#991b1b',
+        shortEstilo: 'preto_ouro',
+        prajiedCor: '#dc2626',
+        prajiedCorSec: '#f5b800'
+      };
+    }
     const pGlove = String(playerProfile?.luva_cor || '#e62429').trim().toLowerCase();
     const eGlove = String(enemyProfile?.luva_cor || '#e62429').trim().toLowerCase();
     const pShort = String(playerProfile?.short_equipado || 'padrao').trim().toLowerCase();
@@ -868,8 +883,8 @@
       };
       const spawnStrikeTrail = (actor, kind, color) => {
         strikeTrails.push({
-          x: actor.x + actor.dir * 26,
-          y: actor.y - (kind === 'kick' ? 58 : (kind === 'teep' ? 72 : 98)),
+          x: actor.x + actor.dir * 32,
+          y: actor.y - (kind === 'kick' ? 68 : (kind === 'teep' ? 78 : (kind === 'high_kick' ? 114 : 112))),
           dir: actor.dir,
           kind,
           color: color || (kind === 'special' ? '#ffe34d' : '#f8fafc'),
@@ -1900,10 +1915,13 @@
         }
 
         const showIntroMongkon = statePhase === 'intro';
+        const isPlayerShadow = isShadowMasterProfile(P.profile);
+        const isEnemyShadow = isShadowMasterProfile(E.profile);
         ctx.imageSmoothingEnabled = false;
         drawPixelFighter(ctx, {
           x: P.x, y: P.y, dir: P.dir, facing: P.dir, scale: 4.35, pose: P.pose, attackPhase: P.attackPhase,
           groundOffset: Math.max(0, WORLD_FLOOR_Y - P.y),
+          isShadowBoss: isPlayerShadow,
           prajiedCor: P.profile.prajied_cor, prajiedCorSec: P.profile.prajied_cor_sec || P.profile.prajied_cor,
           luvaCor: P.profile.luva_cor, tomPele: P.profile.tom_pele, cabelo: P.profile.cabelo || null,
           genero: P.profile.genero,
@@ -1919,12 +1937,14 @@
           drawHeavyPunchingBag(ctx, bagState, WORLD_FLOOR_Y);
         } else {
           drawPixelFighter(ctx, {
-            x: E.x, y: E.y, dir: E.dir, facing: E.dir, scale: 4.35, pose: E.pose, attackPhase: E.attackPhase,
+            x: E.x, y: E.y, dir: E.dir, facing: E.dir, scale: isEnemyShadow ? 4.62 : 4.35, pose: E.pose, attackPhase: E.attackPhase,
             groundOffset: Math.max(0, WORLD_FLOOR_Y - E.y),
-            prajiedCor: E.profile.prajied_cor, prajiedCorSec: E.profile.prajied_cor_sec || E.profile.prajied_cor,
+            isShadowBoss: isEnemyShadow,
+            prajiedCor: enemyPalette.prajiedCor || E.profile.prajied_cor,
+            prajiedCorSec: enemyPalette.prajiedCorSec || E.profile.prajied_cor_sec || E.profile.prajied_cor,
             luvaCor: enemyPalette.luvaCor, tomPele: E.profile.tom_pele, cabelo: E.profile.cabelo || null,
             genero: E.profile.genero,
-            showMongkon: Boolean(showIntroMongkon || E.profile.show_mongkon || E.profile.is_boss_semanal || E.profile.prajied_nome === 'Instrutor'),
+            showMongkon: Boolean(showIntroMongkon || isEnemyShadow || E.profile.show_mongkon || E.profile.is_boss_semanal || E.profile.prajied_nome === 'Instrutor'),
             emRitmoTreino: E.profile.em_ritmo_treino,
             shortEstilo: enemyPalette.shortEstilo, isBeltHolder: Boolean(E.profile.is_belt_holder),
             isHurt: E.hurtTimer > 0, isStunned: E.stunTimer > 0,

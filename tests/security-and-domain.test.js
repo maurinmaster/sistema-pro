@@ -4959,9 +4959,9 @@ test('Arena 8-Bit PRO COMBATE: Módulos Externos, Controles Ergonômicos e Reali
     assert.equal(html.includes('<style>'), false, 'index.html não deve conter <style> inline');
     assert.ok(html.includes('/arena-muay-thai/css/arena.css?v=2.3'));
     assert.ok(html.includes('/arena-muay-thai/js/sound.js?v=1.1'));
-    assert.ok(html.includes('/arena-muay-thai/js/sprites.js?v=2.1'));
-    assert.ok(html.includes('/arena-muay-thai/js/engine.js?v=1.7'));
-    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=2.5'));
+    assert.ok(html.includes('/arena-muay-thai/js/sprites.js?v=2.2'));
+    assert.ok(html.includes('/arena-muay-thai/js/engine.js?v=1.8'));
+    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=2.6'));
 
     assert.ok(html.includes('id="arenaTouchControls"'));
     assert.ok(html.includes('id="arenaAnalogBase"'));
@@ -7636,8 +7636,8 @@ test('Arena 8-Bit PRO COMBATE: Upgrade Visual Pixel Art (Ringue 2.5D, Plateia Va
 
     // 1. HTML atualizado e limpo para CSP
     assert.ok(html.includes('/arena-muay-thai/css/arena.css?v=2.3'));
-    assert.ok(html.includes('/arena-muay-thai/js/sprites.js?v=2.1'));
-    assert.ok(html.includes('/arena-muay-thai/js/engine.js?v=1.7'));
+    assert.ok(html.includes('/arena-muay-thai/js/sprites.js?v=2.2'));
+    assert.ok(html.includes('/arena-muay-thai/js/engine.js?v=1.8'));
     assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), false);
     assert.equal(html.includes('<style>'), false);
 
@@ -7671,6 +7671,59 @@ test('Arena 8-Bit PRO COMBATE: Upgrade Visual Pixel Art (Ringue 2.5D, Plateia Va
     assert.match(css, /\.special-combo-pill\s*\{[^}]*font-family:\s*'VT323',\s*monospace;[^}]*font-size:\s*17px;/);
     assert.match(css, /\.arena-special-tray\s*\{[^}]*bottom:\s*42px;/);
     assert.match(css, /\.controls-hint\s*\{[^}]*font-family:\s*'VT323',\s*monospace;[^}]*font-size:\s*15px;/);
+});
+
+test('Arena 8-Bit PRO COMBATE: Refatoração Atlética 16-Bit (Proporções 64x64, Sel-Out, Rim Light, Mestre Sombra e Muay Thai)', () => {
+    const arenaDir = path.join(__dirname, '../public/arena-muay-thai');
+    const html = fs.readFileSync(path.join(arenaDir, 'index.html'), 'utf8');
+    const spritesJs = fs.readFileSync(path.join(arenaDir, 'js/sprites.js'), 'utf8');
+    const engineJs = fs.readFileSync(path.join(arenaDir, 'js/engine.js'), 'utf8');
+    const lobbyJs = fs.readFileSync(path.join(arenaDir, 'js/lobby.js'), 'utf8');
+
+    // 1. HTML atualizado com novas versões e CSP limpo
+    assert.ok(html.includes('/arena-muay-thai/js/sprites.js?v=2.2'));
+    assert.ok(html.includes('/arena-muay-thai/js/engine.js?v=1.8'));
+    assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=2.6'));
+    assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), false);
+    assert.equal(html.includes('<style>'), false);
+
+    // 2. Sprites 16-bit 64x64: 4 tonalidades, sel-out colorido, rim light, identidade Mestre Sombra e golpes Muay Thai
+    assert.ok(spritesJs.includes('const GRID_SIZE = 48;'));
+    assert.ok(spritesJs.includes('const SPRITE_SIZE = 64;'));
+    assert.ok(spritesJs.includes('buildFourTone'));
+    assert.ok(spritesJs.includes('deepShadow'));
+    assert.ok(spritesJs.includes('isShadowBoss'));
+    assert.ok(spritesJs.includes('sel-out'));
+    assert.ok(spritesJs.includes('rim light'));
+    for (const poseTok of ["'check'", "'teep'", "'high_kick'", "'knee'", "'windup'", "'recovery'"]) {
+        assert.ok(spritesJs.includes(poseTok), `sprites.js deve contemplar pose/fase ${poseTok}`);
+    }
+
+    const sandboxWin = {};
+    assert.doesNotThrow(() => new Function(spritesJs), 'sprites.js deve compilar sem erros de sintaxe');
+    new Function('window', spritesJs)(sandboxWin);
+    const renderer = new sandboxWin.ArenaSprites.ChibiFighterRenderer();
+    assert.equal(renderer.gridSize, 64);
+    for (const [pose, expected] of [
+        ['idle', 'IDLE'],
+        ['jab', 'PUNCH'],
+        ['cross', 'PUNCH'],
+        ['teep', 'KICK'],
+        ['high_kick', 'KICK'],
+        ['special', 'SPECIAL'],
+        ['ko', 'KO']
+    ]) {
+        assert.equal(renderer.resolveState({ pose }), expected);
+    }
+    assert.equal(renderer.resolveState({ isHurt: true }), 'HIT');
+
+    // 3. Engine e Lobby integrados com identidade do Mestre Sombra
+    assert.ok(engineJs.includes('isShadowMasterProfile'));
+    assert.ok(engineJs.includes('isShadowBoss: isEnemyShadow'));
+    assert.ok(engineJs.includes('isEnemyShadow ? 4.62 : 4.35'));
+    assert.ok(lobbyJs.includes('isShadowBoss: isOpponentShadow'));
+    assert.doesNotThrow(() => new Function(engineJs), 'engine.js deve compilar sem erros de sintaxe');
+    assert.doesNotThrow(() => new Function(lobbyJs), 'lobby.js deve compilar sem erros de sintaxe');
 });
 
 test('Dashboard Admin UX: Grade KPI 3x2, Inadimplentes Semântico, Prajied Bicolor 2x2, Topbar Desktop e Gráfico 7 Dias', () => {

@@ -376,6 +376,7 @@
       const vc2 = document.getElementById('vsOpponentCanvas');
       if (vc2 && opponent) {
         const c2 = vc2.getContext('2d');
+        const isOpponentShadow = Boolean(opponent.is_boss_semanal || /sombra/i.test(String(opponent.nome_curto || opponent.nome_completo || '')));
         c2.imageSmoothingEnabled = false;
         c2.clearRect(0, 0, 96, 96);
         drawPixelFighter(c2, {
@@ -383,18 +384,19 @@
           y: 86,
           dir: -1,
           facing: -1,
-          scale: 1.9,
+          scale: isOpponentShadow ? 2.0 : 1.9,
           state: 'IDLE',
           pose: 'idle',
-          prajiedCor: opponent.prajied_cor,
-          prajiedCorSec: opponent.prajied_cor_sec || opponent.prajied_cor,
-          luvaCor: opponent.luva_cor,
+          isShadowBoss: isOpponentShadow,
+          prajiedCor: isOpponentShadow ? '#dc2626' : opponent.prajied_cor,
+          prajiedCorSec: isOpponentShadow ? '#f5b800' : (opponent.prajied_cor_sec || opponent.prajied_cor),
+          luvaCor: isOpponentShadow ? '#991b1b' : opponent.luva_cor,
           tomPele: opponent.tom_pele,
           cabelo: opponent.cabelo || null,
           genero: opponent.genero,
           showMongkon: true,
           emRitmoTreino: opponent.em_ritmo_treino,
-          shortEstilo: opponent.short_equipado || 'padrao',
+          shortEstilo: isOpponentShadow ? 'preto_ouro' : (opponent.short_equipado || 'padrao'),
           isBeltHolder: Boolean(opponent.is_belt_holder),
           animT
         });
@@ -1117,14 +1119,17 @@
     const vc2 = document.getElementById('vsOpponentCanvas');
     if (vc2) {
       const c2 = vc2.getContext('2d');
+      const isOpponentShadow = Boolean(opponent.is_boss_semanal || /sombra/i.test(String(opponent.nome_curto || opponent.nome_completo || '')));
       c2.imageSmoothingEnabled = false;
       c2.clearRect(0, 0, 96, 96);
       drawPixelFighter(c2, {
-        x: 48, y: 86, dir: -1, facing: -1, scale: 1.9, state: 'IDLE', pose: 'idle',
-        prajiedCor: opponent.prajied_cor, prajiedCorSec: opponent.prajied_cor_sec || opponent.prajied_cor,
-        luvaCor: opponent.luva_cor, tomPele: opponent.tom_pele, cabelo: opponent.cabelo || null,
+        x: 48, y: 86, dir: -1, facing: -1, scale: isOpponentShadow ? 2.0 : 1.9, state: 'IDLE', pose: 'idle',
+        isShadowBoss: isOpponentShadow,
+        prajiedCor: isOpponentShadow ? '#dc2626' : opponent.prajied_cor,
+        prajiedCorSec: isOpponentShadow ? '#f5b800' : (opponent.prajied_cor_sec || opponent.prajied_cor),
+        luvaCor: isOpponentShadow ? '#991b1b' : opponent.luva_cor, tomPele: opponent.tom_pele, cabelo: opponent.cabelo || null,
         genero: opponent.genero, showMongkon: true, emRitmoTreino: opponent.em_ritmo_treino,
-        shortEstilo: opponent.short_equipado || 'padrao', isBeltHolder: Boolean(opponent.is_belt_holder)
+        shortEstilo: isOpponentShadow ? 'preto_ouro' : (opponent.short_equipado || 'padrao'), isBeltHolder: Boolean(opponent.is_belt_holder)
       });
     }
 
