@@ -6212,7 +6212,7 @@ test('Regras de Domínio & Segurança da API: Dossiê 360 cartão Asaas direto, 
     assert.ok(planosJs.includes('/reabrir'));
     assert.ok(alunoDetJs.includes('PlanosModule.reabrirFaturaManual'));
     assert.ok(alunoDetJs.includes('debitoRecorrente: Boolean(this.currentMatricula?.debito_recorrente)'));
-    assert.ok(indexHtml.includes('/js/aluno-detalhes.js?v=3.2'));
+    assert.ok(indexHtml.includes('/js/aluno-detalhes.js?v=3.3'));
     assert.ok(indexHtml.includes('/js/alunos.js?v=6.3'));
     assert.ok(indexHtml.includes('/js/planos.js?v=5.2'));
     assert.ok(serverJs.includes("'/js', '/css'"));
@@ -7635,7 +7635,7 @@ test('Dashboard Admin UX: Grade KPI 3x2, Inadimplentes Semântico, Prajied Bicol
 
     // 1. HTML e versões cacheadas
     assert.ok(indexHtml.includes('/css/style.css?v=7.0'));
-    assert.ok(indexHtml.includes('/css/responsive.css?v=4.8'));
+    assert.ok(indexHtml.includes('/css/responsive.css?v=4.9'));
     assert.ok(indexHtml.includes('/js/dashboard.js?v=1.7'));
     assert.ok(indexHtml.includes('id="stat-inadimplentes-icon"'));
     assert.ok(indexHtml.includes('id="dashboard-modalidades-list" class="dashboard-dist-grid"'));
@@ -7712,9 +7712,9 @@ test('Página Alunos UX: 5 Colunas, tabular-nums, Prajied Diagonal Bicolor, Hier
     assert.ok(indexHtml.includes('id="btn-limpar-filtros-alunos"'));
     assert.ok(indexHtml.includes('id="alunos-mobile-list"'));
     assert.ok(indexHtml.includes('/css/style.css?v=7.0'));
-    assert.ok(indexHtml.includes('/css/components.css?v=4.1'));
-    assert.ok(indexHtml.includes('/css/responsive.css?v=4.8'));
-    assert.ok(indexHtml.includes('/js/ui.js?v=1.6'));
+    assert.ok(indexHtml.includes('/css/components.css?v=4.2'));
+    assert.ok(indexHtml.includes('/css/responsive.css?v=4.9'));
+    assert.ok(indexHtml.includes('/js/ui.js?v=1.7'));
     assert.ok(indexHtml.includes('/js/alunos.js?v=6.3'));
 
     // 2. UI.renderBeltBadge: sólido para Prajied Amarelo vs listra diagonal para Prajied Amarelo e Branco (+ XSS-safe)
@@ -7750,6 +7750,59 @@ test('Página Alunos UX: 5 Colunas, tabular-nums, Prajied Diagonal Bicolor, Hier
 
     assert.doesNotThrow(() => new Function(uiJs), 'ui.js deve compilar sem erros de sintaxe');
     assert.doesNotThrow(() => new Function(alunosJs), 'alunos.js deve compilar sem erros de sintaxe');
+});
+
+test('Modal 360° (Dossiê): hierarquia de ações, status de matrícula, Prajied bicolor, abas roláveis e seções colapsáveis', () => {
+    const indexHtml = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+    const uiJs = fs.readFileSync(path.join(__dirname, '../public/js/ui.js'), 'utf8');
+    const detalhesJs = fs.readFileSync(path.join(__dirname, '../public/js/aluno-detalhes.js'), 'utf8');
+    const componentsCss = fs.readFileSync(path.join(__dirname, '../public/css/components.css'), 'utf8');
+    const responsiveCss = fs.readFileSync(path.join(__dirname, '../public/css/responsive.css'), 'utf8');
+
+    // 1. UI.renderStatusBadge deve mapear corretamente status no feminino e masculino
+    assert.equal(UI.renderStatusBadge('ativa'), '<span class="badge-status ativo">Ativa</span>');
+    assert.equal(UI.renderStatusBadge('trancada'), '<span class="badge-status trancado">Trancada</span>');
+    assert.equal(UI.renderStatusBadge('cancelada'), '<span class="badge-status inativo">Cancelada</span>');
+    assert.equal(UI.renderStatusBadge('ativo'), '<span class="badge-status ativo">Ativo</span>');
+    const xssStatus = UI.renderStatusBadge('<script>alert(1)</script>');
+    assert.equal(xssStatus.includes('<script>'), false);
+
+    // 2. HTML do Modal 360: botões discretos de rolagem lateral nas abas + versões atualizadas
+    assert.ok(indexHtml.includes('id="dossier-tabs-wrap"'));
+    assert.ok(indexHtml.includes('id="dossie-tabs-scroll-left"'));
+    assert.ok(indexHtml.includes('id="dossie-tabs-scroll-right"'));
+    assert.ok(indexHtml.includes('/css/components.css?v=4.2'));
+    assert.ok(indexHtml.includes('/css/responsive.css?v=4.9'));
+    assert.ok(indexHtml.includes('/js/ui.js?v=1.7'));
+    assert.ok(indexHtml.includes('/js/aluno-detalhes.js?v=3.3'));
+
+    // 3. JS do Dossiê: ações primárias separadas do rodapé de conta, status explícito no financeiro, Prajied bicolor, scroll de abas e collapsibles
+    assert.ok(detalhesJs.includes('dossier-account-footer'));
+    assert.ok(detalhesJs.includes('dossier-danger-confirm'));
+    assert.ok(detalhesJs.includes('confirmDeleteAluno'));
+    assert.ok(detalhesJs.includes('dossier-contract-status-note'));
+    assert.ok(detalhesJs.includes('UI.resolveBeltColors'));
+    assert.ok(detalhesJs.includes('is-bicolor'));
+    assert.ok(detalhesJs.includes('updateTabsScrollState'));
+    assert.ok(detalhesJs.includes('can-scroll-left'));
+    assert.ok(detalhesJs.includes('can-scroll-right'));
+    assert.ok(detalhesJs.includes('dossier-collapsible'));
+    assert.ok(detalhesJs.includes('dossie-cal-month-select'));
+    assert.ok(detalhesJs.includes('setPresencasCalendarMonth'));
+
+    // 4. CSS desktop e responsivo
+    assert.ok(componentsCss.includes('.dossier-tabs-wrap.can-scroll-left'));
+    assert.ok(componentsCss.includes('.dossier-tabs-wrap.can-scroll-right'));
+    assert.ok(componentsCss.includes('.dossier-meta-grad-dot.is-bicolor'));
+    assert.ok(componentsCss.includes('.dossier-account-footer'));
+    assert.ok(componentsCss.includes('.dossier-collapsible'));
+    assert.ok(componentsCss.includes('.dossier-contract-status-note'));
+    const mobileDangerMatch = responsiveCss.match(/\.dossier-action-danger\s*\{[^}]*\}/);
+    assert.ok(mobileDangerMatch, 'Regra mobile .dossier-action-danger deve existir');
+    assert.equal(mobileDangerMatch[0].includes('grid-column'), false, 'Botão excluir não deve virar barra larga no mobile');
+
+    assert.doesNotThrow(() => new Function(uiJs), 'ui.js deve compilar sem erros de sintaxe');
+    assert.doesNotThrow(() => new Function(detalhesJs), 'aluno-detalhes.js deve compilar sem erros de sintaxe');
 });
 
 test.after(async () => {

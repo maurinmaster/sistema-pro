@@ -398,16 +398,26 @@ const UI = {
 
     // Renderizador de status
     renderStatusBadge(status) {
-        const allowed = ['ativo', 'inativo', 'trancado', 'bloqueado', 'experimental'];
-        const s = allowed.includes(status) ? status : 'inativo';
-        const labels = {
-            ativo: 'Ativo',
-            inativo: 'Inativo',
-            trancado: 'Trancado',
-            bloqueado: 'Bloqueado',
-            experimental: 'Experimental'
+        const raw = String(status || '').trim().toLowerCase();
+        const statusMap = {
+            ativo: { cls: 'ativo', label: 'Ativo' },
+            ativa: { cls: 'ativo', label: 'Ativa' },
+            inativo: { cls: 'inativo', label: 'Inativo' },
+            inativa: { cls: 'inativo', label: 'Inativa' },
+            trancado: { cls: 'trancado', label: 'Trancado' },
+            trancada: { cls: 'trancado', label: 'Trancada' },
+            cancelado: { cls: 'inativo', label: 'Cancelado' },
+            cancelada: { cls: 'inativo', label: 'Cancelada' },
+            encerrado: { cls: 'inativo', label: 'Encerrado' },
+            encerrada: { cls: 'inativo', label: 'Encerrada' },
+            bloqueado: { cls: 'bloqueado', label: 'Bloqueado' },
+            experimental: { cls: 'experimental', label: 'Experimental' }
         };
-        return `<span class="badge-status ${s}">${labels[s] || this.escapeHtml(status)}</span>`;
+        const entry = statusMap[raw] || {
+            cls: 'inativo',
+            label: status ? this.escapeHtml(String(status)) : 'Inativo'
+        };
+        return `<span class="badge-status ${entry.cls}">${entry.label}</span>`;
     },
 
     // Barramento leve de eventos (EventBus) para desacoplar comunicação entre módulos do frontend

@@ -16,8 +16,8 @@
     <link rel="stylesheet" href="/css/variables.css?v=3.7">
     <link rel="stylesheet" href="/css/animations.css?v=3.7">
     <link rel="stylesheet" href="/css/style.css?v=7.0">
-    <link rel="stylesheet" href="/css/components.css?v=4.1">
-    <link rel="stylesheet" href="/css/responsive.css?v=4.8">
+    <link rel="stylesheet" href="/css/components.css?v=4.2">
+    <link rel="stylesheet" href="/css/responsive.css?v=4.9">
 </head>
 
 <body>
@@ -2959,7 +2959,14 @@
             </div>
 
             <!-- Abas Fixas do Dossiê -->
-            <div class="dossier-tabs-wrap">
+            <div class="dossier-tabs-wrap" id="dossier-tabs-wrap">
+                <button type="button" class="dossier-tabs-scroll-btn is-left" id="dossie-tabs-scroll-left"
+                    aria-label="Ver abas à esquerda" title="Ver abas à esquerda">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="m15 18-6-6 6-6" />
+                    </svg>
+                </button>
                 <div class="dossier-tabs" role="tablist" aria-label="Seções do dossiê do aluno">
                     <button type="button" class="dossier-tab-btn active" data-tab="geral" role="tab"
                         aria-selected="true">
@@ -3014,6 +3021,13 @@
                         <span>Avaliação RPG</span>
                     </button>
                 </div>
+                <button type="button" class="dossier-tabs-scroll-btn is-right" id="dossie-tabs-scroll-right"
+                    aria-label="Ver abas à direita" title="Ver abas à direita">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="m9 18 6-6-6-6" />
+                    </svg>
+                </button>
             </div>
 
             <div class="modal-body dossier-scroll-body">
@@ -5506,10 +5520,10 @@
 
     <!-- Scripts da Aplicação (Vanilla JS) -->
     <script src="/js/api.js?v=1.1"></script>
-    <script src="/js/ui.js?v=1.6"></script>
+    <script src="/js/ui.js?v=1.7"></script>
     <script src="/js/auth.js?v=1.5"></script>
     <script src="/js/rpg-avaliacao.js?v=2.4"></script>
-    <script src="/js/aluno-detalhes.js?v=3.2"></script>
+    <script src="/js/aluno-detalhes.js?v=3.3"></script>
     <script src="/js/alunos.js?v=6.3"></script>
     <script src="/js/dashboard.js?v=1.7"></script>
     <script src="/js/checkins.js?v=2.5"></script>

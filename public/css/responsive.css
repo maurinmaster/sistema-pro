@@ -641,8 +641,9 @@
         gap: 5px 7px !important;
     }
 
+    .dossier-tabs-wrap::before,
     .dossier-tabs-wrap::after {
-        opacity: 1;
+        width: 28px;
     }
 
     .modal-box-dossier .dossier-tabs {
@@ -651,9 +652,9 @@
     }
 
     .modal-box-dossier .dossier-tab-btn {
-        padding: 11px 16px;
-        font-size: 12.5px;
-        gap: 7px;
+        padding: 10px 13px;
+        font-size: 12px;
+        gap: 6px;
     }
 
     .modal-box-dossier .dossier-scroll-body {
@@ -670,9 +671,61 @@
         width: 100%;
     }
 
+    .dossier-account-actions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+    }
+
     .dossier-action-danger {
         margin-left: 0;
-        grid-column: 1 / -1;
+    }
+
+    .dossier-danger-confirm {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .dossier-danger-confirm-actions {
+        width: 100%;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .dossier-collapsible-summary {
+        padding: 10px 12px;
+    }
+
+    .dossier-collapsible-body {
+        padding: 11px 12px;
+    }
+
+    .dossie-period-bar {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .dossie-period-controls {
+        justify-content: space-between;
+    }
+
+    .dossie-period-select {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .dossier-rpg-toolbar {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .dossier-rpg-toolbar-actions {
+        width: 100%;
+    }
+
+    .dossier-rpg-toolbar-actions .btn {
+        flex: 1;
+        justify-content: center;
     }
 
     .dossier-info-grid {
@@ -828,7 +881,9 @@
 }
 
 @media (max-width: 420px) {
-    .dossier-quick-actions {
+    .dossier-quick-actions,
+    .dossier-account-actions,
+    .dossier-danger-confirm-actions {
         grid-template-columns: 1fr;
     }
 }

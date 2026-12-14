@@ -53,6 +53,7 @@ const AlunoDetalhesModule = {
         this.bindContractEvents();
         this.bindAvaliacaoEvents();
         this.bindPresencasCalendarEvents();
+        this.bindTabsScrollEvents();
 
         const dossieAvatarEl = document.getElementById('dossie-avatar');
         if (dossieAvatarEl) {
@@ -69,6 +70,110 @@ const AlunoDetalhesModule = {
                     fallbackUrl: fallbackAvatar
                 });
             });
+        }
+    },
+
+    bindTabsScrollEvents() {
+        const tabsEl = document.querySelector('#modal-dossie .dossier-tabs');
+        const btnLeft = document.getElementById('dossie-tabs-scroll-left');
+        const btnRight = document.getElementById('dossie-tabs-scroll-right');
+        const scrollBody = document.querySelector('#modal-dossie .dossier-scroll-body');
+        const tabsWrap = document.getElementById('dossier-tabs-wrap') || document.querySelector('#modal-dossie .dossier-tabs-wrap');
+
+        if (tabsEl) {
+            tabsEl.addEventListener('scroll', () => this.updateTabsScrollState(), { passive: true });
+        }
+        if (btnLeft && tabsEl) {
+            btnLeft.addEventListener('click', () => {
+                tabsEl.scrollBy({ left: -160, behavior: 'smooth' });
+            });
+        }
+        if (btnRight && tabsEl) {
+            btnRight.addEventListener('click', () => {
+                tabsEl.scrollBy({ left: 160, behavior: 'smooth' });
+            });
+        }
+        if (scrollBody && tabsWrap) {
+            scrollBody.addEventListener('scroll', () => {
+                tabsWrap.classList.toggle('is-scrolled', scrollBody.scrollTop > 4);
+            }, { passive: true });
+        }
+        window.addEventListener('resize', () => this.updateTabsScrollState(), { passive: true });
+    },
+
+    updateTabsScrollState() {
+        const tabsWrap = document.getElementById('dossier-tabs-wrap') || document.querySelector('#modal-dossie .dossier-tabs-wrap');
+        const tabsEl = document.querySelector('#modal-dossie .dossier-tabs');
+        if (!tabsWrap || !tabsEl) return;
+
+        const maxScroll = Math.max(0, tabsEl.scrollWidth - tabsEl.clientWidth);
+        const canLeft = maxScroll > 4 && tabsEl.scrollLeft > 4;
+        const canRight = maxScroll > 4 && tabsEl.scrollLeft < maxScroll - 4;
+
+        tabsWrap.classList.toggle('can-scroll-left', canLeft);
+        tabsWrap.classList.toggle('can-scroll-right', canRight);
+    },
+
+    scheduleTabsScrollSync() {
+        if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => this.updateTabsScrollState());
+        } else {
+            this.updateTabsScrollState();
+        }
+        setTimeout(() => this.updateTabsScrollState(), 180);
+    },
+
+    toggleDeleteConfirm(show) {
+        const box = document.getElementById('dossier-danger-confirm');
+        if (!box) return;
+        box.hidden = !show;
+        if (show) {
+            try {
+                box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            } catch {
+                // Ignora em ambientes sem scrollIntoView
+            }
+        }
+    },
+
+    async confirmDeleteAluno(alunoId, encodedNome) {
+        if (window.AuthModule && !AuthModule.can('delete_alunos')) {
+            UI.showToast('Você não tem permissão para remover cadastros.', 'warning');
+            return;
+        }
+        const safeId = Number(alunoId);
+        if (!Number.isInteger(safeId) || safeId <= 0) return;
+
+        let nome = 'Aluno';
+        try {
+            nome = encodedNome ? decodeURIComponent(encodedNome) : nome;
+        } catch {
+            nome = String(encodedNome || nome);
+        }
+
+        const confirmBtn = document.getElementById('btn-confirm-delete-aluno-dossie');
+        if (confirmBtn) {
+            confirmBtn.disabled = true;
+            confirmBtn.textContent = 'Movendo...';
+        }
+
+        try {
+            const res = await API.delete(`/alunos/${safeId}`);
+            if (!res || !res.success) {
+                throw new Error(res?.error || 'Não foi possível mover o aluno para a lixeira.');
+            }
+            UI.showToast(`Aluno "${nome}" movido para a lixeira com sucesso.`, 'success');
+            UI.closeModal('modal-dossie');
+            if (window.AlunosModule) {
+                if (typeof AlunosModule.loadAlunos === 'function') await AlunosModule.loadAlunos();
+                if (typeof AlunosModule.atualizarContadorLixeira === 'function') await AlunosModule.atualizarContadorLixeira();
+            }
+        } catch (err) {
+            UI.showToast(err?.message || 'Erro ao mover aluno para a lixeira.', 'error');
+            if (confirmBtn) {
+                confirmBtn.disabled = false;
+                confirmBtn.textContent = 'Confirmar envio para Lixeira';
+            }
         }
     },
 
@@ -264,7 +369,10 @@ const AlunoDetalhesModule = {
             const extraCount = Math.max((avaliacoes || []).length - 1, 0);
             return {
                 label: `${mod}${atualGrad.nivel_nome || ''}`.trim(),
+                nivelNome: atualGrad.nivel_nome || '',
                 color: atualGrad.cor_hex_primaria || '#38bdf8',
+                corPrimaria: atualGrad.cor_hex_primaria || '#38bdf8',
+                corSecundaria: atualGrad.cor_hex_secundaria || null,
                 extraCount
             };
         }
@@ -273,7 +381,10 @@ const AlunoDetalhesModule = {
             const extraCount = Math.max((avaliacoes || []).length - 1, 0);
             return {
                 label: `${mod}${atualAval.nivel_nome || ''}`.trim(),
+                nivelNome: atualAval.nivel_nome || '',
                 color: atualAval.cor_hex_primaria || '#38bdf8',
+                corPrimaria: atualAval.cor_hex_primaria || '#38bdf8',
+                corSecundaria: atualAval.cor_hex_secundaria || null,
                 extraCount
             };
         }
@@ -409,6 +520,10 @@ const AlunoDetalhesModule = {
 
         const scrollBody = document.querySelector('#modal-dossie .dossier-scroll-body');
         if (scrollBody) scrollBody.scrollTop = 0;
+
+        const tabsWrap = document.getElementById('dossier-tabs-wrap') || document.querySelector('#modal-dossie .dossier-tabs-wrap');
+        if (tabsWrap) tabsWrap.classList.remove('is-scrolled');
+        this.scheduleTabsScrollSync();
     },
 
     async openDossier(id) {
@@ -416,6 +531,7 @@ const AlunoDetalhesModule = {
         this.updateTabIndicators([], [], []);
         this.switchTab('geral');
         UI.openModal('modal-dossie');
+        this.scheduleTabsScrollSync();
 
         const tabGeral = document.getElementById('dossier-tab-geral');
         if (tabGeral) {
@@ -461,13 +577,24 @@ const AlunoDetalhesModule = {
 
         this.updateTabIndicators(faturas || [], avaliacoes || [], graduacoes || []);
         const gradSummary = this.getCurrentGraduationSummary(graduacoes || [], avaliacoes || []);
-        const gradMetaHtml = gradSummary ? `
-            <span class="dossier-meta-grad" title="Graduação atual">
-                <span class="dossier-meta-grad-dot" style="background: ${UI.sanitizeColor(gradSummary.color, '#38bdf8')};"></span>
-                <span>Graduação: <strong>${UI.escapeHtml(gradSummary.label)}</strong></span>
-                ${gradSummary.extraCount > 0 ? `<span class="dossier-meta-extra">+${gradSummary.extraCount}</span>` : ''}
-            </span>
-        ` : '';
+        let gradMetaHtml = '';
+        if (gradSummary) {
+            const beltColors = UI.resolveBeltColors(
+                gradSummary.nivelNome || gradSummary.label,
+                gradSummary.corPrimaria || gradSummary.color,
+                gradSummary.corSecundaria
+            );
+            const dotStyle = beltColors.isBicolor
+                ? `background: repeating-linear-gradient(135deg, ${beltColors.pColor} 0px, ${beltColors.pColor} 4px, ${beltColors.sColor} 4px, ${beltColors.sColor} 8px);`
+                : `background: ${beltColors.pColor};`;
+            gradMetaHtml = `
+                <span class="dossier-meta-grad" title="Graduação atual">
+                    <span class="dossier-meta-grad-dot${beltColors.isBicolor ? ' is-bicolor' : ''}" style="${dotStyle}"></span>
+                    <span>Graduação: <strong>${UI.escapeHtml(gradSummary.label)}</strong></span>
+                    ${gradSummary.extraCount > 0 ? `<span class="dossier-meta-extra">+${gradSummary.extraCount}</span>` : ''}
+                </span>
+            `;
+        }
 
         document.getElementById('dossie-meta').innerHTML = `
             ${UI.renderStatusBadge(aluno.status)}
@@ -558,54 +685,37 @@ const AlunoDetalhesModule = {
         }
 
         // TAB 1: GERAL & SAÚDE
+        const canConquista = !window.AuthModule || AuthModule.can('manage_conquistas') || AuthModule.can('promote_faixas');
+        const canDeleteAluno = !window.AuthModule || AuthModule.can('delete_alunos');
         document.getElementById('dossier-tab-geral').innerHTML = `
-            <div class="dossier-quick-actions">
-                ${canEditAluno ? `
-                    <button type="button" class="dossier-action-btn dossier-action-primary"
-                        onclick="UI.closeModal('modal-dossie'); AlunosModule.openEditModal(${safeAlunoId})">
-                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
-                            <path d="m15 5 4 4" />
-                        </svg>
-                        <span>Editar Dados</span>
-                    </button>
-                ` : ''}
-                ${(!window.AuthModule || AuthModule.can('manage_conquistas') || AuthModule.can('promote_faixas')) ? `
-                    <button type="button" class="dossier-action-btn dossier-action-amber"
-                        onclick="AlunoDetalhesModule.openModalConquistaProfessor(${safeAlunoId})">
-                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
-                            <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
-                            <path d="M4 22h16" />
-                            <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22" />
-                            <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22" />
-                            <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" />
-                        </svg>
-                        <span>Conquista de Luta</span>
-                    </button>
-                ` : ''}
-                <button type="button" class="dossier-action-btn dossier-action-neutral"
-                    onclick="AlunosModule.openResetSenhaModal(${safeAlunoId}, '${encodedAlunoNome}')">
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" />
-                        <circle cx="16.5" cy="7.5" r=".5" fill="currentColor" />
-                    </svg>
-                    <span>Resetar Senha</span>
-                </button>
-                ${(!window.AuthModule || AuthModule.can('delete_alunos')) ? `
-                    <button type="button" class="dossier-action-btn dossier-action-danger"
-                        onclick="UI.closeModal('modal-dossie'); AlunosModule.deleteAluno(${safeAlunoId}, '${encodedAlunoNome}')">
-                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M3 6h18" />
-                            <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-                            <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-                            <line x1="10" x2="10" y1="11" y2="17" />
-                            <line x1="14" x2="14" y1="11" y2="17" />
-                        </svg>
-                        <span>Excluir</span>
-                    </button>
-                ` : ''}
-            </div>
+            ${(canEditAluno || canConquista) ? `
+                <div class="dossier-quick-actions">
+                    ${canEditAluno ? `
+                        <button type="button" class="dossier-action-btn dossier-action-primary"
+                            onclick="UI.closeModal('modal-dossie'); AlunosModule.openEditModal(${safeAlunoId})">
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+                                <path d="m15 5 4 4" />
+                            </svg>
+                            <span>Editar Dados</span>
+                        </button>
+                    ` : ''}
+                    ${canConquista ? `
+                        <button type="button" class="dossier-action-btn dossier-action-amber"
+                            onclick="AlunoDetalhesModule.openModalConquistaProfessor(${safeAlunoId})">
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
+                                <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
+                                <path d="M4 22h16" />
+                                <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22" />
+                                <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22" />
+                                <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" />
+                            </svg>
+                            <span>Conquista de Luta</span>
+                        </button>
+                    ` : ''}
+                </div>
+            ` : ''}
 
             <div class="dossier-info-grid">
                 <div class="stat-card dossier-info-card">
@@ -670,14 +780,63 @@ const AlunoDetalhesModule = {
                     </div>
                 </div>
             ` : ''}
+
+            <div class="dossier-account-footer">
+                <div class="dossier-account-footer-head">
+                    <div>
+                        <strong>Ações de Conta &amp; Segurança</strong>
+                        <span>Acesso ao portal e gerenciamento sensível do cadastro.</span>
+                    </div>
+                </div>
+                <div class="dossier-account-actions">
+                    <button type="button" class="dossier-action-btn dossier-action-neutral"
+                        onclick="AlunosModule.openResetSenhaModal(${safeAlunoId}, '${encodedAlunoNome}')">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" />
+                            <circle cx="16.5" cy="7.5" r=".5" fill="currentColor" />
+                        </svg>
+                        <span>Resetar Senha</span>
+                    </button>
+                    ${canDeleteAluno ? `
+                        <button type="button" class="dossier-action-btn dossier-action-danger"
+                            onclick="AlunoDetalhesModule.toggleDeleteConfirm(true)">
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M3 6h18" />
+                                <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+                                <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                                <line x1="10" x2="10" y1="11" y2="17" />
+                                <line x1="14" x2="14" y1="11" y2="17" />
+                            </svg>
+                            <span>Excluir Cadastro</span>
+                        </button>
+                    ` : ''}
+                </div>
+                ${canDeleteAluno ? `
+                    <div class="dossier-danger-confirm" id="dossier-danger-confirm" hidden>
+                        <div class="dossier-danger-confirm-text">
+                            <strong>Confirmar envio para a Lixeira?</strong>
+                            <span>Mover o cadastro de <strong>${UI.escapeHtml(formattedNome)}</strong> para a Lixeira remove o aluno da lista principal, mas permite restauração posterior.</span>
+                        </div>
+                        <div class="dossier-danger-confirm-actions">
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="AlunoDetalhesModule.toggleDeleteConfirm(false)">
+                                Cancelar
+                            </button>
+                            <button type="button" id="btn-confirm-delete-aluno-dossie" class="btn btn-danger btn-sm"
+                                onclick="AlunoDetalhesModule.confirmDeleteAluno(${safeAlunoId}, '${encodedAlunoNome}')">
+                                Confirmar envio para Lixeira
+                            </button>
+                        </div>
+                    </div>
+                ` : ''}
+            </div>
         `;
 
-        // TAB 2: GRADUAÇÕES (AVALIAÇÃO ACIMA, HISTÓRICO ABAIXO)
+        // TAB 2: GRADUAÇÕES (SEÇÕES COLAPSÁVEIS & PRAJIED BICOLOR)
         const canPromote = !window.AuthModule || AuthModule.can('promote_faixas');
-        let avaliacoesHtml = '';
+        let avaliacoesInnerHtml = '';
         if (avaliacoes.length === 0) {
-            avaliacoesHtml = `
-                <div style="background: rgba(30, 41, 59, 0.4); border: 1px dashed var(--border-color); border-radius: 12px; padding: 22px; text-align: center; margin-bottom: 22px;">
+            avaliacoesInnerHtml = `
+                <div style="background: rgba(30, 41, 59, 0.4); border: 1px dashed var(--border-color); border-radius: 12px; padding: 20px; text-align: center;">
                     <div style="font-size: 14px; font-weight: 600; color: var(--text-main); margin-bottom: 4px;">Nenhuma graduação ativa registrada</div>
                     <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 14px;">Efetive uma matrícula ou lance a graduação inicial para habilitar as avaliações técnicas.</div>
                     <button class="btn btn-primary btn-sm" onclick="AlunosModule.openPromoModal(${safeAlunoId}, '${encodedAlunoNome}')">
@@ -686,151 +845,194 @@ const AlunoDetalhesModule = {
                 </div>
             `;
         } else {
-            avaliacoesHtml = `
-                <div style="margin-bottom: 24px;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 10px;">
-                        <div>
-                            <div style="font-weight: 700; font-size: 15px; color: #ffffff;">Avaliações Técnicas &amp; Faixa Atual</div>
-                            <div style="font-size: 12px; color: var(--text-muted);">Toque no card para abrir a ficha de avaliação e pontuar os requisitos.</div>
-                        </div>
-                        <button class="btn btn-secondary btn-sm" onclick="AlunosModule.openPromoModal(${safeAlunoId}, '${encodedAlunoNome}')">
-                            + Nova Graduação Manual
-                        </button>
-                    </div>
+            avaliacoesInnerHtml = `
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 10px;">
+                    <div style="font-size: 12px; color: var(--text-muted);">Toque no card para abrir a ficha de avaliação e pontuar os requisitos.</div>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="AlunosModule.openPromoModal(${safeAlunoId}, '${encodedAlunoNome}')">
+                        + Nova Graduação Manual
+                    </button>
+                </div>
 
-                    <div class="dossier-eval-grid">
-                        ${avaliacoes.map(av => {
-                            const isApto = av.apto === 1;
-                            const pct = Number(av.percentual_obtido || 0);
-                            const minPct = Number(av.porcentagem_minima || 70);
-                            const safeModId = Number(av.modalidade_id);
-                            const safeNivelId = Number(av.graduacao_nivel_id);
-                            const safeAlunoGradId = Number(av.aluno_graduacao_id) || 0;
-                            const hasNextBelt = !!av.proxima_graduacao;
-                            const podeRetroceder = canPromote && Boolean(av.pode_retroceder) && Boolean(av.graduacao_anterior_retrocesso);
-                            const retroNome = av.graduacao_anterior_retrocesso?.nome || '';
+                <div class="dossier-eval-grid">
+                    ${avaliacoes.map(av => {
+                        const isApto = av.apto === 1;
+                        const pct = Number(av.percentual_obtido || 0);
+                        const minPct = Number(av.porcentagem_minima || 70);
+                        const safeModId = Number(av.modalidade_id);
+                        const safeNivelId = Number(av.graduacao_nivel_id);
+                        const safeAlunoGradId = Number(av.aluno_graduacao_id) || 0;
+                        const hasNextBelt = !!av.proxima_graduacao;
+                        const podeRetroceder = canPromote && Boolean(av.pode_retroceder) && Boolean(av.graduacao_anterior_retrocesso);
+                        const retroNome = av.graduacao_anterior_retrocesso?.nome || '';
+                        const avColors = UI.resolveBeltColors(av.nivel_nome, av.cor_hex_primaria, av.cor_hex_secundaria);
 
-                            return `
-                                <div class="stat-card" style="cursor: pointer; padding: 16px; border-left: 4px solid ${UI.sanitizeColor(av.cor_hex_primaria, '#38bdf8')}; transition: transform 0.2s, box-shadow 0.2s; position: relative;"
-                                     onclick="AlunoDetalhesModule.openModalAvaliacao(${safeAlunoId}, ${safeModId}, ${safeNivelId})"
-                                     title="Clique na faixa para lançar notas e avaliar">
-                                    <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; margin-bottom: 12px;">
-                                        <div style="min-width: 0;">
-                                            <span style="font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px;">${UI.escapeHtml(av.modalidade_nome)}</span>
-                                            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px;">
-                                                ${UI.renderBeltBadge(av.nivel_nome, av.cor_hex_primaria, av.cor_hex_secundaria)}
-                                                <span style="font-weight: 700; font-size: 14px; color: #ffffff;">${UI.escapeHtml(av.nivel_nome)}</span>
-                                            </div>
-                                        </div>
-                                        <div>
-                                            ${isApto 
-                                                ? `<span class="badge-status ativo" style="font-size: 11px; font-weight: 700;">Apto (${pct}%)</span>` 
-                                                : `<span class="badge-status pendente" style="font-size: 11px;">Em Evolução (${pct}%)</span>`
-                                            }
+                        return `
+                            <div class="stat-card" style="cursor: pointer; padding: 14px; border-left: 4px solid ${avColors.pColor}; transition: transform 0.2s, box-shadow 0.2s; position: relative;"
+                                 onclick="AlunoDetalhesModule.openModalAvaliacao(${safeAlunoId}, ${safeModId}, ${safeNivelId})"
+                                 title="Clique na faixa para lançar notas e avaliar">
+                                <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
+                                    <div style="min-width: 0;">
+                                        <span style="font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px;">${UI.escapeHtml(av.modalidade_nome)}</span>
+                                        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px;">
+                                            ${UI.renderBeltBadge(av.nivel_nome, av.cor_hex_primaria, av.cor_hex_secundaria)}
+                                            <span style="font-weight: 700; font-size: 14px; color: #ffffff;">${UI.escapeHtml(av.nivel_nome)}</span>
                                         </div>
                                     </div>
-
-                                    <!-- Barra de Progresso / Porcentagem -->
-                                    <div style="margin-bottom: 12px;">
-                                        <div style="display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 4px;">
-                                            <span style="color: var(--text-muted);">Aproveitamento dos Requisitos</span>
-                                            <span style="font-weight: 700; color: ${isApto ? '#10b981' : '#38bdf8'};">${pct}% <span style="font-weight: 400; color: var(--text-muted);">(Mín: ${minPct}%)</span></span>
-                                        </div>
-                                        <div style="width: 100%; height: 7px; background: rgba(255,255,255,0.08); border-radius: 999px; overflow: hidden;">
-                                            <div style="width: ${Math.min(pct, 100)}%; height: 100%; background: ${isApto ? 'linear-gradient(90deg, #10b981, #059669)' : 'linear-gradient(90deg, #38bdf8, #2563eb)'}; border-radius: 999px; transition: width 0.3s;"></div>
-                                        </div>
-                                    </div>
-
-                                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--text-secondary); border-top: 1px solid rgba(255,255,255,0.06); padding-top: 10px; margin-top: 10px;">
-                                        <div>
-                                            <strong>${Number(av.total_itens) || 0}</strong> requisitos • ${Number(av.total_pontos_obtidos) || 0}/${Number(av.total_pontos_possiveis) || ((Number(av.total_itens) || 0) * 5)} pts
-                                        </div>
-                                        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                                            <button type="button" class="btn btn-secondary btn-sm" style="padding: 6px 12px; min-height: 36px; font-size: 12px;"
-                                                onclick="event.stopPropagation(); AlunoDetalhesModule.openModalAvaliacao(${safeAlunoId}, ${safeModId}, ${safeNivelId})">
-                                                Lançar Notas
-                                            </button>
-                                            ${isApto && hasNextBelt ? `
-                                                <button type="button" class="btn btn-success btn-sm" style="padding: 6px 12px; min-height: 36px; font-size: 12px; font-weight: 700;"
-                                                    onclick="event.stopPropagation(); AlunoDetalhesModule.openModalAvaliacao(${safeAlunoId}, ${safeModId}, ${safeNivelId})">
-                                                    Promover
-                                                </button>
-                                            ` : ''}
-                                            ${podeRetroceder ? `
-                                                <button type="button" class="btn btn-secondary btn-sm" style="padding: 6px 11px; min-height: 36px; font-size: 12px; color: #f59e0b; border-color: rgba(245, 158, 11, 0.35);"
-                                                    title="${UI.escapeHtml(`Desfazer promoção e retroceder para "${retroNome}"`)}"
-                                                    onclick="event.stopPropagation(); AlunoDetalhesModule.retrocederGraduacao(${safeAlunoId}, ${safeModId}, ${safeAlunoGradId})">
-                                                    ↩ Retroceder
-                                                </button>
-                                            ` : ''}
-                                        </div>
+                                    <div>
+                                        ${isApto 
+                                            ? `<span class="badge-status ativo" style="font-size: 11px; font-weight: 700;">Apto (${pct}%)</span>` 
+                                            : `<span class="badge-status pendente" style="font-size: 11px;">Em Evolução (${pct}%)</span>`
+                                        }
                                     </div>
                                 </div>
-                            `;
-                        }).join('')}
-                    </div>
-                </div>
-            `;
-        }
 
-        const gradTimeline = graduacoes.length === 0 ? `
-            <div style="text-align: center; padding: 20px; color: var(--text-muted); font-size: 13px;">
-                Nenhum histórico anterior registrado.
-            </div>
-        ` : `
-            <div style="margin-top: 10px;">
-                <div style="font-weight: 700; font-size: 14px; color: #ffffff; margin-bottom: 12px;">Histórico de Graduações</div>
-                <div class="timeline">
-                    ${graduacoes.map(g => {
-                        const canRollbackItem = canPromote && g.atual && Boolean(g.pode_retroceder) && Boolean(g.graduacao_anterior_retrocesso);
-                        const rollbackTargetNome = g.graduacao_anterior_retrocesso?.nome || '';
-                        return `
-                        <div class="timeline-item">
-                            <div class="timeline-dot" style="border-color: ${UI.sanitizeColor(g.cor_hex_primaria, '#94a3b8')};"></div>
-                            <div class="timeline-card">
-                                <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 8px 12px;">
-                                    <div style="min-width: 0; flex: 1;">
-                                        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px;">
-                                            ${UI.renderBeltBadge(g.nivel_nome, g.cor_hex_primaria, g.cor_hex_secundaria)}
-                                            ${g.atual ? '<span class="badge-status ativo" style="font-size: 10px; padding: 2px 6px;">Atual</span>' : ''}
-                                        </div>
-                                        <div style="font-size: 13px; font-weight: 600; color: var(--text-main);">${UI.escapeHtml(g.modalidade_nome)}</div>
-                                        <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">
-                                            Avaliador: <strong>${UI.escapeHtml(g.professor_avaliador || 'Não Informado')}</strong>
-                                        </div>
-                                        ${g.observacoes ? `<div style="font-size: 12px; margin-top: 6px; font-style: italic; color: var(--text-secondary); word-break: break-word;">${UI.escapeHtml(g.observacoes)}</div>` : ''}
+                                <!-- Barra de Progresso / Porcentagem -->
+                                <div style="margin-bottom: 10px;">
+                                    <div style="display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 4px;">
+                                        <span style="color: var(--text-muted);">Aproveitamento dos Requisitos</span>
+                                        <span style="font-weight: 700; color: ${isApto ? '#10b981' : '#38bdf8'};">${pct}% <span style="font-weight: 400; color: var(--text-muted);">(Mín: ${minPct}%)</span></span>
                                     </div>
-                                    <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px;">
-                                        <div style="text-align: right; font-family: var(--font-mono); font-size: 12px; color: var(--text-muted); white-space: nowrap;">
-                                            ${UI.formatDate(g.data_graduacao)}
-                                        </div>
-                                        ${canRollbackItem ? `
-                                            <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 10px; font-size: 11px; color: #f59e0b; border-color: rgba(245, 158, 11, 0.35);"
-                                                title="${UI.escapeHtml(`Desfazer promoção e retroceder para "${rollbackTargetNome}"`)}"
-                                                onclick="AlunoDetalhesModule.retrocederGraduacao(${safeAlunoId}, ${Number(g.modalidade_id)}, ${Number(g.id)})">
+                                    <div style="width: 100%; height: 7px; background: rgba(255,255,255,0.08); border-radius: 999px; overflow: hidden;">
+                                        <div style="width: ${Math.min(pct, 100)}%; height: 100%; background: ${isApto ? 'linear-gradient(90deg, #10b981, #059669)' : 'linear-gradient(90deg, #38bdf8, #2563eb)'}; border-radius: 999px; transition: width 0.3s;"></div>
+                                    </div>
+                                </div>
+
+                                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--text-secondary); border-top: 1px solid rgba(255,255,255,0.06); padding-top: 10px; margin-top: 10px;">
+                                    <div>
+                                        <strong>${Number(av.total_itens) || 0}</strong> requisitos • ${Number(av.total_pontos_obtidos) || 0}/${Number(av.total_pontos_possiveis) || ((Number(av.total_itens) || 0) * 5)} pts
+                                    </div>
+                                    <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                                        <button type="button" class="btn btn-secondary btn-sm" style="padding: 6px 12px; min-height: 36px; font-size: 12px;"
+                                            onclick="event.stopPropagation(); AlunoDetalhesModule.openModalAvaliacao(${safeAlunoId}, ${safeModId}, ${safeNivelId})">
+                                            Lançar Notas
+                                        </button>
+                                        ${isApto && hasNextBelt ? `
+                                            <button type="button" class="btn btn-success btn-sm" style="padding: 6px 12px; min-height: 36px; font-size: 12px; font-weight: 700;"
+                                                onclick="event.stopPropagation(); AlunoDetalhesModule.openModalAvaliacao(${safeAlunoId}, ${safeModId}, ${safeNivelId})">
+                                                Promover
+                                            </button>
+                                        ` : ''}
+                                        ${podeRetroceder ? `
+                                            <button type="button" class="btn btn-secondary btn-sm" style="padding: 6px 11px; min-height: 36px; font-size: 12px; color: #f59e0b; border-color: rgba(245, 158, 11, 0.35);"
+                                                title="${UI.escapeHtml(`Desfazer promoção e retroceder para "${retroNome}"`)}"
+                                                onclick="event.stopPropagation(); AlunoDetalhesModule.retrocederGraduacao(${safeAlunoId}, ${safeModId}, ${safeAlunoGradId})">
                                                 ↩ Retroceder
                                             </button>
                                         ` : ''}
                                     </div>
                                 </div>
                             </div>
-                        </div>
-                    `;
+                        `;
                     }).join('')}
                 </div>
+            `;
+        }
+
+        const avaliacoesSectionHtml = `
+            <details class="dossier-collapsible" open>
+                <summary class="dossier-collapsible-summary">
+                    <span class="dossier-collapsible-title">Avaliações Técnicas &amp; Faixa Atual</span>
+                    <span class="dossier-collapsible-right">
+                        <span class="dossier-collapsible-pill">${avaliacoes.length} ativa(s)</span>
+                        <span class="dossier-collapsible-chevron" aria-hidden="true">▾</span>
+                    </span>
+                </summary>
+                <div class="dossier-collapsible-body">
+                    ${avaliacoesInnerHtml}
+                </div>
+            </details>
+        `;
+
+        const gradTimelineInner = graduacoes.length === 0 ? `
+            <div style="text-align: center; padding: 20px; color: var(--text-muted); font-size: 13px;">
+                Nenhum histórico anterior registrado.
+            </div>
+        ` : `
+            <div class="timeline">
+                ${graduacoes.map(g => {
+                    const canRollbackItem = canPromote && g.atual && Boolean(g.pode_retroceder) && Boolean(g.graduacao_anterior_retrocesso);
+                    const rollbackTargetNome = g.graduacao_anterior_retrocesso?.nome || '';
+                    const beltDotColors = UI.resolveBeltColors(g.nivel_nome, g.cor_hex_primaria, g.cor_hex_secundaria);
+                    const dotStyle = beltDotColors.isBicolor
+                        ? `border-color: ${beltDotColors.pColor}; background: repeating-linear-gradient(135deg, ${beltDotColors.pColor} 0px, ${beltDotColors.pColor} 4px, ${beltDotColors.sColor} 4px, ${beltDotColors.sColor} 8px);`
+                        : `border-color: ${beltDotColors.pColor};`;
+                    return `
+                    <div class="timeline-item">
+                        <div class="timeline-dot" style="${dotStyle}"></div>
+                        <div class="timeline-card">
+                            <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 8px 12px;">
+                                <div style="min-width: 0; flex: 1;">
+                                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px;">
+                                        ${UI.renderBeltBadge(g.nivel_nome, g.cor_hex_primaria, g.cor_hex_secundaria)}
+                                        ${g.atual ? '<span class="badge-status ativo" style="font-size: 10px; padding: 2px 6px;">Atual</span>' : ''}
+                                    </div>
+                                    <div style="font-size: 13px; font-weight: 600; color: var(--text-main);">${UI.escapeHtml(g.modalidade_nome)}</div>
+                                    <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">
+                                        Avaliador: <strong>${UI.escapeHtml(g.professor_avaliador || 'Não Informado')}</strong>
+                                    </div>
+                                    ${g.observacoes ? `<div style="font-size: 12px; margin-top: 6px; font-style: italic; color: var(--text-secondary); word-break: break-word;">${UI.escapeHtml(g.observacoes)}</div>` : ''}
+                                </div>
+                                <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px;">
+                                    <div style="text-align: right; font-family: var(--font-mono); font-size: 12px; color: var(--text-muted); white-space: nowrap;">
+                                        ${UI.formatDate(g.data_graduacao)}
+                                    </div>
+                                    ${canRollbackItem ? `
+                                        <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 10px; font-size: 11px; color: #f59e0b; border-color: rgba(245, 158, 11, 0.35);"
+                                            title="${UI.escapeHtml(`Desfazer promoção e retroceder para "${rollbackTargetNome}"`)}"
+                                            onclick="AlunoDetalhesModule.retrocederGraduacao(${safeAlunoId}, ${Number(g.modalidade_id)}, ${Number(g.id)})">
+                                            ↩ Retroceder
+                                        </button>
+                                    ` : ''}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+                }).join('')}
             </div>
         `;
 
-        document.getElementById('dossier-tab-graduacoes').innerHTML = avaliacoesHtml + gradTimeline;
+        const gradTimelineHtml = `
+            <details class="dossier-collapsible"${avaliacoes.length === 0 ? ' open' : ''}>
+                <summary class="dossier-collapsible-summary">
+                    <span class="dossier-collapsible-title">Histórico de Graduações</span>
+                    <span class="dossier-collapsible-right">
+                        <span class="dossier-collapsible-pill">${graduacoes.length} registro(s)</span>
+                        <span class="dossier-collapsible-chevron" aria-hidden="true">▾</span>
+                    </span>
+                </summary>
+                <div class="dossier-collapsible-body">
+                    ${gradTimelineInner}
+                </div>
+            </details>
+        `;
+
+        document.getElementById('dossier-tab-graduacoes').innerHTML = avaliacoesSectionHtml + gradTimelineHtml;
 
         // TAB 3: MATRÍCULA & HISTÓRICO FINANCEIRO
         let contractActionsHtml = '';
         let contractAlertHtml = '';
+        const latestPaidInvoice = (faturas || []).find(f => f && f.status === 'pago') || null;
+        const paidInfoSuffix = latestPaidInvoice
+            ? ` Última mensalidade paga: ${UI.escapeHtml(latestPaidInvoice.competencia)} (${UI.formatCurrency(latestPaidInvoice.valor_original)}).`
+            : '';
+        const alunoAtivoSuffix = String(aluno.status || '').toLowerCase() === 'ativo'
+            ? ' O cadastro geral do aluno permanece ATIVO.'
+            : '';
+        const matStatus = matricula ? String(matricula.status || '').trim().toLowerCase() : '';
 
-        if (matricula && matricula.status === 'ativa') {
+        if (matricula && matStatus === 'ativa') {
             const safeMatId = Number(matricula.id);
             const safePlanoId = Number(matricula.plano_id);
             const encodedPlanoNome = encodeURIComponent(matricula.plano_nome || '').replace(/'/g, '%27');
+            if (String(aluno.status || '').toLowerCase() !== 'ativo') {
+                contractAlertHtml = `
+                    <div class="dossier-contract-status-note is-warning">
+                        <strong>Contrato ativo com cadastro ${UI.escapeHtml(String(aluno.status || 'inativo').toUpperCase())}:</strong>
+                        <span>Este plano segue vigente, mas o perfil do aluno está marcado como ${UI.escapeHtml(aluno.status || 'inativo')}.</span>
+                    </div>
+                `;
+            }
             contractActionsHtml = `
                 <div class="dossier-actions-row">
                     <button class="btn btn-secondary btn-sm" onclick="AlunoDetalhesModule.openModalTrocarPlano(${safeMatId}, ${safePlanoId}, decodeURIComponent('${encodedPlanoNome}'), ${Number(matricula.valor_acordado) || 0})">
@@ -847,12 +1049,13 @@ const AlunoDetalhesModule = {
                     </button>
                 </div>
             `;
-        } else if (matricula && matricula.status === 'trancada') {
+        } else if (matricula && matStatus === 'trancada') {
             const safeMatId = Number(matricula.id);
             contractAlertHtml = `
-                <div style="background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.3); border-radius: 8px; padding: 12px; margin-top: 12px; font-size: 13px; color: #fde68a;">
-                    <strong>Matrícula Trancada:</strong> ${UI.escapeHtml(matricula.motivo_cancelamento_trancamento || 'Motivo não especificado')}
-                    ${matricula.data_retorno_prevista ? `<br><span style="font-size: 11px;">Retorno previsto: <strong>${UI.formatDate(matricula.data_retorno_prevista)}</strong></span>` : ''}
+                <div class="dossier-contract-status-note is-warning">
+                    <strong>Matrícula Trancada:</strong>
+                    <span>${UI.escapeHtml(matricula.motivo_cancelamento_trancamento || 'Motivo não especificado')}.${paidInfoSuffix}${alunoAtivoSuffix}</span>
+                    ${matricula.data_retorno_prevista ? `<div style="font-size: 11.5px; margin-top: 4px;">Retorno previsto: <strong>${UI.formatDate(matricula.data_retorno_prevista)}</strong></div>` : ''}
                 </div>
             `;
             contractActionsHtml = `
@@ -866,10 +1069,29 @@ const AlunoDetalhesModule = {
                     </button>
                 </div>
             `;
+        } else if (matricula) {
+            const motivo = matricula.motivo_cancelamento_trancamento
+                ? `Motivo: ${UI.escapeHtml(matricula.motivo_cancelamento_trancamento)}.`
+                : 'Contrato anterior encerrado e sem cobrança recorrente ativa.';
+            contractAlertHtml = `
+                <div class="dossier-contract-status-note is-info">
+                    <strong>Matrícula ${UI.escapeHtml(matStatus.toUpperCase())}:</strong>
+                    <span>${motivo}${paidInfoSuffix}${alunoAtivoSuffix}</span>
+                </div>
+            `;
+            contractActionsHtml = `
+                <div class="dossier-actions-row" style="justify-content: flex-end;">
+                    <button class="btn btn-primary btn-sm" onclick="AlunoDetalhesModule.openModalNovaMatricula(${safeAlunoId})">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
+                        <span>Contratar Novo Plano</span>
+                    </button>
+                </div>
+            `;
         } else {
             contractAlertHtml = `
-                <div style="background: rgba(255, 255, 255, 0.03); border: 1px dashed var(--border-color); border-radius: 8px; padding: 14px; margin-top: 12px; text-align: center; color: var(--text-muted); font-size: 13px;">
-                    Este aluno não possui um contrato ativo no momento.
+                <div class="dossier-contract-status-note is-muted">
+                    <strong>Sem contrato/matrícula ativa:</strong>
+                    <span>Este aluno não possui plano recorrente vinculado no momento.${paidInfoSuffix}${alunoAtivoSuffix}</span>
                 </div>
             `;
             contractActionsHtml = `
@@ -984,7 +1206,7 @@ const AlunoDetalhesModule = {
             <div class="stat-card" style="padding: 16px; margin-bottom: 18px;">
                 <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
                     <div class="stat-title" style="margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.5px;">Contrato / Matrícula Atual</div>
-                    ${matricula ? UI.renderStatusBadge(matricula.status) : ''}
+                    ${matricula ? UI.renderStatusBadge(matricula.status) : '<span class="badge-status inativo">Sem Contrato</span>'}
                 </div>
                 <div class="dossier-contract-grid">
                     <div><span style="font-size: 11px; color: var(--text-muted); display: block;">Plano:</span><strong style="color: var(--text-main); font-size: 14px;">${matricula ? UI.escapeHtml(matricula.plano_nome) : 'Nenhum'}</strong></div>
@@ -1009,6 +1231,7 @@ const AlunoDetalhesModule = {
         const rpgHistInit = data.avaliacao_rpg?.historico || [];
         this.rpgCompareId = rpgHistInit[1] ? Number(rpgHistInit[1].id) : null;
         this.renderDesempenhoRpgTab(data, safeAlunoId, encodedAlunoNome);
+        this.scheduleTabsScrollSync();
     },
 
     onChangeRpgCompare(compareIdStr) {
@@ -1084,8 +1307,35 @@ const AlunoDetalhesModule = {
 
         const deltas = atual && anterior && rpgUI ? rpgUI.computeDeltas(atual, anterior) : null;
         const requisitosExame = data.avaliacao_rpg?.requisitos_exame || null;
+        const canGrantConquista = !window.AuthModule || AuthModule.can('manage_conquistas') || AuthModule.can('promote_faixas');
+
+        const rpgToolbarHtml = `
+            <div class="dossier-rpg-toolbar">
+                <div class="dossier-rpg-toolbar-info">
+                    <strong>Painel de Desempenho RPG</strong>
+                    <span>Atributos técnicos consolidados em 5 pilares (0–20 pts).</span>
+                </div>
+                <div class="dossier-rpg-toolbar-actions">
+                    ${atual && rpgUI ? `
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="AlunoDetalhesModule.openRpgStatusCard()">
+                            <span>📸 Card de Status</span>
+                        </button>
+                    ` : ''}
+                    ${canGrantConquista ? `
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="AlunoDetalhesModule.openModalRpgFormularios(false)">
+                            <span>⚙ Questionários RPG</span>
+                        </button>
+                    ` : ''}
+                    <button type="button" class="btn btn-primary btn-sm" onclick="AlunoDetalhesModule.openModalDesempenho(${safeAlunoId}, '${encodedAlunoNome}')">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+                        <span>Nova Avaliação RPG</span>
+                    </button>
+                </div>
+            </div>
+        `;
 
         let heroHtml = '';
+        let focusCollapsibleHtml = '';
         if (atual && rpgUI) {
             const compareOptions = rpgHistory
                 .filter(h => Number(h.id) !== Number(atual.id))
@@ -1102,8 +1352,6 @@ const AlunoDetalhesModule = {
                 : rpgUI.computeBadges(atual.criterios, Boolean(atual.apto_sparring));
 
             heroHtml = `
-                ${rpgUI.renderFocusMissionCardHtml(focoObj)}
-
                 <div class="rpg-dashboard-grid">
                     <div class="rpg-radar-card">
                         <div style="width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
@@ -1128,7 +1376,7 @@ const AlunoDetalhesModule = {
                             <button type="button" class="btn btn-secondary btn-sm rpg-story-trigger-btn" style="flex: 1;" onclick="AlunoDetalhesModule.openRpgStatusCard()">
                                 <span>📸 Card de Status (Stories)</span>
                             </button>
-                            ${(!window.AuthModule || AuthModule.can('manage_conquistas') || AuthModule.can('promote_faixas')) ? `
+                            ${canGrantConquista ? `
                                 <button type="button" class="btn btn-secondary btn-sm" style="color: #38bdf8; border-color: rgba(56,189,248,0.4);" onclick="AlunoDetalhesModule.openEditAvaliacaoDesempenho(${Number(atual.id)})">
                                     <span>✏️ Editar Atual</span>
                                 </button>
@@ -1162,21 +1410,50 @@ const AlunoDetalhesModule = {
                         ` : ''}
                     </div>
                 </div>
+            `;
 
-                ${rpgUI.renderBadgesGridHtml(badgesArr)}
-                ${rpgUI.renderExamProgressionCardHtml(requisitosExame)}
+            focusCollapsibleHtml = `
+                <details class="dossier-collapsible">
+                    <summary class="dossier-collapsible-summary">
+                        <span class="dossier-collapsible-title">Foco de Evolução, Badges &amp; Requisitos de Exame</span>
+                        <span class="dossier-collapsible-right">
+                            <span class="dossier-collapsible-pill">${badgesArr.length} badge(s)</span>
+                            <span class="dossier-collapsible-chevron" aria-hidden="true">▾</span>
+                        </span>
+                    </summary>
+                    <div class="dossier-collapsible-body">
+                        ${rpgUI.renderFocusMissionCardHtml(focoObj)}
+                        ${rpgUI.renderBadgesGridHtml(badgesArr)}
+                        ${rpgUI.renderExamProgressionCardHtml(requisitosExame)}
+                    </div>
+                </details>
             `;
         } else {
             heroHtml = `
-                <div class="stat-card" style="padding: 22px; text-align: center; margin-bottom: 18px; border: 1px dashed rgba(56, 189, 248, 0.3);">
-                    <div style="font-size: 28px; margin-bottom: 6px;">🥋</div>
+                <div class="stat-card" style="padding: 20px; text-align: center; margin-bottom: 14px; border: 1px dashed rgba(56, 189, 248, 0.3);">
+                    <div style="font-size: 26px; margin-bottom: 6px;">🥋</div>
                     <h4 style="margin: 0 0 6px 0; color: #ffffff; font-size: 15px;">Ficha Técnica RPG de Combate</h4>
                     <p style="margin: 0; font-size: 12.5px; color: var(--text-muted);">
-                        Este aluno ainda não possui uma avaliação RPG (5 atributos: Inteligência, Destreza, Agilidade, Força e Vitalidade). Clique no botão abaixo para preencher em menos de 1 minuto.
+                        Este aluno ainda não possui uma avaliação RPG (5 atributos: Inteligência, Destreza, Agilidade, Força e Vitalidade). Clique em "Nova Avaliação RPG" acima para preencher.
                     </p>
                 </div>
-                ${rpgUI ? rpgUI.renderExamProgressionCardHtml(requisitosExame) : ''}
             `;
+            if (rpgUI) {
+                focusCollapsibleHtml = `
+                    <details class="dossier-collapsible" open>
+                        <summary class="dossier-collapsible-summary">
+                            <span class="dossier-collapsible-title">Foco de Evolução, Badges &amp; Requisitos de Exame</span>
+                            <span class="dossier-collapsible-right">
+                                <span class="dossier-collapsible-pill">Pré-requisitos</span>
+                                <span class="dossier-collapsible-chevron" aria-hidden="true">▾</span>
+                            </span>
+                        </summary>
+                        <div class="dossier-collapsible-body">
+                            ${rpgUI.renderExamProgressionCardHtml(requisitosExame)}
+                        </div>
+                    </details>
+                `;
+            }
         }
 
         const renderExpandedBlock = (d) => {
@@ -1190,99 +1467,92 @@ const AlunoDetalhesModule = {
         };
 
         const conquistasProf = Array.isArray(data.conquistas_professor) ? data.conquistas_professor : [];
-        const canGrantConquista = !window.AuthModule || AuthModule.can('manage_conquistas') || AuthModule.can('promote_faixas');
         const conquistasProfHtml = `
-            <div class="conquistas-prof-section">
-                <div class="conquistas-prof-head">
-                    <div>
-                        <h4 style="display: inline-flex; align-items: center; gap: 8px;">
-                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#fbbf24" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
-                                <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
-                                <path d="M4 22h16" />
-                                <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22" />
-                                <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22" />
-                                <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" />
-                            </svg>
-                            <span>Conquistas de Luta &amp; Honrarias (Professor)</span>
-                        </h4>
-                        <p>Prêmios de cartel, sequências de vitórias e feitos concedidos manualmente ao atleta (exibidos no Painel do Aluno).</p>
-                    </div>
-                    ${canGrantConquista ? `
-                        <button type="button" class="dossier-action-btn dossier-action-amber" onclick="AlunoDetalhesModule.openModalConquistaProfessor(${safeAlunoId})">
-                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <path d="M5 12h14" />
-                                <path d="M12 5v14" />
-                            </svg>
-                            <span>Adicionar Conquista</span>
-                        </button>
-                    ` : ''}
-                </div>
-                ${conquistasProf.length === 0 ? `
-                    <div class="conquistas-prof-empty">
-                        Nenhuma conquista de luta ou honraria adicionada pelo professor ainda.
-                    </div>
-                ` : `
-                    <div class="conquistas-prof-grid">
-                        ${conquistasProf.map((cp) => {
-                            const accent = UI.sanitizeColor(cp.cor_hex, '#f59e0b');
-                            const cId = Number(cp.id);
-                            return `
-                                <div class="conquista-prof-card" style="border-color: ${accent}55; background: ${accent}10;">
-                                    <div class="conquista-prof-icon" style="background: ${accent}22; border-color: ${accent}55;">
-                                        ${this.renderConquistaIconHtml(cp.icone, cp.titulo, 'conquista-prof-icon-img')}
-                                    </div>
-                                    <div class="conquista-prof-body">
-                                        <div class="conquista-prof-top">
-                                            <strong>${UI.escapeHtml(cp.titulo)}</strong>
-                                            <span class="conquista-prof-cat" style="color: ${accent}; border-color: ${accent}44;">${UI.escapeHtml(cp.categoria || 'Lutas')}</span>
-                                        </div>
-                                        <p class="conquista-prof-desc">${UI.escapeHtml(cp.descricao)}</p>
-                                        <div class="conquista-prof-meta">
-                                            <span>📅 ${UI.escapeHtml(UI.formatDate(cp.data_conquista))} • 👨‍🏫 ${UI.escapeHtml(cp.professor_nome || 'Não Informado')}</span>
-                                            ${canGrantConquista ? `
-                                                <div style="display: inline-flex; gap: 6px; align-items: center;">
-                                                    <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 8px; font-size: 11px; color: #38bdf8; border-color: rgba(56,189,248,0.35);" onclick="AlunoDetalhesModule.openEditConquistaProfessor(${cId})">
-                                                        ✏️ Editar
-                                                    </button>
-                                                    <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 8px; font-size: 11px; color: #fca5a5; border-color: rgba(239,68,68,0.35);" onclick="AlunoDetalhesModule.deleteConquistaProfessor(${cId})">
-                                                        Remover
-                                                    </button>
+            <details class="dossier-collapsible">
+                <summary class="dossier-collapsible-summary">
+                    <span class="dossier-collapsible-title">Conquistas de Luta &amp; Honrarias (Professor)</span>
+                    <span class="dossier-collapsible-right">
+                        <span class="dossier-collapsible-pill">${conquistasProf.length} conquista(s)</span>
+                        <span class="dossier-collapsible-chevron" aria-hidden="true">▾</span>
+                    </span>
+                </summary>
+                <div class="dossier-collapsible-body">
+                    <div class="conquistas-prof-section" style="margin: 0; border: none; padding: 0; background: transparent;">
+                        <div class="conquistas-prof-head">
+                            <div>
+                                <p style="margin: 0;">Prêmios de cartel, sequências de vitórias e feitos concedidos manualmente ao atleta (exibidos no Painel do Aluno).</p>
+                            </div>
+                            ${canGrantConquista ? `
+                                <button type="button" class="dossier-action-btn dossier-action-amber" onclick="AlunoDetalhesModule.openModalConquistaProfessor(${safeAlunoId})">
+                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <path d="M5 12h14" />
+                                        <path d="M12 5v14" />
+                                    </svg>
+                                    <span>Adicionar Conquista</span>
+                                </button>
+                            ` : ''}
+                        </div>
+                        ${conquistasProf.length === 0 ? `
+                            <div class="conquistas-prof-empty">
+                                Nenhuma conquista de luta ou honraria adicionada pelo professor ainda.
+                            </div>
+                        ` : `
+                            <div class="conquistas-prof-grid">
+                                ${conquistasProf.map((cp) => {
+                                    const accent = UI.sanitizeColor(cp.cor_hex, '#f59e0b');
+                                    const cId = Number(cp.id);
+                                    return `
+                                        <div class="conquista-prof-card" style="border-color: ${accent}55; background: ${accent}10;">
+                                            <div class="conquista-prof-icon" style="background: ${accent}22; border-color: ${accent}55;">
+                                                ${this.renderConquistaIconHtml(cp.icone, cp.titulo, 'conquista-prof-icon-img')}
+                                            </div>
+                                            <div class="conquista-prof-body">
+                                                <div class="conquista-prof-top">
+                                                    <strong>${UI.escapeHtml(cp.titulo)}</strong>
+                                                    <span class="conquista-prof-cat" style="color: ${accent}; border-color: ${accent}44;">${UI.escapeHtml(cp.categoria || 'Lutas')}</span>
                                                 </div>
-                                            ` : ''}
+                                                <p class="conquista-prof-desc">${UI.escapeHtml(cp.descricao)}</p>
+                                                <div class="conquista-prof-meta">
+                                                    <span>📅 ${UI.escapeHtml(UI.formatDate(cp.data_conquista))} • 👨‍🏫 ${UI.escapeHtml(cp.professor_nome || 'Não Informado')}</span>
+                                                    ${canGrantConquista ? `
+                                                        <div style="display: inline-flex; gap: 6px; align-items: center;">
+                                                            <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 8px; font-size: 11px; color: #38bdf8; border-color: rgba(56,189,248,0.35);" onclick="AlunoDetalhesModule.openEditConquistaProfessor(${cId})">
+                                                                ✏️ Editar
+                                                            </button>
+                                                            <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 8px; font-size: 11px; color: #fca5a5; border-color: rgba(239,68,68,0.35);" onclick="AlunoDetalhesModule.deleteConquistaProfessor(${cId})">
+                                                                Remover
+                                                            </button>
+                                                        </div>
+                                                    ` : ''}
+                                                </div>
+                                            </div>
                                         </div>
-                                    </div>
-                                </div>
-                            `;
-                        }).join('')}
+                                    `;
+                                }).join('')}
+                            </div>
+                        `}
                     </div>
-                `}
-            </div>
+                </div>
+            </details>
         `;
 
+        const keepHistoryOpen = Boolean(this.rpgExpandedEvalId) || desList.length === 0;
         desTabEl.innerHTML = `
+            ${rpgToolbarHtml}
             ${heroHtml}
+            ${focusCollapsibleHtml}
             ${conquistasProfHtml}
 
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 10px;">
-                <div>
-                    <h4 style="font-family: var(--font-heading); margin: 0; font-size: 16px; color: #ffffff;">Histórico de Avaliações Técnicas RPG</h4>
-                    <p style="font-size: 12px; color: var(--text-muted); margin: 2px 0 0 0;">Critérios técnicos por modalidade consolidados em Inteligência, Destreza, Agilidade, Força e Vitalidade.</p>
-                </div>
-                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                    ${canGrantConquista ? `
-                        <button type="button" class="btn btn-secondary btn-sm" style="min-height: 40px;" onclick="AlunoDetalhesModule.openModalRpgFormularios(false)">
-                            <span>⚙ Questionários RPG</span>
-                        </button>
-                    ` : ''}
-                    <button type="button" class="btn btn-primary btn-sm" style="min-height: 40px;" onclick="AlunoDetalhesModule.openModalDesempenho(${safeAlunoId}, '${encodedAlunoNome}')">
-                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
-                        <span>Nova Avaliação RPG</span>
-                    </button>
-                </div>
-            </div>
-
-            <div class="table-card">
+            <details class="dossier-collapsible"${keepHistoryOpen ? ' open' : ''}>
+                <summary class="dossier-collapsible-summary">
+                    <span class="dossier-collapsible-title">Histórico de Avaliações Técnicas RPG</span>
+                    <span class="dossier-collapsible-right">
+                        <span class="dossier-collapsible-pill">${desList.length} avaliação(ões)</span>
+                        <span class="dossier-collapsible-chevron" aria-hidden="true">▾</span>
+                    </span>
+                </summary>
+                <div class="dossier-collapsible-body">
+                    <div class="table-card">
                 ${desList.length === 0 ? `
                     <div style="text-align: center; padding: 32px; color: var(--text-muted);">
                         Nenhuma avaliação registrada ainda para este atleta.
@@ -1437,7 +1707,9 @@ const AlunoDetalhesModule = {
                         }).join('')}
                     </div>
                 `}
-            </div>
+                    </div>
+                </div>
+            </details>
         `;
     },
 
@@ -3575,6 +3847,20 @@ const AlunoDetalhesModule = {
         this.loadPresencasCalendarMonth(this.presencaCalState.year, this.presencaCalState.month);
     },
 
+    setPresencasCalendarMonth(ymStr) {
+        if (!ymStr || !/^\d{4}-\d{2}$/.test(ymStr)) return;
+        const [yStr, mStr] = ymStr.split('-');
+        const year = parseInt(yStr, 10);
+        const month = parseInt(mStr, 10);
+        if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) return;
+        this.presencaCalState.year = year;
+        this.presencaCalState.month = month;
+        const todayIso = this.presencaCalState.todayIso || this.getLocalTodayIso();
+        const prefix = `${year}-${String(month).padStart(2, '0')}`;
+        this.presencaCalState.selectedDate = todayIso.startsWith(prefix) ? todayIso : `${prefix}-01`;
+        this.loadPresencasCalendarMonth(year, month);
+    },
+
     selectPresencasCalendarDay(isoDate) {
         this.presencaCalState.selectedDate = isoDate;
         this.renderPresencasTab(Number(this.currentAlunoId));
@@ -3974,6 +4260,28 @@ const AlunoDetalhesModule = {
         ];
         const monthTitle = `${monthNames[(month - 1) % 12]} de ${year}`;
 
+        const todayRefIso = this.presencaCalState.todayIso || this.getLocalTodayIso();
+        const [refYear, refMonth] = todayRefIso.split('-').map(n => parseInt(n, 10));
+        const periodOptions = [];
+        const seenYm = new Set();
+        for (let offset = 0; offset < 12; offset += 1) {
+            let optY = refYear;
+            let optM = refMonth - offset;
+            while (optM < 1) {
+                optM += 12;
+                optY -= 1;
+            }
+            const optKey = `${optY}-${String(optM).padStart(2, '0')}`;
+            seenYm.add(optKey);
+            periodOptions.push({ key: optKey, label: `${monthNames[(optM - 1) % 12]} de ${optY}` });
+        }
+        if (!seenYm.has(key)) {
+            periodOptions.unshift({ key, label: monthTitle });
+        }
+        const periodOptionsHtml = periodOptions.map(opt => (
+            `<option value="${UI.escapeHtml(opt.key)}" ${opt.key === key ? 'selected' : ''}>${UI.escapeHtml(opt.label)}</option>`
+        )).join('');
+
         const blanksHtml = Array.from({ length: cal.primeiro_dia_semana || 0 }, () => `<div class="dossie-cal-empty"></div>`).join('');
         const daysHtml = (cal.dias || []).map((d) => {
             const isSelected = d.data === this.presencaCalState.selectedDate;
@@ -4111,58 +4419,78 @@ const AlunoDetalhesModule = {
         `;
 
         tabEl.innerHTML = `
-            <div class="dossie-cal-card">
-                <div class="dossie-cal-header">
-                    <div>
-                        <h4 style="font-family: var(--font-heading); margin: 0; font-size: 16px; color: #ffffff;">📅 Calendário de Presenças</h4>
-                        <span style="font-size: 12px; color: var(--text-muted);">Clique para consultar • Segure o clique na data para registrar presença</span>
-                    </div>
-                    <div class="dossie-cal-nav">
-                        <button type="button" class="btn btn-secondary btn-sm" onclick="AlunoDetalhesModule.changePresencasCalendarMonth(-1)" title="Mês anterior">‹</button>
-                        <strong class="dossie-cal-month-title">${UI.escapeHtml(monthTitle)}</strong>
-                        <button type="button" class="btn btn-secondary btn-sm" onclick="AlunoDetalhesModule.changePresencasCalendarMonth(1)" title="Próximo mês">›</button>
-                        <button type="button" class="btn btn-secondary btn-sm" onclick="AlunoDetalhesModule.goToPresencasCalendarToday()">Hoje</button>
-                        <button type="button" class="btn btn-primary btn-sm" onclick="CheckinsModule.quickCheckin(${safeAlunoId})">+ Check-in</button>
-                    </div>
+            <div class="dossie-period-bar">
+                <div class="dossie-period-controls">
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="AlunoDetalhesModule.changePresencasCalendarMonth(-1)" title="Mês anterior" aria-label="Mês anterior">‹</button>
+                    <select id="dossie-cal-month-select" class="dossie-period-select" onchange="AlunoDetalhesModule.setPresencasCalendarMonth(this.value)" aria-label="Selecionar mês de presenças">
+                        ${periodOptionsHtml}
+                    </select>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="AlunoDetalhesModule.changePresencasCalendarMonth(1)" title="Próximo mês" aria-label="Próximo mês">›</button>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="AlunoDetalhesModule.goToPresencasCalendarToday()">Hoje</button>
                 </div>
-
-                <div class="dossie-cal-kpis">
-                    <div class="dossie-cal-kpi ok">
-                        <span class="kpi-label">Dias Presentes</span>
-                        <strong class="kpi-val">${Number(cal.totais.presentes || 0)}</strong>
-                    </div>
-                    <div class="dossie-cal-kpi miss">
-                        <span class="kpi-label">Dias sem Presença</span>
-                        <strong class="kpi-val">${Number(cal.totais.ausentes || 0)}</strong>
-                    </div>
-                    <div class="dossie-cal-kpi rate">
-                        <span class="kpi-label">Assiduidade (Seg–Sáb)</span>
-                        <strong class="kpi-val">${Number(cal.totais.taxa_frequencia || 0)}%</strong>
-                    </div>
-                </div>
-
-                <div class="dossie-cal-weekdays">
-                    <span>Dom</span><span>Seg</span><span>Ter</span><span>Qua</span><span>Qui</span><span>Sex</span><span>Sáb</span>
-                </div>
-                <div class="dossie-cal-grid">
-                    ${blanksHtml}
-                    ${daysHtml}
-                </div>
-
-                <div class="dossie-cal-legend">
-                    <span><i class="dot ok"></i> Apareceu</span>
-                    <span><i class="dot miss"></i> Não apareceu</span>
-                    <span><i class="dot blk"></i> Bloqueado</span>
-                    <span><i class="dot rest"></i> Domingo / Sem aula</span>
-                </div>
-
-                ${detailHtml}
+                <button type="button" class="btn btn-primary btn-sm" onclick="CheckinsModule.quickCheckin(${safeAlunoId})">+ Check-in</button>
             </div>
 
-            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin: 18px 0 10px 0;">
-                <h4 style="font-family: var(--font-heading); margin: 0; font-size: 15px;">Registros do Mês (${UI.escapeHtml(monthTitle)})</h4>
+            <div class="dossie-cal-kpis" style="margin-bottom: 12px;">
+                <div class="dossie-cal-kpi ok">
+                    <span class="kpi-label">Dias Presentes</span>
+                    <strong class="kpi-val">${Number(cal.totais.presentes || 0)}</strong>
+                </div>
+                <div class="dossie-cal-kpi miss">
+                    <span class="kpi-label">Dias sem Presença</span>
+                    <strong class="kpi-val">${Number(cal.totais.ausentes || 0)}</strong>
+                </div>
+                <div class="dossie-cal-kpi rate">
+                    <span class="kpi-label">Assiduidade (Seg–Sáb)</span>
+                    <strong class="kpi-val">${Number(cal.totais.taxa_frequencia || 0)}%</strong>
+                </div>
             </div>
-            <div class="table-card">${chkHtml}</div>
+
+            <details class="dossier-collapsible" open>
+                <summary class="dossier-collapsible-summary">
+                    <span class="dossier-collapsible-title">📅 Calendário Mensal • ${UI.escapeHtml(monthTitle)}</span>
+                    <span class="dossier-collapsible-right">
+                        <span class="dossier-collapsible-pill">${Number(cal.totais.presentes || 0)} presença(s)</span>
+                        <span class="dossier-collapsible-chevron" aria-hidden="true">▾</span>
+                    </span>
+                </summary>
+                <div class="dossier-collapsible-body">
+                    <div class="dossie-cal-card" style="padding: 12px; border: none; background: transparent;">
+                        <div style="font-size: 11.5px; color: var(--text-muted); margin-bottom: 10px;">
+                            Clique na data para consultar • Segure o clique para registrar presença retroativa
+                        </div>
+                        <div class="dossie-cal-weekdays">
+                            <span>Dom</span><span>Seg</span><span>Ter</span><span>Qua</span><span>Qui</span><span>Sex</span><span>Sáb</span>
+                        </div>
+                        <div class="dossie-cal-grid">
+                            ${blanksHtml}
+                            ${daysHtml}
+                        </div>
+
+                        <div class="dossie-cal-legend">
+                            <span><i class="dot ok"></i> Apareceu</span>
+                            <span><i class="dot miss"></i> Não apareceu</span>
+                            <span><i class="dot blk"></i> Bloqueado</span>
+                            <span><i class="dot rest"></i> Domingo / Sem aula</span>
+                        </div>
+
+                        ${detailHtml}
+                    </div>
+                </div>
+            </details>
+
+            <details class="dossier-collapsible"${listForTable.length === 0 ? ' open' : ''}>
+                <summary class="dossier-collapsible-summary">
+                    <span class="dossier-collapsible-title">Registros do Mês (${UI.escapeHtml(monthTitle)})</span>
+                    <span class="dossier-collapsible-right">
+                        <span class="dossier-collapsible-pill">${listForTable.length} registro(s)</span>
+                        <span class="dossier-collapsible-chevron" aria-hidden="true">▾</span>
+                    </span>
+                </summary>
+                <div class="dossier-collapsible-body">
+                    <div class="table-card">${chkHtml}</div>
+                </div>
+            </details>
         `;
     }
 };
