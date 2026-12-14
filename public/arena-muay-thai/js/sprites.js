@@ -198,15 +198,30 @@
       return 'IDLE';
     }
 
-    _drawFloorAndAura(ctx, cfg, tired) {
+    _drawFloorAndAura(ctx, cfg, tired, scale = 3.2) {
       const isDashing = Boolean(cfg.isDashing);
+      const safeScale = Math.max(1, Number(scale || 3.2));
+      const floorDrop = Math.max(0, Number(cfg.groundOffset || 0)) / safeScale;
+      const shadowShrink = Math.max(0.55, 1 - floorDrop / 60);
+      const ovalW = Math.max(12, Math.round(22 * shadowShrink));
+      const halfW = Math.round(ovalW / 2);
+      const baseShadow = isDashing ? 'rgba(56, 189, 248, 0.44)' : 'rgba(5, 8, 16, 0.52)';
+      const midShadow = isDashing ? 'rgba(56, 189, 248, 0.28)' : 'rgba(5, 8, 16, 0.34)';
+
+      // Sombra elíptica pixelada escalonada sempre ancorada no chão do ringue
+      pxRect(ctx, -halfW + 3, floorDrop - 2, Math.max(6, ovalW - 6), 1, midShadow);
+      pxRect(ctx, -halfW, floorDrop - 1, ovalW, 2, baseShadow);
+      pxRect(ctx, -halfW + 2, floorDrop + 1, Math.max(8, ovalW - 4), 1, midShadow);
+
+      // Faíscas discretas de ritmo de treino perto dos tornozelos (sem barra marrom)
       if (cfg.emRitmoTreino) {
-        pxRect(ctx, -14, -3, 28, 4, 'rgba(249, 115, 22, 0.34)');
-        pxRect(ctx, -11, -4, 22, 2, 'rgba(245, 184, 0, 0.28)');
+        const sparkShift = Math.round(Math.sin(Number(cfg.animT || 0) * 10) * 2);
+        pxRect(ctx, -11, -3 - Math.abs(sparkShift), 2, 2, '#f5b800');
+        pxRect(ctx, 10, -5 + sparkShift, 2, 2, '#f97316');
+        pxRect(ctx, -8, -8 + Math.abs(sparkShift), 1, 1, '#fde047');
       }
-      pxRect(ctx, -11, -1, 22, 3, isDashing ? 'rgba(56, 189, 248, 0.42)' : 'rgba(0, 0, 0, 0.48)');
       if (tired && !cfg.isHurt) {
-        pxRect(ctx, -8, -1, 16, 1, 'rgba(56, 189, 248, 0.25)');
+        pxRect(ctx, -6, floorDrop, 12, 1, 'rgba(56, 189, 248, 0.22)');
       }
     }
 
@@ -301,28 +316,29 @@
       const cx = this.anchorX; // 22
       const fy = this.anchorY; // 44
 
-      // CAMADA 1: PERNAS, BANDAGENS NOS TORNOZELOS E TRONCO (Postura Chibi Muay Thai)
+      // CAMADA 1: BASE ABERTA DE MUAY THAI, BANDAGENS NOS TORNOZELOS E TRONCO 3/4
       if (pose === 'check') {
         // Perna apoio + joelho alto bloqueando chute baixo
-        pxRect(bctx, cx - 6, fy - 9, 4, 9, skinSet.shadow);
-        pxRect(bctx, cx - 6, fy - 3, 4, 2, '#e2e8f0'); // bandagem
-        pxRect(bctx, cx + 2, fy - 17, 4, 7, skinSet.skin);
-        pxRect(bctx, cx + 4, fy - 17, 6, 4, skinSet.light);
-        pxRect(bctx, cx + 6, fy - 13, 3, 2, '#ffffff'); // bandagem
+        pxRect(bctx, cx - 7, fy - 10, 4, 10, skinSet.shadow);
+        pxRect(bctx, cx - 7, fy - 3, 4, 2, '#cbd5e1');
+        pxRect(bctx, cx - 7, fy - 1, 5, 1, skinSet.skin);
+        pxRect(bctx, cx + 2, fy - 18, 4, 8, skinSet.skin);
+        pxRect(bctx, cx + 4, fy - 18, 7, 4, skinSet.light);
+        pxRect(bctx, cx + 7, fy - 14, 3, 2, '#ffffff');
       } else if (pose === 'kick' || pose === 'high_kick' || pose === 'teep' || state === 'KICK') {
         // Perna de apoio plantada
-        pxRect(bctx, cx - 6, fy - 9, 4, 9, skinSet.shadow);
-        pxRect(bctx, cx - 6, fy - 3, 4, 2, '#e2e8f0');
-        pxRect(bctx, cx - 6, fy - 1, 5, 1, skinSet.skin);
+        pxRect(bctx, cx - 7, fy - 10, 4, 10, skinSet.shadow);
+        pxRect(bctx, cx - 7, fy - 3, 4, 2, '#cbd5e1');
+        pxRect(bctx, cx - 7, fy - 1, 6, 1, skinSet.skin);
 
         if (pose === 'knee' || pose === 'flying_knee') {
-          const ext = attackPhase === 'windup' ? 5 : 9;
-          pxRect(bctx, cx + 2, fy - 16, ext, 4, skinSet.light);
-          pxRect(bctx, cx + ext - 1, fy - 12, 4, 5, skinSet.skin);
-          pxRect(bctx, cx + ext - 1, fy - 9, 4, 2, '#ffffff');
+          const ext = attackPhase === 'windup' ? 5 : 10;
+          pxRect(bctx, cx + 2, fy - 17, ext, 4, skinSet.light);
+          pxRect(bctx, cx + ext - 1, fy - 13, 4, 5, skinSet.skin);
+          pxRect(bctx, cx + ext - 1, fy - 10, 4, 2, '#ffffff');
         } else if (attackPhase === 'windup') {
-          pxRect(bctx, cx + 1, fy - 13, 6, 4, skinSet.skin);
-          pxRect(bctx, cx + 4, fy - 10, 4, 5, skinSet.shadow);
+          pxRect(bctx, cx + 1, fy - 14, 6, 4, skinSet.skin);
+          pxRect(bctx, cx + 4, fy - 11, 4, 5, skinSet.shadow);
         } else if (attackPhase === 'recovery') {
           pxRect(bctx, cx + 2, fy - 12, 10, 4, skinSet.skin);
           pxRect(bctx, cx + 9, fy - 12, 2, 4, '#ffffff');
@@ -335,26 +351,29 @@
           pxRect(bctx, cx + legW, legY - (pose === 'teep' ? 1 : 0), 3, 5, skinSet.light); // pé golpeando
         }
       } else {
-        // Postura base com joelhos flexionados + ginga no IDLE
+        // Base aberta atlética de Muay Thai + ginga rítmica no calcanhar
         const lift = state === 'IDLE' && breathSin > 0.25 ? 1 : 0;
         const stride = pose === 'walk' ? Math.round(Math.sin(animT * 14) * 2.5) : 0;
-        // Perna traseira
-        pxRect(bctx, cx - 7 - stride, fy - 9, 4, 9, skinSet.shadow);
-        pxRect(bctx, cx - 6 - stride, fy - 9, 2, 6, skinSet.skin);
-        pxRect(bctx, cx - 7 - stride, fy - 3, 4, 2, '#e2e8f0'); // bandagem tornozelo
-        pxRect(bctx, cx - 7 - stride, fy - 1, 5, 1, skinSet.skin); // pé
-        // Perna dianteira
-        pxRect(bctx, cx + 2 + stride, fy - 9 - lift, 4, 9 - lift, skinSet.skin);
-        pxRect(bctx, cx + 4 + stride, fy - 9 - lift, 2, 5, skinSet.light);
-        pxRect(bctx, cx + 2 + stride, fy - 3 - lift, 4, 2, '#ffffff'); // bandagem tornozelo
-        pxRect(bctx, cx + 2 + stride, fy - 1 - lift, 5, 1, skinSet.light);
+        // Perna traseira recuada com joelho flexionado
+        pxRect(bctx, cx - 9 - stride, fy - 10, 4, 5, skinSet.shadow);
+        pxRect(bctx, cx - 8 - stride, fy - 6, 4, 6, skinSet.shadow);
+        pxRect(bctx, cx - 7 - stride, fy - 9, 2, 5, skinSet.skin);
+        pxRect(bctx, cx - 8 - stride, fy - 3, 4, 2, '#cbd5e1'); // bandagem tornozelo traseiro
+        pxRect(bctx, cx - 8 - stride, fy - 1, 6, 1, skinSet.skin); // pé traseiro plantado
+        // Perna dianteira avançada em diagonal com brilho na canela
+        pxRect(bctx, cx + 3 + stride, fy - 10 - lift, 4, 5, skinSet.skin);
+        pxRect(bctx, cx + 4 + stride, fy - 6 - lift, 4, 6 - lift, skinSet.skin);
+        pxRect(bctx, cx + 6 + stride, fy - 9 - lift, 2, 5, skinSet.light);
+        pxRect(bctx, cx + 4 + stride, fy - 3 - lift, 4, 2, '#ffffff'); // bandagem tornozelo frontal
+        pxRect(bctx, cx + 4 + stride, fy - 1 - lift, 6, 1, skinSet.light); // pé dianteiro
       }
 
-      // Tronco Chibi (ombro a cintura)
+      // Tronco 3/4 Chibi com inclinação atlética de ombros
       const torsoX = cx - 6 + lean;
       const torsoY = fy - 20 + bob;
-      pxRect(bctx, torsoX, torsoY, 12, 10, skinSet.skin);
-      pxRect(bctx, torsoX, torsoY, 3, 10, skinSet.shadow); // sombra lateral
+      pxRect(bctx, torsoX, torsoY + 1, 12, 9, skinSet.skin);
+      pxRect(bctx, torsoX + 2, torsoY, 9, 2, skinSet.skin); // linha ombro
+      pxRect(bctx, torsoX, torsoY + 1, 3, 9, skinSet.shadow); // sombra lateral dorsal
       pxRect(bctx, torsoX + 7, torsoY + 1, 4, 5, skinSet.light); // destaque peitoral
       pxRect(bctx, torsoX + 5, torsoY + 6, 4, 1, skinSet.shadow); // definição abdômen
 
@@ -363,25 +382,27 @@
         pxRect(bctx, torsoX + 1, torsoY + 2, 10, 1, '#475569');
       }
 
-      // CAMADA 2: CALÇÃO TRADICIONAL DE MUAY THAI (+ CINTURÃO SE CAMPEÃO)
-      const shortX = cx - 7 + Math.round(lean * 0.4);
+      // CAMADA 2: CALÇÃO TRADICIONAL DE MUAY THAI COM FENDA LATERAL (+ CINTURÃO)
+      const shortX = cx - 8 + Math.round(lean * 0.4);
       const shortY = fy - 12 + bob;
-      pxRect(bctx, shortX, shortY, 14, 5, shortTones.base);
-      pxRect(bctx, shortX, shortY + 2, 3, 3, shortTones.shadow);
-      pxRect(bctx, shortX + 10, shortY + 2, 3, 3, shortTones.light);
-      pxRect(bctx, shortX, shortY, 14, 2, shortPalette.trim); // cós largo tradicional
+      pxRect(bctx, shortX, shortY, 16, 4, shortTones.base);
+      pxRect(bctx, shortX, shortY + 4, 7, 2, shortTones.shadow); // barra esquerda aberta
+      pxRect(bctx, shortX + 9, shortY + 4, 7, 2, shortTones.light); // barra direita aberta (fenda no meio)
+      pxRect(bctx, shortX, shortY + 2, 3, 4, shortTones.shadow);
+      pxRect(bctx, shortX + 11, shortY + 2, 4, 3, shortTones.light);
+      pxRect(bctx, shortX + 1, shortY, 14, 2, shortPalette.trim); // cós largo tradicional
       if (shortPalette.stripe) {
         pxRect(bctx, shortX + 1, shortY + 2, 2, 3, shortPalette.stripe);
-        pxRect(bctx, shortX + 11, shortY + 2, 2, 3, shortPalette.stripe);
+        pxRect(bctx, shortX + 13, shortY + 2, 2, 3, shortPalette.stripe);
       }
       if (cfg.isBeltHolder) {
-        pxRect(bctx, shortX, shortY - 1, 14, 2, '#f5b800');
-        pxRect(bctx, shortX + 5, shortY - 1, 4, 3, '#e62429');
-        pxRect(bctx, shortX + 6, shortY, 2, 1, '#ffffff');
+        pxRect(bctx, shortX + 1, shortY - 1, 14, 2, '#f5b800');
+        pxRect(bctx, shortX + 6, shortY - 1, 4, 3, '#e62429');
+        pxRect(bctx, shortX + 7, shortY, 2, 1, '#ffffff');
       }
 
-      // CAMADA 3: BRAÇO + PRAJIED DINÂMICO NO BÍCEPS (1 OU 2 TONS)
-      const backArmX = cx - 9 + lean;
+      // CAMADA 3: OMBRO + PRAJIED FIRME NO BÍCEPS (PONTAS CAINDO JUNTO AO BRAÇO)
+      const backArmX = cx - 8 + lean;
       const backArmY = torsoY + 1;
       pxRect(bctx, backArmX, backArmY, 4, 6, skinSet.shadow);
       pxRect(bctx, backArmX, backArmY + 1, 4, 3, prajiedTones.base);
@@ -391,36 +412,36 @@
       } else {
         pxRect(bctx, backArmX + 2, backArmY + 1, 2, 1, prajiedTones.light);
       }
-      // Pontas do nó do Prajied balançando
-      const tailShift = Math.round(Math.sin(animT * 7) * 0.7);
-      pxRect(bctx, backArmX - 2, backArmY + 2 + tailShift, 2, 2, prajiedTones.base);
-      pxRect(bctx, backArmX - 3, backArmY + 3 + tailShift, 1, 2, hasTwoTonePrajied ? prajiedSec : prajiedTones.light);
+      // Pontinhas do nó descendo coladas ao bíceps (evita parecer asas)
+      const tailShift = Math.round(Math.sin(animT * 7) * 0.5);
+      pxRect(bctx, backArmX - 1, backArmY + 3 + tailShift, 2, 2, prajiedTones.base);
+      pxRect(bctx, backArmX - 1, backArmY + 5 + tailShift, 1, 2, hasTwoTonePrajied ? prajiedSec : prajiedTones.light);
 
-      // CAMADA 4: CABEÇA ANIME CHIBI (~45% DA ALTURA), OLHOS EXPRESSIVOS, CABELO, BARBA & MONGKOL
+      // CAMADA 4: CABEÇA ANIME CHIBI ARREDONDADA (~44% ALTURA), OLHOS NÍTIDOS, RIM LIGHT & MONGKOL
       const headX = cx - 9 + lean;
-      const headY = torsoY - 18; // cabeça 18px de altura: y = 6..24
-      // Crânio + queixo arredondado chibi
-      pxRect(bctx, headX + 1, headY, 16, 15, skinSet.skin);
-      pxRect(bctx, headX + 2, headY + 15, 14, 2, skinSet.skin);
+      const headY = torsoY - 18;
+      // Crânio + queixo arredondado (chanfro de 1px nos cantos)
+      pxRect(bctx, headX + 2, headY, 14, 1, skinSet.skin);
+      pxRect(bctx, headX + 1, headY + 1, 16, 14, skinSet.skin);
+      pxRect(bctx, headX + 2, headY + 15, 13, 2, skinSet.skin);
+      pxRect(bctx, headX + 4, headY + 17, 9, 1, skinSet.shadow); // definição maxilar
       pxRect(bctx, headX + 1, headY + 2, 3, 13, skinSet.shadow); // sombra lado esquerdo
       pxRect(bctx, headX + 2, headY + 15, 4, 2, skinSet.shadow);
       pxRect(bctx, headX + 11, headY + 3, 5, 4, skinSet.light); // luz testa/maçã rosto
       pxRect(bctx, headX, headY + 7, 2, 4, skinSet.shadow); // orelha
 
-      // Olhos anime grandes e expressivos com brilho branco + sobrancelhas
+      // Olhos anime expressivos + brilho especular
       const eyeY = headY + 8;
       if (state === 'HIT' || cfg.isHurt) {
-        // Olhos fechados de dor > <
         pxRect(bctx, headX + 6, eyeY, 2, 1, '#0f172a');
         pxRect(bctx, headX + 7, eyeY + 1, 2, 1, '#0f172a');
         pxRect(bctx, headX + 6, eyeY + 2, 2, 1, '#0f172a');
         pxRect(bctx, headX + 13, eyeY, 2, 1, '#0f172a');
         pxRect(bctx, headX + 12, eyeY + 1, 2, 1, '#0f172a');
         pxRect(bctx, headX + 13, eyeY + 2, 2, 1, '#0f172a');
-        pxRect(bctx, headX + 10, eyeY + 5, 3, 2, '#991b1b'); // boca aberta dor
+        pxRect(bctx, headX + 10, eyeY + 5, 3, 2, '#991b1b');
       } else {
         const isFierce = state === 'PUNCH' || state === 'KICK' || state === 'SPECIAL';
-        // Sobrancelhas marcadas
         pxRect(bctx, headX + 6, eyeY - 2, 3, 1, hair.palette.shadow);
         pxRect(bctx, headX + 11, eyeY - 2, 4, 1, hair.palette.shadow);
         if (isFierce) {
@@ -430,40 +451,43 @@
         // Olho traseiro
         pxRect(bctx, headX + 6, eyeY, 3, 4, '#ffffff');
         pxRect(bctx, headX + 7, eyeY, 2, 4, '#0f172a');
-        pxRect(bctx, headX + 8, eyeY + 1, 1, 1, '#ffffff'); // brilho anime
+        pxRect(bctx, headX + 8, eyeY + 1, 1, 1, '#ffffff');
         // Olho dianteiro
         pxRect(bctx, headX + 11, eyeY, 4, 4, '#ffffff');
         pxRect(bctx, headX + 12, eyeY, 3, 4, '#0f172a');
-        pxRect(bctx, headX + 13, eyeY + 1, 1, 1, '#ffffff'); // brilho anime
+        pxRect(bctx, headX + 13, eyeY + 1, 1, 1, '#ffffff');
         // Boca
         pxRect(bctx, headX + 10, eyeY + 6, isFierce ? 3 : 2, isFierce ? 2 : 1, isFierce ? '#7f1d1d' : skinSet.shadow);
       }
 
-      // Barba estilizada (quando perfil masculino usa variante com barba / mestre)
       if (hair.hasBeard) {
         pxRect(bctx, headX + 7, headY + 15, 8, 2, hair.palette.base);
         pxRect(bctx, headX + 9, headY + 16, 4, 1, hair.palette.shadow);
       }
 
-      // Cabelo modular 3 tons + variação por gênero/avatar_cabelo
-      pxRect(bctx, headX + 1, headY - 2, 16, 5, hair.palette.base);
-      pxRect(bctx, headX + 1, headY - 2, 3, 7, hair.palette.shadow);
-      pxRect(bctx, headX + 5, headY - 1, 8, 2, hair.palette.light);
+      // Cabelo modular 3 tons + Rim Light de topo para recortar silhueta em fundos escuros
+      pxRect(bctx, headX + 2, headY - 2, 14, 5, hair.palette.base);
+      pxRect(bctx, headX + 1, headY - 1, 3, 6, hair.palette.shadow);
+      pxRect(bctx, headX + 4, headY - 2, 10, 1, hair.palette.light); // rim light de topo
+      pxRect(bctx, headX + 6, headY - 1, 7, 2, hair.palette.light);
       if (hair.style === 'male_spiky') {
         pxRect(bctx, headX + 3, headY - 4, 3, 2, hair.palette.base);
         pxRect(bctx, headX + 8, headY - 5, 4, 3, hair.palette.light);
+        pxRect(bctx, headX + 9, headY - 5, 3, 1, '#94a3b8'); // brilho topo
         pxRect(bctx, headX + 13, headY - 3, 3, 2, hair.palette.base);
-        pxRect(bctx, headX + 14, headY + 2, 3, 3, hair.palette.base); // franja lateral
+        pxRect(bctx, headX + 14, headY + 2, 3, 3, hair.palette.base);
       } else if (hair.style === 'male_fade') {
         pxRect(bctx, headX + 3, headY - 3, 12, 2, hair.palette.light);
+        pxRect(bctx, headX + 5, headY - 3, 8, 1, '#94a3b8');
       } else if (hair.style === 'male_bangs') {
         pxRect(bctx, headX + 2, headY - 3, 13, 3, hair.palette.base);
+        pxRect(bctx, headX + 5, headY - 3, 7, 1, hair.palette.light);
         pxRect(bctx, headX + 11, headY + 2, 5, 4, hair.palette.shadow);
       } else if (hair.style === 'fem_ponytail') {
         const ponyBob = Math.round(Math.sin(animT * 7.5) * 1);
         pxRect(bctx, headX - 4, headY + 1 + ponyBob, 4, 9, hair.palette.base);
         pxRect(bctx, headX - 5, headY + 3 + ponyBob, 2, 6, hair.palette.light);
-        pxRect(bctx, headX, headY + 1, 2, 3, prajiedTones.base); // amarrador do rabo
+        pxRect(bctx, headX, headY + 1, 2, 3, prajiedTones.base);
       } else if (hair.style === 'fem_bob') {
         pxRect(bctx, headX - 1, headY + 2, 3, 11, hair.palette.base);
         pxRect(bctx, headX + 15, headY + 2, 2, 7, hair.palette.shadow);
@@ -484,21 +508,21 @@
         pxRect(bctx, headX - 4, mongY - 1 + mFloat, 4, 2, prajiedTones.base);
         pxRect(bctx, headX - 6, mongY + 1 + mFloat, 3, 2, '#f5b800');
       } else {
-        // Faixa sutil na testa na cor da graduação
         pxRect(bctx, headX + 1, headY + 2, 16, 1, prajiedTones.base);
       }
 
-      // LUVAS DE MUAY THAI & POSES DE BRAÇOS
+      // LUVAS DE MUAY THAI & GUARDA EM 2 PLANOS (FIM DA BARRA DOURADA NO QUEIXO)
       const guardDrop = tired ? 2 : 0;
       const gColor = cfg.isParryGlow ? buildThreeTone('#38bdf8') : gloveTones;
-      const gY = torsoY - 1 + guardDrop;
+      const gY = torsoY + guardDrop;
 
       if (pose === 'guard' || pose === 'check') {
-        pxRect(bctx, cx + 2, gY - 2, 4, 7, skinSet.skin);
-        pxRect(bctx, cx + 3, gY - 5, 6, 6, gColor.base);
-        pxRect(bctx, cx + 4, gY - 5, 4, 2, gColor.light);
-        pxRect(bctx, cx + 3, gY, 6, 1, gColor.shadow);
-        pxRect(bctx, cx + 4, gY - 3, 2, 2, '#ffffff');
+        pxRect(bctx, cx + 3, gY - 1, 4, 7, skinSet.skin);
+        pxRect(bctx, cx + 4, gY + 1, 4, 2, '#ffffff');
+        pxRect(bctx, cx + 4, gY - 5, 6, 6, gColor.base);
+        pxRect(bctx, cx + 5, gY - 5, 4, 2, gColor.light);
+        pxRect(bctx, cx + 4, gY, 6, 1, gColor.shadow);
+        pxRect(bctx, cx + 6, gY - 3, 2, 2, '#ffffff');
       } else if (pose === 'clinch') {
         pxRect(bctx, cx + 3 + lean, torsoY, 10, 4, skinSet.skin);
         pxRect(bctx, cx + 11 + lean, torsoY - 2, 6, 6, '#f97316');
@@ -523,11 +547,17 @@
           pxRect(bctx, cx + 3 + lean, torsoY - 4, 5, 4, gColor.base);
         } else {
           const reach = isHeavy ? 14 : 11;
+          // Braço traseiro cobrindo o queixo
+          pxRect(bctx, cx + 2 + lean, gY - 2, 5, 5, gColor.shadow);
+          pxRect(bctx, cx + 3 + lean, gY - 2, 3, 2, gColor.base);
+          // Braço golpeando estendido com faixa no punho e luva contornada
           pxRect(bctx, cx + 3 + lean, torsoY + 1, reach, 3, skinSet.skin);
           pxRect(bctx, cx + 3 + lean, torsoY + 1, reach - 2, 1, skinSet.light);
+          pxRect(bctx, cx + lean + reach, torsoY + 1, 2, 3, '#ffffff');
           pxRect(bctx, cx + 2 + lean + reach, torsoY - 1, 7, 6, gColor.base);
           pxRect(bctx, cx + 3 + lean + reach, torsoY - 1, 5, 2, gColor.light);
-          pxRect(bctx, cx + 4 + lean + reach, torsoY + 1, 2, 2, '#ffffff');
+          pxRect(bctx, cx + 2 + lean + reach, torsoY + 4, 7, 1, gColor.shadow);
+          pxRect(bctx, cx + 5 + lean + reach, torsoY + 1, 2, 2, '#ffffff');
         }
       } else if (state === 'SPECIAL' || pose === 'special' || pose === 'flying_knee') {
         if (attackPhase === 'windup') {
@@ -535,21 +565,27 @@
           pxRect(bctx, cx - 8, torsoY - 2, 7, 6, '#f5b800');
         } else {
           pxRect(bctx, cx + 3 + lean, torsoY, 13, 4, skinSet.skin);
-          pxRect(bctx, cx + 14 + lean, torsoY - 2, 8, 7, '#f5b800');
-          pxRect(bctx, cx + 16 + lean, torsoY - 1, 4, 4, '#ffffff');
+          pxRect(bctx, cx + 13 + lean, torsoY, 2, 4, '#ffffff');
+          pxRect(bctx, cx + 15 + lean, torsoY - 2, 7, 7, '#f5b800');
+          pxRect(bctx, cx + 17 + lean, torsoY - 1, 4, 4, '#ffffff');
         }
       } else {
-        // IDLE / WALK / KICK guarda alta clássica na altura do queixo
-        const glovePulse = state === 'IDLE' ? Math.round(Math.sin(animT * 6.2 + 1) * 0.7) : 0;
-        // Luva traseira perto do rosto
-        pxRect(bctx, cx + 1 + lean, torsoY - 2 + glovePulse, 4, 5, skinSet.shadow);
-        pxRect(bctx, cx, gY - 3 + glovePulse, 5, 5, gColor.shadow);
-        pxRect(bctx, cx + 1, gY - 3 + glovePulse, 3, 2, gColor.base);
-        // Luva dianteira em guarda alta
-        pxRect(bctx, cx + 4 + lean, torsoY, 4, 6, skinSet.skin);
-        pxRect(bctx, cx + 6 + lean, gY - 2 - glovePulse, 6, 5, gColor.base);
-        pxRect(bctx, cx + 7 + lean, gY - 2 - glovePulse, 4, 2, gColor.light);
-        pxRect(bctx, cx + 7 + lean, gY - 1 - glovePulse, 2, 1, '#ffffff');
+        // IDLE / WALK / KICK: guarda em 2 planos separados por 1px escuro
+        const glovePulse = state === 'IDLE' ? Math.round(Math.sin(animT * 6.2 + 1) * 0.6) : 0;
+        // Plano 1 (traseiro): junto ao rosto, mais escuro e levemente deslocado atrás
+        pxRect(bctx, cx + 2 + lean, torsoY + 1 + glovePulse, 3, 5, skinSet.shadow);
+        pxRect(bctx, cx + 2 + lean, gY - 4 + glovePulse, 5, 5, gColor.shadow);
+        pxRect(bctx, cx + 3 + lean, gY - 4 + glovePulse, 3, 2, gColor.base);
+        // Separador de profundidade entre luva traseira e dianteira
+        pxRect(bctx, cx + 6 + lean, gY - 3 + glovePulse, 1, 5, OUTLINE_HEX);
+        // Plano 2 (dianteiro): avançado com pulso enfaixado e silhueta de luva arredondada
+        pxRect(bctx, cx + 5 + lean, torsoY + 2 - glovePulse, 4, 5, skinSet.skin);
+        pxRect(bctx, cx + 7 + lean, torsoY + 2 - glovePulse, 3, 2, '#ffffff'); // faixa do pulso
+        pxRect(bctx, cx + 8 + lean, gY - 2 - glovePulse, 5, 5, gColor.base);
+        pxRect(bctx, cx + 7 + lean, gY - 1 - glovePulse, 7, 3, gColor.base);
+        pxRect(bctx, cx + 8 + lean, gY - 2 - glovePulse, 4, 2, gColor.light);
+        pxRect(bctx, cx + 8 + lean, gY + 2 - glovePulse, 5, 1, gColor.shadow);
+        pxRect(bctx, cx + 10 + lean, gY - 1 - glovePulse, 2, 1, '#ffffff');
       }
     }
 
@@ -650,7 +686,7 @@
       ctx.translate(Math.round(x), Math.round(y));
       ctx.scale(facing * scale, scale);
 
-      this._drawFloorAndAura(ctx, cfg, tired);
+      this._drawFloorAndAura(ctx, cfg, tired, scale);
 
       const drewSheet = this._drawSpriteSheetFrame(ctx, cfg, state, animT);
       if (!drewSheet && this._ensureOffscreenBuffers()) {

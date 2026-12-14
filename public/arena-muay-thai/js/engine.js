@@ -74,6 +74,295 @@
     };
   }
 
+  function resolveOpponentCornerPalette(playerProfile = {}, enemyProfile = {}) {
+    const pGlove = String(playerProfile?.luva_cor || '#e62429').trim().toLowerCase();
+    const eGlove = String(enemyProfile?.luva_cor || '#e62429').trim().toLowerCase();
+    const pShort = String(playerProfile?.short_equipado || 'padrao').trim().toLowerCase();
+    const eShort = String(enemyProfile?.short_equipado || 'padrao').trim().toLowerCase();
+
+    const sameGlove = pGlove === eGlove;
+    const sameShort = pShort === eShort;
+    if (!sameGlove && !sameShort) {
+      return {
+        luvaCor: enemyProfile?.luva_cor || '#2563eb',
+        shortEstilo: enemyProfile?.short_equipado || 'padrao'
+      };
+    }
+    const isPBlue = pGlove === '#2563eb' || pGlove === '#1d4ed8' || pGlove === '#3b82f6';
+    return {
+      luvaCor: sameGlove ? (isPBlue ? '#e62429' : '#2563eb') : (enemyProfile?.luva_cor || '#2563eb'),
+      shortEstilo: sameShort ? (pShort === 'tailandes' ? 'preto_ouro' : 'tailandes') : (enemyProfile?.short_equipado || 'padrao')
+    };
+  }
+
+  function drawPixelBandedBackdrop(ctx, viewW, viewH, stageId) {
+    const palettes = stageId === 'lumpinee'
+      ? ['#0d0618', '#150929', '#1f0d3d', '#2b1050', '#180828', '#090411']
+      : (stageId === 'templo'
+        ? ['#0f1438', '#1f2354', '#4d2647', '#7c2d12', '#522112', '#171211']
+        : ['#070b1a', '#0c132d', '#111c40', '#162554', '#0f1838', '#060914']);
+    const bandH = Math.max(24, Math.ceil(viewH / palettes.length / 6) * 6);
+    for (let i = 0; i < palettes.length; i++) {
+      ctx.fillStyle = palettes[i];
+      ctx.fillRect(0, i * bandH, viewW, bandH + 2);
+    }
+  }
+
+  function drawPixelSpotlight(ctx, topX, topY, bottomY, halfSpan, mainColor, ditherColor) {
+    const step = 10;
+    const totalH = Math.max(step, bottomY - topY);
+    for (let dy = 0; dy < totalH; dy += step) {
+      const t = dy / totalH;
+      const halfW = Math.round(14 + t * halfSpan);
+      const y = Math.round(topY + dy);
+      ctx.fillStyle = mainColor;
+      ctx.fillRect(Math.round(topX - halfW + 10), y, Math.max(8, (halfW - 10) * 2), step);
+      // Borda com dithering em blocos pixelados (sem triângulo liso)
+      ctx.fillStyle = ditherColor;
+      for (let sx = -halfW; sx <= halfW; sx += 12) {
+        if (Math.abs(sx) > halfW - 22 && (((dy / step) + Math.floor(sx / 12)) % 2 === 0)) {
+          ctx.fillRect(Math.round(topX + sx), y, 6, step - 2);
+        }
+      }
+    }
+  }
+
+  function drawArenaStadiumStage(ctx, stageId, WORLD_FLOOR_Y, animT, crowdFlashTimer, ropeBounce = 0) {
+    const isLumpinee = stageId === 'lumpinee';
+    const isTemplo = stageId === 'templo';
+
+    // 1. Teto / Estrutura de Estádio ou Céu Templo em Pixel Art
+    if (isTemplo) {
+      // Sol pixelado escalonado atrás do pagode
+      const sunX = 480;
+      const sunY = WORLD_FLOOR_Y - 190;
+      const sunColor = crowdFlashTimer > 0 ? 'rgba(253, 224, 71, 0.36)' : 'rgba(251, 191, 36, 0.24)';
+      ctx.fillStyle = sunColor;
+      ctx.fillRect(sunX - 54, sunY - 42, 108, 84);
+      ctx.fillRect(sunX - 42, sunY - 54, 84, 108);
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.26)';
+      ctx.fillRect(sunX - 30, sunY - 30, 60, 60);
+
+      // Nuvens em blocos 8-bit lentas
+      const cloudShift = Math.round((animT * 6) % 180);
+      [140, 740].forEach((cx, idx) => {
+        const xPos = cx + (idx === 0 ? cloudShift * 0.2 : -cloudShift * 0.15);
+        ctx.fillStyle = 'rgba(254, 215, 170, 0.14)';
+        ctx.fillRect(Math.round(xPos), 124 + idx * 18, 96, 14);
+        ctx.fillRect(Math.round(xPos + 18), 112 + idx * 18, 56, 12);
+      });
+
+      // Silhueta pixelada de pagode tailandês no centro
+      ctx.fillStyle = '#1f1614';
+      ctx.fillRect(422, WORLD_FLOOR_Y - 134, 116, 134);
+      ctx.fillRect(390, WORLD_FLOOR_Y - 102, 180, 16);
+      ctx.fillRect(408, WORLD_FLOOR_Y - 142, 144, 14);
+      ctx.fillRect(444, WORLD_FLOOR_Y - 166, 72, 24);
+      ctx.fillRect(468, WORLD_FLOOR_Y - 188, 24, 22);
+      ctx.fillStyle = '#b45309';
+      ctx.fillRect(476, WORLD_FLOOR_Y - 198, 8, 12);
+    } else {
+      // Vigas metálicas superiores + refletores pixelados
+      ctx.fillStyle = '#090d16';
+      ctx.fillRect(-180, 56, 1320, 20);
+      ctx.fillStyle = '#1e293b';
+      for (let tx = -140; tx <= 1060; tx += 64) {
+        ctx.fillRect(tx, 76, 8, 24);
+        ctx.fillRect(tx + 8, 82, 48, 6);
+      }
+      // Holofotes pixelados com dithering
+      const spotMain = isLumpinee
+        ? (crowdFlashTimer > 0 ? 'rgba(250, 204, 21, 0.14)' : 'rgba(236, 72, 153, 0.08)')
+        : (crowdFlashTimer > 0 ? 'rgba(255, 227, 77, 0.13)' : 'rgba(56, 189, 248, 0.07)');
+      const spotEdge = isLumpinee ? 'rgba(244, 114, 182, 0.05)' : 'rgba(56, 189, 248, 0.04)';
+      drawPixelSpotlight(ctx, 220, 96, WORLD_FLOOR_Y - 56, 155, spotMain, spotEdge);
+      drawPixelSpotlight(ctx, 740, 96, WORLD_FLOOR_Y - 56, 155, spotMain, spotEdge);
+
+      [220, 480, 740].forEach((lx) => {
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(lx - 20, 84, 40, 12);
+        ctx.fillStyle = isLumpinee ? '#fde047' : '#e0f2fe';
+        ctx.fillRect(lx - 12, 94, 24, 5);
+      });
+
+      // Placar suspenso / Faixas de academia ao fundo
+      ctx.fillStyle = '#0b0e17';
+      ctx.fillRect(364, 124, 232, 50);
+      ctx.strokeStyle = isLumpinee ? '#facc15' : '#e62429';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(364, 124, 232, 50);
+      ctx.font = 'bold 20px VT323, monospace';
+      ctx.fillStyle = isLumpinee ? '#fde047' : '#f8fafc';
+      ctx.textAlign = 'center';
+      ctx.fillText(isLumpinee ? 'LUMPINEE STADIUM • BANGKOK' : 'PRO COMBATE • ARENA MUAY THAI', 480, 146);
+      ctx.font = 'bold 15px VT323, monospace';
+      ctx.fillStyle = isLumpinee ? '#f472b6' : '#f5b800';
+      ctx.fillText(isLumpinee ? 'THAI BOXING CHAMPIONSHIP' : 'MUAY THAI TRADICIONAL 8-BIT', 480, 165);
+
+      // Bandeiras tailandesas pixeladas nos cantos superiores
+      [148, 780].forEach((fx) => {
+        ctx.fillStyle = '#dc2626'; ctx.fillRect(fx, 134, 32, 4);
+        ctx.fillStyle = '#f8fafc'; ctx.fillRect(fx, 138, 32, 4);
+        ctx.fillStyle = '#1d4ed8'; ctx.fillRect(fx, 142, 32, 8);
+        ctx.fillStyle = '#f8fafc'; ctx.fillRect(fx, 150, 32, 4);
+        ctx.fillStyle = '#dc2626'; ctx.fillRect(fx, 154, 32, 4);
+      });
+    }
+
+    // 2. Arquibancada & Plateia Pixel Art Variada em 2 Planos (fim dos retângulos idênticos)
+    const crowdBaseY = WORLD_FLOOR_Y - 56;
+    ctx.fillStyle = isTemplo ? '#1a110d' : '#090d18';
+    ctx.fillRect(-200, crowdBaseY - 72, 1360, 74);
+
+    const shirtBack = isLumpinee ? ['#311b4e', '#4c1d59', '#3f2e18'] : ['#182238', '#242b3d', '#2b1d28'];
+    const shirtFront = isLumpinee
+      ? ['#9d174d', '#b45309', '#4338ca', '#1e293b', '#854d0e']
+      : (isTemplo ? ['#7c2d12', '#78350f', '#334155', '#57534e'] : ['#1e293b', '#7f1d1d', '#1e3a8a', '#334155', '#854d0e']);
+    const skinCrowd = ['#cc8b65', '#ba7a49', '#e2b28e', '#844c22'];
+    const crowdFreq = crowdFlashTimer > 0 ? 16 : 3.2;
+    const crowdAmp = crowdFlashTimer > 0 ? 7 : 2;
+
+    // Fileira traseira (silhuetas menores e dessaturadas)
+    for (let idx = 0; idx < 38; idx++) {
+      const cx = -110 + idx * 32 + ((idx * 7) % 9);
+      const hVar = (idx * 13) % 7;
+      const bounce = Math.round(Math.abs(Math.sin(animT * crowdFreq + idx * 0.9)) * (crowdAmp * 0.7));
+      ctx.fillStyle = shirtBack[idx % shirtBack.length];
+      ctx.fillRect(cx, crowdBaseY - 46 - hVar - bounce, 20, 44);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(cx + 4, crowdBaseY - 56 - hVar - bounce, 12, 10);
+    }
+
+    // Fileira dianteira (variada + braços erguidos e flashes de câmera)
+    for (let idx = 0; idx < 32; idx++) {
+      const cx = -96 + idx * 36 + ((idx * 11) % 10);
+      const hVar = (idx * 17) % 10;
+      const wVar = (idx % 3) * 2;
+      const bounce = Math.round(Math.abs(Math.sin(animT * crowdFreq + idx * 1.3)) * crowdAmp);
+      const topY = crowdBaseY - 34 - hVar - bounce;
+
+      // Tronco
+      ctx.fillStyle = shirtFront[idx % shirtFront.length];
+      ctx.fillRect(cx, topY, 22 + wVar, 36 + hVar);
+      // Braço erguido em comemoração
+      if (crowdFlashTimer > 0 && idx % 2 === 0) {
+        ctx.fillRect(cx - 4, topY - 12, 4, 16);
+        ctx.fillRect(cx + 22 + wVar, topY - 10, 4, 14);
+      }
+      // Cabeça + cabelo/boné
+      const headW = 12;
+      const headX = cx + Math.round((22 + wVar - headW) / 2);
+      ctx.fillStyle = skinCrowd[idx % skinCrowd.length];
+      ctx.fillRect(headX, topY - 12, headW, 11);
+      ctx.fillStyle = idx % 5 === 0 ? '#e62429' : (idx % 7 === 0 ? '#f5b800' : '#0b0d14');
+      ctx.fillRect(headX - 1, topY - 14, headW + 2, 4);
+    }
+
+    // Flashes pixelados de câmera na arquibancada
+    for (let f = 0; f < 4; f++) {
+      const pulse = Math.sin(animT * (crowdFlashTimer > 0 ? 18 : 5.5) + f * 2.1);
+      if (pulse > (crowdFlashTimer > 0 ? 0.55 : 0.94)) {
+        const fx = 90 + ((f * 237 + Math.floor(animT * 2) * 53) % 780);
+        const fy = crowdBaseY - 48 - (f % 3) * 14;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(fx - 2, fy - 6, 4, 12);
+        ctx.fillRect(fx - 6, fy - 2, 12, 4);
+      }
+    }
+
+    // 3. Ringue 2.5D em Perspectiva (Lona Clara Dessaturada + Saia/Apron)
+    const matTopY = WORLD_FLOOR_Y - 56;
+    const matBotY = WORLD_FLOOR_Y + 26;
+    const matTopFill = isTemplo ? '#9a7b56' : (isLumpinee ? '#8f84ab' : '#96a5ba');
+    const matHighlight = isTemplo ? '#b8986e' : (isLumpinee ? '#aca0c9' : '#b2c0d4');
+    const matShade = isTemplo ? '#785d3d' : (isLumpinee ? '#6d6287' : '#74849c');
+
+    ctx.fillStyle = matTopFill;
+    ctx.beginPath();
+    ctx.moveTo(48, matTopY);
+    ctx.lineTo(912, matTopY);
+    ctx.lineTo(1060, matBotY);
+    ctx.lineTo(-100, matBotY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Faixa traseira sombreada e borda frontal iluminada da lona
+    ctx.fillStyle = matShade;
+    ctx.fillRect(48, matTopY, 864, 8);
+    ctx.fillStyle = matHighlight;
+    ctx.fillRect(-100, matBotY - 6, 1160, 6);
+
+    // Linhas discretas de costura/painéis da lona em perspectiva
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.16)';
+    ctx.fillRect(24, WORLD_FLOOR_Y - 14, 912, 2);
+    [-220, 0, 220].forEach((offset) => {
+      ctx.fillRect(480 + offset, matTopY + 8, 3, matBotY - matTopY - 12);
+    });
+
+    // Emblema sutil no centro da lona
+    ctx.fillStyle = isLumpinee ? 'rgba(112, 26, 117, 0.22)' : (isTemplo ? 'rgba(120, 53, 15, 0.22)' : 'rgba(15, 23, 42, 0.16)');
+    ctx.fillRect(410, WORLD_FLOOR_Y - 30, 140, 28);
+    ctx.strokeStyle = isLumpinee ? 'rgba(250, 204, 21, 0.35)' : 'rgba(230, 36, 41, 0.28)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(410, WORLD_FLOOR_Y - 30, 140, 28);
+
+    // Saia (apron) abaixo da lona com letreiro nítido
+    const apronBg = isTemplo ? '#451a03' : (isLumpinee ? '#23123d' : '#0f172a');
+    const apronTrim = isTemplo ? '#d97706' : (isLumpinee ? '#facc15' : '#e62429');
+    ctx.fillStyle = apronBg;
+    ctx.fillRect(-200, matBotY, 1360, 520);
+    ctx.fillStyle = apronTrim;
+    ctx.fillRect(-200, matBotY, 1360, 6);
+    ctx.fillStyle = '#090b10';
+    ctx.fillRect(-200, matBotY + 6, 1360, 4);
+    ctx.font = 'bold 26px VT323, monospace';
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.36)';
+    ctx.textAlign = 'center';
+    const matLabel = isLumpinee ? 'LUMPINEE STADIUM 8-BIT' : (isTemplo ? 'MUAY THAI TEMPLE' : 'PRO COMBATE MUAY THAI');
+    ctx.fillText(matLabel, 480, matBotY + 38);
+
+    // 4. Postes + Corner Pads (Vermelho Esq / Azul Dir) + Tensores + Cordas 3D
+    const ropeTopY = WORLD_FLOOR_Y - 146;
+    const ropeMidY = WORLD_FLOOR_Y - 108;
+    const ropeBotY = WORLD_FLOOR_Y - 70;
+    const rb = Math.round(ropeBounce || 0);
+
+    // Postes metálicos e protetores acolchoados
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(36, ropeTopY - 20, 14, matBotY - (ropeTopY - 20));
+    ctx.fillRect(910, ropeTopY - 20, 14, matBotY - (ropeTopY - 20));
+    // Corner Pad Esquerdo (Canto Vermelho P1)
+    ctx.fillStyle = '#e62429';
+    ctx.fillRect(33, ropeTopY - 6, 20, 108);
+    ctx.fillStyle = '#f87171';
+    ctx.fillRect(35, ropeTopY - 4, 5, 104);
+    // Corner Pad Direito (Canto Azul P2)
+    ctx.fillStyle = isTemplo ? '#d97706' : '#2563eb';
+    ctx.fillRect(907, ropeTopY - 6, 20, 108);
+    ctx.fillStyle = isTemplo ? '#fbbf24' : '#60a5fa';
+    ctx.fillRect(909, ropeTopY - 4, 5, 104);
+
+    // Tensores (turnbuckles) e cordas pixeladas com luz + sombra
+    const ropeSpecs = [
+      { y: ropeTopY + rb, main: isLumpinee ? '#facc15' : '#dc2626', light: '#fca5a5', shadow: '#7f1d1d' },
+      { y: ropeMidY - Math.round(rb * 0.5), main: '#f1f5f9', light: '#ffffff', shadow: '#94a3b8' },
+      { y: ropeBotY + rb, main: isTemplo ? '#f59e0b' : '#2563eb', light: '#93c5fd', shadow: '#1e3a8a' }
+    ];
+    ropeSpecs.forEach((rp) => {
+      // Tensores nos cantos
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(50, rp.y - 2, 12, 8);
+      ctx.fillRect(898, rp.y - 2, 12, 8);
+      // Fio principal da corda com profundidade 3D
+      ctx.fillStyle = rp.light;
+      ctx.fillRect(60, rp.y - 1, 840, 2);
+      ctx.fillStyle = rp.main;
+      ctx.fillRect(60, rp.y + 1, 840, 3);
+      ctx.fillStyle = rp.shadow;
+      ctx.fillRect(60, rp.y + 4, 840, 2);
+    });
+  }
+
   function drawGymStage(ctx, WORLD_FLOOR_Y, animT, flashTimer) {
     // Parede de tijolos escuros da Academia PRO COMBATE
     ctx.fillStyle = '#12151f';
@@ -178,9 +467,9 @@
   function drawHeavyPunchingBag(ctx, bagState, WORLD_FLOOR_Y) {
     const anchorX = bagState.x;
     const pivotY = bagState.pivotY;
-    const bagTopOffset = 78;
-    const bagH = 198;
-    const bagW = 66 + Math.round(bagState.squish * 6);
+    const bagTopOffset = 72;
+    const bagH = 212;
+    const bagW = 70 + Math.round(bagState.squish * 6);
     const swayEndX = anchorX + Math.sin(bagState.angle) * (bagTopOffset + bagH * 0.55);
 
     // Sombra no tatame acompanha o pêndulo do saco
@@ -537,6 +826,7 @@
       const towerTierLabel = String(activeMatch.tower_tier_label || activeMatch.opponent?.tower_tier_label || '').trim();
       const roundsToWin = Number(activeMatch.roundsToWin || (isTowerMode ? 1 : 2));
       const stageId = activeMatch.ringue_equipado || activeMatch.player?.ringue_equipado || 'tatame';
+      const enemyPalette = resolveOpponentCornerPalette(activeMatch.player, activeMatch.opponent);
 
       const MIN_BODY_DIST = 54;
       const particles = [];
@@ -566,11 +856,15 @@
       let shakeIntensity = 0;
       let koSlowMoTimer = 0;
       let crowdFlashTimer = 0;
+      let ropeBounce = 0;
       const clinchState = { active: false, timer: 0, playerTaps: 0, initiator: null };
 
       const triggerShake = (intensity = 5, duration = 0.16) => {
         shakeIntensity = Math.max(shakeIntensity, intensity);
         shakeTime = Math.max(shakeTime, duration);
+        if (P.x < 160 || P.x > 800 || E.x < 160 || E.x > 800 || intensity >= 6) {
+          ropeBounce = (Math.random() > 0.5 ? 1 : -1) * Math.min(5, Math.max(2, Math.round(intensity * 0.55)));
+        }
       };
       const spawnStrikeTrail = (actor, kind, color) => {
         strikeTrails.push({
@@ -1142,6 +1436,11 @@
         if (crowdFlashTimer > 0) {
           crowdFlashTimer = Math.max(0, crowdFlashTimer - rawDt);
         }
+        if (Math.abs(ropeBounce) > 0.1) {
+          ropeBounce *= Math.max(0, 1 - rawDt * 12);
+        } else {
+          ropeBounce = 0;
+        }
 
         let dt = rawDt;
         if (koSlowMoTimer > 0) {
@@ -1536,62 +1835,32 @@
           }
         }
 
-        // ---------- Render Canvas (3 Cenários Desbloqueáveis) ----------
+        // ---------- Render Canvas (Cenário 100% Pixel Art 2.5D + Escala Arcade) ----------
         ctx.clearRect(0, 0, viewW, viewH);
-        const grad = ctx.createLinearGradient(0, 0, 0, viewH);
-        if (stageId === 'lumpinee') {
-          grad.addColorStop(0, '#14081e');
-          grad.addColorStop(0.55, '#3b0764');
-          grad.addColorStop(1, '#090512');
-        } else if (stageId === 'templo') {
-          grad.addColorStop(0, '#1e1b4b');
-          grad.addColorStop(0.45, '#9a3412');
-          grad.addColorStop(1, '#1c1917');
-        } else {
-          grad.addColorStop(0, '#070b1a');
-          grad.addColorStop(0.55, '#132049');
-          grad.addColorStop(1, '#05070e');
-        }
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, viewW, viewH);
+        drawPixelBandedBackdrop(ctx, viewW, viewH, stageId);
 
         let targetCamX = 480;
         let targetZoom = 1;
-        let floorScreenY = Math.round(viewH * 0.78);
+        let floorScreenY = Math.round(viewH * 0.79);
+        const minX = Math.min(P.x, E.x);
+        const maxX = Math.max(P.x, E.x);
+        const midX = (minX + maxX) / 2;
         if (isPortrait) {
-          const minX = Math.min(P.x, E.x);
-          const maxX = Math.max(P.x, E.x);
-          const midX = (minX + maxX) / 2;
-          const desiredSpan = Math.min(960, Math.max(460, (maxX - minX) + 230));
-          targetZoom = Math.min(1.08, viewW / desiredSpan);
+          const desiredSpan = Math.min(960, Math.max(430, (maxX - minX) + 210));
+          targetZoom = Math.min(1.18, viewW / desiredSpan);
           const halfSpan = (viewW / targetZoom) / 2;
           targetCamX = halfSpan >= 480 ? 480 : Math.max(halfSpan, Math.min(960 - halfSpan, midX));
           floorScreenY = Math.round(viewH * 0.67);
         } else {
-          targetCamX = 480;
-          targetZoom = Math.max(0.85, Math.min(viewW / 960, (viewH - 110) / 420));
-          floorScreenY = Math.round(viewH * 0.78);
+          const desiredSpan = Math.min(960, Math.max(540, (maxX - minX) + 320));
+          const fitZoom = Math.min(1.14, Math.max(0.94, viewW / desiredSpan));
+          targetZoom = Math.max(0.88, Math.min(fitZoom, (viewH - 96) / 365));
+          const halfSpan = (viewW / targetZoom) / 2;
+          targetCamX = halfSpan >= 480 ? 480 : Math.max(halfSpan, Math.min(960 - halfSpan, midX));
+          floorScreenY = Math.round(viewH * 0.79);
         }
         smoothCamX += (targetCamX - smoothCamX) * Math.min(1, dt * 8);
         smoothCamZoom += (targetZoom - smoothCamZoom) * Math.min(1, dt * 8);
-
-        if (stageId === 'templo') {
-          ctx.fillStyle = 'rgba(251, 191, 36, 0.30)';
-          ctx.beginPath();
-          ctx.arc(viewW * 0.5, floorScreenY * 0.52, Math.min(viewW, viewH) * 0.16, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = 'rgba(28, 25, 23, 0.72)';
-          ctx.fillRect(viewW * 0.44, floorScreenY - 125, viewW * 0.12, 125);
-          ctx.fillRect(viewW * 0.40, floorScreenY - 88, viewW * 0.20, 14);
-          ctx.fillRect(viewW * 0.47, floorScreenY - 155, viewW * 0.06, 30);
-        } else {
-          const spotColor = stageId === 'lumpinee'
-            ? (crowdFlashTimer > 0 ? 'rgba(250, 204, 21, 0.22)' : 'rgba(244, 114, 182, 0.12)')
-            : (crowdFlashTimer > 0 ? 'rgba(255, 227, 77, 0.14)' : 'rgba(56, 189, 248, 0.08)');
-          ctx.fillStyle = spotColor;
-          ctx.beginPath(); ctx.moveTo(viewW * 0.23, 0); ctx.lineTo(viewW * 0.08, floorScreenY); ctx.lineTo(viewW * 0.40, floorScreenY); ctx.fill();
-          ctx.beginPath(); ctx.moveTo(viewW * 0.77, 0); ctx.lineTo(viewW * 0.60, floorScreenY); ctx.lineTo(viewW * 0.92, floorScreenY); ctx.fill();
-        }
 
         const shakeX = shakeTime > 0 ? (Math.random() - 0.5) * shakeIntensity * 2 : 0;
         const shakeY = shakeTime > 0 ? (Math.random() - 0.5) * shakeIntensity * 1.5 : 0;
@@ -1605,34 +1874,7 @@
         if (isTrainingMode || stageId === 'academia') {
           drawGymStage(ctx, WORLD_FLOOR_Y, animT, crowdFlashTimer);
         } else {
-          const crowdTime = now / 1000;
-          const crowdJumpFreq = crowdFlashTimer > 0 ? 18 : 3.5;
-          const crowdAmp = crowdFlashTimer > 0 ? 7 : 2;
-          for (let cx = -140; cx <= 1080; cx += 46) {
-            const bounce = Math.abs(Math.sin(crowdTime * crowdJumpFreq + cx * 0.05)) * crowdAmp;
-            ctx.fillStyle = crowdFlashTimer > 0 ? '#475569' : '#1e293b';
-            ctx.fillRect(cx, WORLD_FLOOR_Y - 115 - bounce, 24, 34);
-            ctx.fillStyle = stageId === 'lumpinee'
-              ? ((Math.abs(cx) % 92 === 0) ? '#facc15' : '#ec4899')
-              : ((Math.abs(cx) % 92 === 0) ? '#38bdf8' : '#f97316');
-            ctx.fillRect(cx + 5, WORLD_FLOOR_Y - 126 - bounce, 14, 11);
-          }
-
-          ctx.fillStyle = stageId === 'templo' ? '#451a03' : (stageId === 'lumpinee' ? '#1e1b4b' : '#0f172a');
-          ctx.fillRect(-200, WORLD_FLOOR_Y, 1360, 560);
-          ctx.fillStyle = stageId === 'templo' ? '#78350f' : (stageId === 'lumpinee' ? '#701a75' : '#1e293b');
-          ctx.fillRect(-200, WORLD_FLOOR_Y, 1360, 12);
-          ctx.font = 'bold 26px VT323, monospace';
-          ctx.fillStyle = 'rgba(248, 250, 252, 0.16)';
-          ctx.textAlign = 'center';
-          const matLabel = stageId === 'lumpinee' ? 'LUMPINEE STADIUM 8-BIT' : (stageId === 'templo' ? 'MUAY THAI TEMPLE' : 'PRO COMBATE MUAY THAI');
-          ctx.fillText(matLabel, 480, WORLD_FLOOR_Y + 46);
-          ctx.fillStyle = '#334155';
-          ctx.fillRect(36, 295, 12, 155);
-          ctx.fillRect(912, 295, 12, 155);
-          ctx.fillStyle = stageId === 'lumpinee' ? '#facc15' : '#dc2626'; ctx.fillRect(45, 315, 870, 5);
-          ctx.fillStyle = '#f8fafc'; ctx.fillRect(45, 355, 870, 5);
-          ctx.fillStyle = stageId === 'templo' ? '#f59e0b' : '#2563eb'; ctx.fillRect(45, 395, 870, 5);
+          drawArenaStadiumStage(ctx, stageId, WORLD_FLOOR_Y, animT, crowdFlashTimer, ropeBounce);
         }
 
         for (let i = strikeTrails.length - 1; i >= 0; i--) {
@@ -1660,7 +1902,8 @@
         const showIntroMongkon = statePhase === 'intro';
         ctx.imageSmoothingEnabled = false;
         drawPixelFighter(ctx, {
-          x: P.x, y: P.y, dir: P.dir, facing: P.dir, scale: 3.4, pose: P.pose, attackPhase: P.attackPhase,
+          x: P.x, y: P.y, dir: P.dir, facing: P.dir, scale: 4.35, pose: P.pose, attackPhase: P.attackPhase,
+          groundOffset: Math.max(0, WORLD_FLOOR_Y - P.y),
           prajiedCor: P.profile.prajied_cor, prajiedCorSec: P.profile.prajied_cor_sec || P.profile.prajied_cor,
           luvaCor: P.profile.luva_cor, tomPele: P.profile.tom_pele, cabelo: P.profile.cabelo || null,
           genero: P.profile.genero,
@@ -1676,13 +1919,14 @@
           drawHeavyPunchingBag(ctx, bagState, WORLD_FLOOR_Y);
         } else {
           drawPixelFighter(ctx, {
-            x: E.x, y: E.y, dir: E.dir, facing: E.dir, scale: 3.4, pose: E.pose, attackPhase: E.attackPhase,
+            x: E.x, y: E.y, dir: E.dir, facing: E.dir, scale: 4.35, pose: E.pose, attackPhase: E.attackPhase,
+            groundOffset: Math.max(0, WORLD_FLOOR_Y - E.y),
             prajiedCor: E.profile.prajied_cor, prajiedCorSec: E.profile.prajied_cor_sec || E.profile.prajied_cor,
-            luvaCor: E.profile.luva_cor, tomPele: E.profile.tom_pele, cabelo: E.profile.cabelo || null,
+            luvaCor: enemyPalette.luvaCor, tomPele: E.profile.tom_pele, cabelo: E.profile.cabelo || null,
             genero: E.profile.genero,
             showMongkon: Boolean(showIntroMongkon || E.profile.show_mongkon || E.profile.is_boss_semanal || E.profile.prajied_nome === 'Instrutor'),
             emRitmoTreino: E.profile.em_ritmo_treino,
-            shortEstilo: E.profile.short_equipado || 'padrao', isBeltHolder: Boolean(E.profile.is_belt_holder),
+            shortEstilo: enemyPalette.shortEstilo, isBeltHolder: Boolean(E.profile.is_belt_holder),
             isHurt: E.hurtTimer > 0, isStunned: E.stunTimer > 0,
             telegraphWarning: E.telegraphTimer > 0,
             isExhausted: E.isExhausted, hpPct: E.hp / E.maxHp, isDashing: E.dashTimer > 0,
@@ -1717,8 +1961,13 @@
           ctx.fillStyle = '#1e293b';
           ctx.fillRect(x, y, w, h);
           const fw = Math.max(0, Math.round(w * pct));
+          const drawX = alignRight ? (x + w - fw) : x;
           ctx.fillStyle = fill;
-          ctx.fillRect(alignRight ? (x + w - fw) : x, y, fw, h);
+          ctx.fillRect(drawX, y, fw, h);
+          if (fw > 2 && h >= 6) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
+            ctx.fillRect(drawX, y, fw, 2);
+          }
         };
 
         const padX = isPortrait ? 18 : 32;
@@ -1775,11 +2024,16 @@
           drawHudBar(viewW - padX - specW, hudTop + hpH + 16, specW, 7, E.special / 100, E.special >= 100 ? '#ffe34d' : '#f59e0b', true);
 
           ctx.font = `bold ${isPortrait ? 19 : 22}px VT323, monospace`;
+          ctx.fillStyle = '#e62429';
+          ctx.fillRect(padX, hudTop + hpH + 29, 10, 10);
           ctx.fillStyle = '#f8fafc';
           ctx.textAlign = 'left';
-          ctx.fillText(`${P.profile.nome_curto} (${Math.ceil(P.hp)}/${P.maxHp})${P.isExhausted ? ' • OFEGANTE' : ''}`, padX, hudTop + hpH + 42);
+          ctx.fillText(`${P.profile.nome_curto} (${Math.ceil(P.hp)}/${P.maxHp})${P.isExhausted ? ' • OFEGANTE' : ''}`, padX + 14, hudTop + hpH + 41);
+          ctx.fillStyle = '#3b82f6';
+          ctx.fillRect(viewW - padX - 10, hudTop + hpH + 29, 10, 10);
+          ctx.fillStyle = '#f8fafc';
           ctx.textAlign = 'right';
-          ctx.fillText(`${E.isExhausted ? 'OFEGANTE • ' : ''}(${Math.ceil(E.hp)}/${E.maxHp}) ${E.profile.nome_curto}`, viewW - padX, hudTop + hpH + 42);
+          ctx.fillText(`${E.isExhausted ? 'OFEGANTE • ' : ''}(${Math.ceil(E.hp)}/${E.maxHp}) ${E.profile.nome_curto}`, viewW - padX - 14, hudTop + hpH + 41);
 
           for (let r = 0; r < roundsToWin; r++) {
             ctx.fillStyle = r < P.roundsWon ? '#ffe34d' : '#334155';

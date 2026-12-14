@@ -916,9 +916,9 @@ body.is-fighting .fight-floating-bar {
   width: 132px;
   height: 132px;
   border-radius: 50%;
-  background: radial-gradient(circle at center, rgba(30, 41, 59, 0.78) 0%, rgba(9, 13, 22, 0.92) 100%);
-  border: 3px solid rgba(148, 163, 184, 0.72);
-  box-shadow: 0 6px 0 #05070e, 0 0 18px rgba(56, 189, 248, 0.22);
+  background: rgba(11, 14, 24, 0.86);
+  border: 3px solid #64748b;
+  box-shadow: 0 5px 0 #05070e, inset 0 3px 0 rgba(255, 255, 255, 0.14);
   touch-action: none;
   user-select: none;
   flex-shrink: 0;
@@ -953,9 +953,9 @@ body.is-fighting .fight-floating-bar {
   margin-left: -27px;
   margin-top: -27px;
   border-radius: 50%;
-  background: linear-gradient(145deg, #475569 0%, #1e293b 100%);
+  background: #334155;
   border: 3px solid #f8fafc;
-  box-shadow: 0 4px 0 #05070e, inset 0 2px 0 rgba(255, 255, 255, 0.35);
+  box-shadow: 0 4px 0 #05070e, inset 0 3px 0 rgba(255, 255, 255, 0.35);
   pointer-events: none;
   will-change: transform;
 }
@@ -985,7 +985,7 @@ body.is-fighting .fight-floating-bar {
   align-items: center;
   justify-content: center;
   padding: 0;
-  box-shadow: 0 4px 0 #05070e;
+  box-shadow: 0 4px 0 #05070e, inset 0 3px 0 rgba(255, 255, 255, 0.28);
   transition: transform 0.06s ease, box-shadow 0.06s ease, filter 0.06s ease;
 }
 .arcade-btn small {
@@ -1005,7 +1005,7 @@ body.is-fighting .fight-floating-bar {
   bottom: 0;
   width: 78px;
   height: 78px;
-  background: linear-gradient(145deg, #2563eb 0%, #1d4ed8 100%);
+  background: rgba(29, 78, 216, 0.88);
   border-color: #93c5fd;
 }
 .arcade-btn.atk-kick {
@@ -1013,7 +1013,7 @@ body.is-fighting .fight-floating-bar {
   bottom: 24px;
   width: 76px;
   height: 76px;
-  background: linear-gradient(145deg, #f59e0b 0%, #b45309 100%);
+  background: rgba(217, 119, 6, 0.88);
   border-color: #fde68a;
 }
 .arcade-btn.atk-knee {
@@ -1022,7 +1022,7 @@ body.is-fighting .fight-floating-bar {
   width: 68px;
   height: 68px;
   font-size: 19px;
-  background: linear-gradient(145deg, #a855f7 0%, #7e22ce 100%);
+  background: rgba(126, 34, 206, 0.88);
   border-color: #e9d5ff;
 }
 .arcade-btn.atk-spec {
@@ -1030,7 +1030,7 @@ body.is-fighting .fight-floating-bar {
   top: 0;
   width: 70px;
   height: 70px;
-  background: linear-gradient(145deg, #ef4444 0%, #b91c1c 100%);
+  background: rgba(220, 38, 38, 0.92);
   border-color: #fde047;
   color: #fef08a;
   font-size: 18px;
@@ -1050,10 +1050,14 @@ body.is-fighting .fight-floating-bar {
   left: 50%;
   transform: translateX(-50%);
   padding: 3px 12px;
-  border-radius: 999px;
-  background: rgba(9, 13, 22, 0.72);
-  font-size: 11px;
-  color: #cbd5e1;
+  border-radius: 2px;
+  border: 2px solid #2b3044;
+  background: rgba(9, 13, 22, 0.90);
+  box-shadow: 2px 2px 0 #000;
+  font-family: 'VT323', monospace;
+  font-size: 15px;
+  letter-spacing: 0.3px;
+  color: #e2e8f0;
   white-space: nowrap;
   z-index: 35;
   pointer-events: none;
@@ -1061,17 +1065,17 @@ body.is-fighting .fight-floating-bar {
 .arena-special-tray {
   position: fixed;
   left: 50%;
-  bottom: 168px;
+  bottom: 42px;
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   max-width: calc(100vw - 24px);
   overflow-x: auto;
   scrollbar-width: none;
-  padding: 4px 8px;
-  background: rgba(11, 12, 16, 0.84);
-  border: 2px solid var(--border);
+  padding: 5px 10px;
+  background: rgba(11, 12, 16, 0.92);
+  border: 2px solid #2b3044;
   border-radius: 2px;
   box-shadow: 3px 3px 0 #000;
   z-index: 42;
@@ -1082,17 +1086,19 @@ body.is-fighting .fight-floating-bar {
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 5px 8px;
+  gap: 5px;
+  padding: 5px 11px;
   background: #161822;
   border: 2px solid var(--border);
   border-radius: 2px;
-  color: #cbd5e1;
-  font-family: var(--font-pixel);
-  font-size: 7.5px;
-  line-height: 1.2;
+  color: #e2e8f0;
+  font-family: 'VT323', monospace;
+  font-size: 17px;
+  letter-spacing: 0.4px;
+  line-height: 1.1;
   cursor: pointer;
   white-space: nowrap;
+  box-shadow: 2px 2px 0 #000;
   transition: transform 0.08s ease, border-color 0.1s ease;
 }
 .special-combo-pill.is-selected {
@@ -1133,13 +1139,13 @@ body.is-fighting .fight-floating-bar {
     padding: 0 12px;
   }
   .arena-special-tray {
-    bottom: calc(198px + env(safe-area-inset-bottom));
-    padding: 3px 6px;
-    gap: 5px;
+    bottom: calc(188px + env(safe-area-inset-bottom));
+    padding: 4px 7px;
+    gap: 6px;
   }
   .special-combo-pill {
-    padding: 4px 7px;
-    font-size: 7px;
+    padding: 4px 9px;
+    font-size: 15px;
   }
   .arena-analog-pad { width: 124px; height: 124px; }
   .arena-analog-knob { width: 50px; height: 50px; margin-left: -25px; margin-top: -25px; }

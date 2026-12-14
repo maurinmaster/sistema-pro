@@ -4957,10 +4957,10 @@ test('Arena 8-Bit PRO COMBATE: Módulos Externos, Controles Ergonômicos e Reali
     // 1. HTML limpo sem scripts/estilos inline (permite CSP script-src 'self')
     assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), false, 'index.html não deve conter <script> inline');
     assert.equal(html.includes('<style>'), false, 'index.html não deve conter <style> inline');
-    assert.ok(html.includes('/arena-muay-thai/css/arena.css?v=2.2'));
+    assert.ok(html.includes('/arena-muay-thai/css/arena.css?v=2.3'));
     assert.ok(html.includes('/arena-muay-thai/js/sound.js?v=1.1'));
-    assert.ok(html.includes('/arena-muay-thai/js/sprites.js?v=2.0'));
-    assert.ok(html.includes('/arena-muay-thai/js/engine.js?v=1.6'));
+    assert.ok(html.includes('/arena-muay-thai/js/sprites.js?v=2.1'));
+    assert.ok(html.includes('/arena-muay-thai/js/engine.js?v=1.7'));
     assert.ok(html.includes('/arena-muay-thai/js/lobby.js?v=2.5'));
 
     assert.ok(html.includes('id="arenaTouchControls"'));
@@ -7625,6 +7625,52 @@ test('Arena 8-Bit PRO COMBATE: Área de Treino na Academia (Saco de Pancadas, Go
     for (const [name, src] of [['engine.js', engineJs], ['lobby.js', lobbyJs]]) {
         assert.doesNotThrow(() => new Function(src), `Módulo ${name} deve compilar sem erros de sintaxe`);
     }
+});
+
+test('Arena 8-Bit PRO COMBATE: Upgrade Visual Pixel Art (Ringue 2.5D, Plateia Variada, Chibi Stance, Escala e UI Arcade)', () => {
+    const arenaDir = path.join(__dirname, '../public/arena-muay-thai');
+    const html = fs.readFileSync(path.join(arenaDir, 'index.html'), 'utf8');
+    const css = fs.readFileSync(path.join(arenaDir, 'css/arena.css'), 'utf8');
+    const spritesJs = fs.readFileSync(path.join(arenaDir, 'js/sprites.js'), 'utf8');
+    const engineJs = fs.readFileSync(path.join(arenaDir, 'js/engine.js'), 'utf8');
+
+    // 1. HTML atualizado e limpo para CSP
+    assert.ok(html.includes('/arena-muay-thai/css/arena.css?v=2.3'));
+    assert.ok(html.includes('/arena-muay-thai/js/sprites.js?v=2.1'));
+    assert.ok(html.includes('/arena-muay-thai/js/engine.js?v=1.7'));
+    assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), false);
+    assert.equal(html.includes('<style>'), false);
+
+    // 2. Sprites Chibi: sombra ancorada por groundOffset, guarda em 2 planos e rim light no cabelo
+    assert.ok(spritesJs.includes('groundOffset'));
+    assert.ok(spritesJs.includes('floorDrop'));
+    assert.ok(spritesJs.includes('shadowShrink'));
+    assert.ok(spritesJs.includes('rim light'));
+    assert.ok(spritesJs.includes('Separador de profundidade'));
+    assert.doesNotThrow(() => new Function(spritesJs), 'sprites.js deve compilar sem erros de sintaxe');
+
+    const sandboxWin = {};
+    new Function('window', spritesJs)(sandboxWin);
+    const renderer = new sandboxWin.ArenaSprites.ChibiFighterRenderer();
+    assert.equal(renderer.resolveState({ pose: 'idle' }), 'IDLE');
+    assert.equal(renderer.resolveState({ pose: 'cross' }), 'PUNCH');
+    assert.equal(renderer.resolveState({ pose: 'teep' }), 'KICK');
+    assert.equal(renderer.resolveState({ pose: 'special' }), 'SPECIAL');
+
+    // 3. Cenário 2.5D Pixel Art, Escala Arcade 4.35, Contraste P1/P2 e Placar
+    assert.ok(engineJs.includes('drawPixelBandedBackdrop'));
+    assert.ok(engineJs.includes('drawPixelSpotlight'));
+    assert.ok(engineJs.includes('drawArenaStadiumStage'));
+    assert.ok(engineJs.includes('resolveOpponentCornerPalette'));
+    assert.ok(engineJs.includes('scale: 4.35'));
+    assert.ok(engineJs.includes('groundOffset: Math.max(0, WORLD_FLOOR_Y - P.y)'));
+    assert.ok(engineJs.includes('ropeBounce'));
+    assert.doesNotThrow(() => new Function(engineJs), 'engine.js deve compilar sem erros de sintaxe');
+
+    // 4. UI de Combate Arcade: barra de especiais legível e botões sem gradiente suave moderno
+    assert.match(css, /\.special-combo-pill\s*\{[^}]*font-family:\s*'VT323',\s*monospace;[^}]*font-size:\s*17px;/);
+    assert.match(css, /\.arena-special-tray\s*\{[^}]*bottom:\s*42px;/);
+    assert.match(css, /\.controls-hint\s*\{[^}]*font-family:\s*'VT323',\s*monospace;[^}]*font-size:\s*15px;/);
 });
 
 test('Dashboard Admin UX: Grade KPI 3x2, Inadimplentes Semântico, Prajied Bicolor 2x2, Topbar Desktop e Gráfico 7 Dias', () => {
