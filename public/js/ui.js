@@ -360,9 +360,12 @@ const UI = {
         let isBicolor = false;
 
         if (bicolorMatch) {
-            const inferred = inferHex(bicolorMatch[2]);
-            sColor = (rawSec && rawSec.toLowerCase() !== pColor.toLowerCase()) ? rawSec : (inferred || sColor);
-            isBicolor = Boolean(sColor && sColor.toLowerCase() !== pColor.toLowerCase());
+            const inferredPrimary = inferHex(bicolorMatch[1]);
+            const inferredSec = inferHex(bicolorMatch[2]);
+            const resolvedPrimary = inferredPrimary || pColor;
+            sColor = inferredSec || rawSec || sColor;
+            isBicolor = Boolean(sColor && sColor.toLowerCase() !== resolvedPrimary.toLowerCase());
+            return { isBicolor, pColor: resolvedPrimary, sColor };
         } else if (rawSec && ['#ffffff', '#f8fafc', '#f1f5f9'].includes(rawSec.toLowerCase()) && rawSec.toLowerCase() !== pColor.toLowerCase()) {
             sColor = rawSec;
             isBicolor = true;

@@ -585,7 +585,7 @@ const AlunoDetalhesModule = {
                 gradSummary.corSecundaria
             );
             const dotStyle = beltColors.isBicolor
-                ? `background: repeating-linear-gradient(135deg, ${beltColors.pColor} 0px, ${beltColors.pColor} 4px, ${beltColors.sColor} 4px, ${beltColors.sColor} 8px);`
+                ? `background: linear-gradient(135deg, ${beltColors.pColor} 0% 50%, ${beltColors.sColor} 50% 100%);`
                 : `background: ${beltColors.pColor};`;
             gradMetaHtml = `
                 <span class="dossier-meta-grad" title="Graduação atual">
@@ -597,12 +597,18 @@ const AlunoDetalhesModule = {
         }
 
         document.getElementById('dossie-meta').innerHTML = `
-            ${UI.renderStatusBadge(aluno.status)}
-            ${gradMetaHtml}
-            <span class="dossier-meta-item">CPF: ${UI.escapeHtml(aluno.cpf || 'Não informado')}</span>
-            <span class="dossier-meta-item">${aluno.idade !== null ? Number(aluno.idade) + ' anos' : 'Idade não inf.'}</span>
-            ${isMenor ? '<span class="minor-tag">MENOR</span>' : ''}
-            <span class="dossier-meta-item">Cadastro: ${UI.formatDate(aluno.created_at)}</span>
+            <div class="dossier-meta-badges">
+                ${UI.renderStatusBadge(aluno.status)}
+                ${gradMetaHtml}
+                ${isMenor ? '<span class="minor-tag">MENOR</span>' : ''}
+            </div>
+            <div class="dossier-meta-details tabular-nums">
+                <span class="dossier-meta-item">CPF: ${UI.escapeHtml(aluno.cpf || 'Não informado')}</span>
+                <span class="dossier-meta-sep" aria-hidden="true">•</span>
+                <span class="dossier-meta-item">Cadastro: ${UI.formatDate(aluno.created_at)}</span>
+                <span class="dossier-meta-sep" aria-hidden="true">•</span>
+                <span class="dossier-meta-item">${aluno.idade !== null ? Number(aluno.idade) + ' anos' : 'Idade não inf.'}</span>
+            </div>
         `;
 
         // Links clicáveis seguros de contato com ações inline e ícones outline 14px

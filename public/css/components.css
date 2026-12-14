@@ -391,7 +391,7 @@
     background: #0f172a;
     padding: 14px 20px 12px;
     flex-shrink: 0;
-    gap: 14px;
+    gap: 18px;
     align-items: flex-start;
 }
 
@@ -429,7 +429,8 @@
     height: 54px;
     border-radius: 50%;
     object-fit: cover;
-    border: 2px solid var(--primary-light);
+    border: 2px solid rgba(148, 163, 184, 0.32);
+    box-shadow: 0 2px 8px rgba(2, 6, 23, 0.35);
     flex-shrink: 0;
 }
 
@@ -438,6 +439,7 @@
     max-width: 100%;
     flex: 1;
     overflow: hidden;
+    padding-right: 6px;
 }
 
 #dossie-nome {
@@ -453,10 +455,34 @@
     font-size: 12.5px;
     color: #94a3b8;
     display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.dossier-meta-badges {
+    display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px 10px;
-    margin-top: 6px;
+    gap: 6px 8px;
+    max-width: 100%;
+}
+
+.dossier-meta-details {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    color: #94a3b8;
+    max-width: 100%;
+}
+
+.dossier-meta-sep {
+    color: rgba(148, 163, 184, 0.45);
+    user-select: none;
 }
 
 .dossier-meta-item {
@@ -489,17 +515,18 @@
 }
 
 .dossier-meta-grad-dot {
-    width: 8px;
-    height: 8px;
+    width: 10px;
+    height: 10px;
     border-radius: 50%;
     flex-shrink: 0;
 }
 
 .dossier-meta-grad-dot.is-bicolor {
-    width: 14px;
-    height: 9px;
-    border-radius: 3px;
-    border: 1px solid rgba(255, 255, 255, 0.35);
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.45);
+    box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.25);
 }
 
 .dossier-meta-extra {

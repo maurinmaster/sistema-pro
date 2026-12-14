@@ -6212,7 +6212,7 @@ test('Regras de Domínio & Segurança da API: Dossiê 360 cartão Asaas direto, 
     assert.ok(planosJs.includes('/reabrir'));
     assert.ok(alunoDetJs.includes('PlanosModule.reabrirFaturaManual'));
     assert.ok(alunoDetJs.includes('debitoRecorrente: Boolean(this.currentMatricula?.debito_recorrente)'));
-    assert.ok(indexHtml.includes('/js/aluno-detalhes.js?v=3.3'));
+    assert.ok(indexHtml.includes('/js/aluno-detalhes.js?v=3.4'));
     assert.ok(indexHtml.includes('/js/alunos.js?v=6.3'));
     assert.ok(indexHtml.includes('/js/planos.js?v=5.2'));
     assert.ok(serverJs.includes("'/js', '/css'"));
@@ -7635,7 +7635,7 @@ test('Dashboard Admin UX: Grade KPI 3x2, Inadimplentes Semântico, Prajied Bicol
 
     // 1. HTML e versões cacheadas
     assert.ok(indexHtml.includes('/css/style.css?v=7.0'));
-    assert.ok(indexHtml.includes('/css/responsive.css?v=5.0'));
+    assert.ok(indexHtml.includes('/css/responsive.css?v=5.1'));
     assert.ok(indexHtml.includes('/js/dashboard.js?v=1.7'));
     assert.ok(indexHtml.includes('id="stat-inadimplentes-icon"'));
     assert.ok(indexHtml.includes('id="dashboard-modalidades-list" class="dashboard-dist-grid"'));
@@ -7712,9 +7712,9 @@ test('Página Alunos UX: 5 Colunas, tabular-nums, Prajied Diagonal Bicolor, Hier
     assert.ok(indexHtml.includes('id="btn-limpar-filtros-alunos"'));
     assert.ok(indexHtml.includes('id="alunos-mobile-list"'));
     assert.ok(indexHtml.includes('/css/style.css?v=7.0'));
-    assert.ok(indexHtml.includes('/css/components.css?v=4.3'));
-    assert.ok(indexHtml.includes('/css/responsive.css?v=5.0'));
-    assert.ok(indexHtml.includes('/js/ui.js?v=1.7'));
+    assert.ok(indexHtml.includes('/css/components.css?v=4.4'));
+    assert.ok(indexHtml.includes('/css/responsive.css?v=5.1'));
+    assert.ok(indexHtml.includes('/js/ui.js?v=1.8'));
     assert.ok(indexHtml.includes('/js/alunos.js?v=6.3'));
 
     // 2. UI.renderBeltBadge: sólido para Prajied Amarelo vs listra diagonal para Prajied Amarelo e Branco (+ XSS-safe)
@@ -7771,12 +7771,19 @@ test('Modal 360° (Dossiê): hierarquia de ações, status de matrícula, Prajie
     assert.ok(indexHtml.includes('id="dossier-tabs-wrap"'));
     assert.ok(indexHtml.includes('id="dossie-tabs-scroll-left"'));
     assert.ok(indexHtml.includes('id="dossie-tabs-scroll-right"'));
-    assert.ok(indexHtml.includes('/css/components.css?v=4.3'));
-    assert.ok(indexHtml.includes('/css/responsive.css?v=5.0'));
-    assert.ok(indexHtml.includes('/js/ui.js?v=1.7'));
-    assert.ok(indexHtml.includes('/js/aluno-detalhes.js?v=3.3'));
+    assert.ok(indexHtml.includes('/css/components.css?v=4.4'));
+    assert.ok(indexHtml.includes('/css/responsive.css?v=5.1'));
+    assert.ok(indexHtml.includes('/js/ui.js?v=1.8'));
+    assert.ok(indexHtml.includes('/js/aluno-detalhes.js?v=3.4'));
 
-    // 3. JS do Dossiê: ações primárias separadas do rodapé de conta, status explícito no financeiro, Prajied bicolor, scroll de abas e collapsibles
+    // 2b. Inferência bicolor confiável mesmo quando cor_hex_secundaria vem igual ou genérica no banco
+    const resolvedBicolor = UI.resolveBeltColors('Prajied Amarelo e Branco', '#EAB308', '#CA8A04');
+    assert.deepEqual(resolvedBicolor, { isBicolor: true, pColor: '#EAB308', sColor: '#FFFFFF' });
+
+    // 3. JS do Dossiê: ações primárias separadas do rodapé de conta, status explícito no financeiro, Prajied bicolor, agrupamento tabular-nums, scroll de abas e collapsibles
+    assert.ok(detalhesJs.includes('dossier-meta-badges'));
+    assert.ok(detalhesJs.includes('dossier-meta-details tabular-nums'));
+    assert.ok(detalhesJs.includes('linear-gradient(135deg,'));
     assert.ok(detalhesJs.includes('dossier-account-footer'));
     assert.ok(detalhesJs.includes('dossier-danger-confirm'));
     assert.ok(detalhesJs.includes('confirmDeleteAluno'));
@@ -7794,11 +7801,17 @@ test('Modal 360° (Dossiê): hierarquia de ações, status de matrícula, Prajie
     assert.ok(componentsCss.includes('.dossier-tabs-wrap.can-scroll-left'));
     assert.ok(componentsCss.includes('.dossier-tabs-wrap.can-scroll-right'));
     assert.ok(componentsCss.includes('.dossier-meta-grad-dot.is-bicolor'));
+    assert.ok(componentsCss.includes('.dossier-meta-details'));
     assert.ok(componentsCss.includes('.dossier-account-footer'));
     assert.ok(componentsCss.includes('.dossier-collapsible'));
     assert.ok(componentsCss.includes('.dossier-contract-status-note'));
     assert.match(componentsCss, /\.modal-box-dossier\s+\.modal-header\s*\{[^}]*align-items:\s*flex-start;/);
+    assert.match(componentsCss, /\.modal-box-dossier\s+\.modal-header\s*\{[^}]*gap:\s*18px;/);
     assert.match(componentsCss, /\.dossier-header-main\s*\{[^}]*overflow:\s*hidden;/);
+    assert.match(componentsCss, /\.dossier-header-info\s*\{[^}]*padding-right:\s*6px;/);
+    const avatarCssMatch = componentsCss.match(/\.dossier-avatar\s*\{[^}]*\}/);
+    assert.ok(avatarCssMatch, 'Regra .dossier-avatar deve existir');
+    assert.equal(avatarCssMatch[0].includes('var(--primary-light)'), false, 'Avatar não deve usar borda azul sem legenda');
     assert.match(componentsCss, /\.dossier-meta-grad\s*\{[^}]*white-space:\s*normal;[^}]*max-width:\s*100%;/);
     const mobileDangerMatch = responsiveCss.match(/\.dossier-action-danger\s*\{[^}]*\}/);
     assert.ok(mobileDangerMatch, 'Regra mobile .dossier-action-danger deve existir');
