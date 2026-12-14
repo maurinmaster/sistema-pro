@@ -3,6 +3,8 @@ const AlunosModule = {
     alunosList: [],
     modalidades: [],
     planos: [],
+    quickFilter: 'todos',
+    totalBaseAlunos: 0,
     activeActionMenuTrigger: null,
     activeActionMenuAlunoId: null,
     activeActionMenuEncodedNome: '',
@@ -34,6 +36,8 @@ const AlunosModule = {
         const statusFilter = document.getElementById('filter-status');
         if (statusFilter) {
             statusFilter.addEventListener('change', () => {
+                if (this.quickFilter === 'pendentes') this.quickFilter = 'todos';
+                this.syncQuickFilterChips();
                 this.updateActiveFiltersCount();
                 this.loadAlunos();
             });
@@ -43,6 +47,7 @@ const AlunosModule = {
         const modFilter = document.getElementById('filter-modalidade');
         if (modFilter) {
             modFilter.addEventListener('change', () => {
+                this.syncQuickFilterChips();
                 this.updateActiveFiltersCount();
                 this.loadAlunos();
             });
@@ -52,6 +57,8 @@ const AlunosModule = {
         const menorFilter = document.getElementById('filter-menor');
         if (menorFilter) {
             menorFilter.addEventListener('change', () => {
+                if (this.quickFilter === 'pendentes') this.quickFilter = 'todos';
+                this.syncQuickFilterChips();
                 this.updateActiveFiltersCount();
                 this.loadAlunos();
             });
@@ -61,6 +68,44 @@ const AlunosModule = {
         const ordemFilter = document.getElementById('filter-ordem');
         if (ordemFilter) {
             ordemFilter.addEventListener('change', () => {
+                this.syncQuickFilterChips();
+                this.updateActiveFiltersCount();
+                this.loadAlunos();
+            });
+        }
+
+        // Chips de filtro rápido + limpar filtros
+        const quickChipsWrap = document.getElementById('alunos-quick-chips');
+        if (quickChipsWrap) {
+            quickChipsWrap.addEventListener('click', (e) => {
+                const chip = e.target.closest('button[data-quick-filter]');
+                if (!chip) return;
+                const mode = chip.getAttribute('data-quick-filter') || 'todos';
+                this.quickFilter = mode;
+                if (statusFilter) {
+                    if (mode === 'ativos') statusFilter.value = 'ativo';
+                    else if (mode === 'inativos') statusFilter.value = 'inativo';
+                    else statusFilter.value = 'todos';
+                }
+                if (menorFilter) {
+                    menorFilter.value = mode === 'menores' ? 'sim' : 'todos';
+                }
+                this.syncQuickFilterChips();
+                this.updateActiveFiltersCount();
+                this.loadAlunos();
+            });
+        }
+
+        const btnLimparFiltros = document.getElementById('btn-limpar-filtros-alunos');
+        if (btnLimparFiltros) {
+            btnLimparFiltros.addEventListener('click', () => {
+                if (searchInput) searchInput.value = '';
+                if (statusFilter) statusFilter.value = 'todos';
+                if (modFilter) modFilter.value = 'todas';
+                if (menorFilter) menorFilter.value = 'todos';
+                if (ordemFilter) ordemFilter.value = 'recentes';
+                this.quickFilter = 'todos';
+                this.syncQuickFilterChips();
                 this.updateActiveFiltersCount();
                 this.loadAlunos();
             });
@@ -76,10 +121,10 @@ const AlunosModule = {
             });
         }
 
-        // Clique na linha do aluno abre o Dossiê 360° (exceto foto/botões/links de ação)
-        const tbodyAlunos = document.getElementById('alunos-table-body');
-        if (tbodyAlunos) {
-            tbodyAlunos.addEventListener('click', (e) => {
+        // Clique na linha/card do aluno abre o Dossiê 360° (exceto foto/botões/links de ação)
+        const bindListContainer = (containerEl, rowSelector) => {
+            if (!containerEl) return;
+            containerEl.addEventListener('click', (e) => {
                 const avatarZoomTrigger = e.target.closest('[data-avatar-zoom-id]');
                 if (avatarZoomTrigger) {
                     e.preventDefault();
@@ -96,8 +141,8 @@ const AlunosModule = {
                     return;
                 }
 
-                if (e.target.closest('button, a, .table-actions')) return;
-                const row = e.target.closest('tr.aluno-row-clickable[data-aluno-id]');
+                if (e.target.closest('button, a, .table-actions, .aluno-mc-actions')) return;
+                const row = e.target.closest(rowSelector);
                 if (!row) return;
                 const alunoId = Number(row.getAttribute('data-aluno-id'));
                 if (alunoId && window.AlunoDetalhesModule) {
@@ -105,15 +150,28 @@ const AlunosModule = {
                 }
             });
 
-            tbodyAlunos.addEventListener('keydown', (e) => {
+            containerEl.addEventListener('keydown', (e) => {
                 if (e.key !== 'Enter' && e.key !== ' ') return;
                 const avatarZoomTrigger = e.target.closest('[data-avatar-zoom-id]');
-                if (!avatarZoomTrigger) return;
-                e.preventDefault();
-                e.stopPropagation();
-                this.openAlunoPhotoZoom(Number(avatarZoomTrigger.getAttribute('data-avatar-zoom-id')));
+                if (avatarZoomTrigger) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    this.openAlunoPhotoZoom(Number(avatarZoomTrigger.getAttribute('data-avatar-zoom-id')));
+                    return;
+                }
+                const card = e.target.closest('.aluno-mobile-card[data-aluno-id]');
+                if (card && !e.target.closest('button, a')) {
+                    e.preventDefault();
+                    const alunoId = Number(card.getAttribute('data-aluno-id'));
+                    if (alunoId && window.AlunoDetalhesModule) {
+                        AlunoDetalhesModule.openDossier(alunoId);
+                    }
+                }
             });
-        }
+        };
+
+        bindListContainer(document.getElementById('alunos-table-body'), 'tr.aluno-row-clickable[data-aluno-id]');
+        bindListContainer(document.getElementById('alunos-mobile-list'), '.aluno-mobile-card[data-aluno-id]');
 
         const imgPreviewModal = document.getElementById('aluno-foto-preview');
         if (imgPreviewModal) {
@@ -407,6 +465,57 @@ const AlunosModule = {
             .join(' ');
     },
 
+    syncQuickFilterChips() {
+        const busca = (document.getElementById('search-aluno')?.value || '').trim();
+        const status = document.getElementById('filter-status')?.value || 'todos';
+        const modalidade = document.getElementById('filter-modalidade')?.value || 'todas';
+        const menor = document.getElementById('filter-menor')?.value || 'todos';
+        const ordem = document.getElementById('filter-ordem')?.value || 'recentes';
+
+        let resolvedMode = this.quickFilter;
+        if (resolvedMode !== 'pendentes') {
+            if (status === 'ativo' && menor === 'todos') resolvedMode = 'ativos';
+            else if (status === 'inativo' && menor === 'todos') resolvedMode = 'inativos';
+            else if (menor === 'sim' && status === 'todos') resolvedMode = 'menores';
+            else if (status === 'todos' && menor === 'todos') resolvedMode = 'todos';
+            else resolvedMode = 'custom';
+            this.quickFilter = resolvedMode;
+        }
+
+        const chipsWrap = document.getElementById('alunos-quick-chips');
+        if (chipsWrap) {
+            chipsWrap.querySelectorAll('button[data-quick-filter]').forEach((btn) => {
+                btn.classList.toggle('active', btn.getAttribute('data-quick-filter') === resolvedMode);
+            });
+        }
+
+        const hasAnyFilter = Boolean(
+            busca
+            || status !== 'todos'
+            || modalidade !== 'todas'
+            || menor !== 'todos'
+            || ordem !== 'recentes'
+            || this.quickFilter === 'pendentes'
+        );
+        const btnClear = document.getElementById('btn-limpar-filtros-alunos');
+        if (btnClear) {
+            btnClear.style.display = hasAnyFilter ? 'inline-flex' : 'none';
+        }
+    },
+
+    updateResultsCount(visibleCount, totalBase) {
+        const el = document.getElementById('alunos-results-count');
+        if (!el) return;
+        const vis = Number(visibleCount) || 0;
+        const tot = Number(totalBase) || vis;
+        const alunoWord = vis === 1 ? 'aluno' : 'alunos';
+        if (vis < tot && tot > 0) {
+            el.textContent = `Exibindo ${vis} de ${tot} alunos`;
+        } else {
+            el.textContent = `Exibindo ${vis} ${alunoWord}`;
+        }
+    },
+
     updateActiveFiltersCount() {
         const status = document.getElementById('filter-status')?.value || 'todos';
         const modalidade = document.getElementById('filter-modalidade')?.value || 'todas';
@@ -418,6 +527,7 @@ const AlunosModule = {
         if (modalidade !== 'todas') activeCount++;
         if (menor !== 'todos') activeCount++;
         if (ordem !== 'recentes') activeCount++;
+        if (this.quickFilter === 'pendentes') activeCount++;
 
         const btnToggle = document.getElementById('btn-toggle-filtros-alunos');
         const label = document.getElementById('btn-filtros-label');
@@ -608,13 +718,18 @@ const AlunosModule = {
 
     async loadAlunos() {
         const tbody = document.getElementById('alunos-table-body');
+        const mobileList = document.getElementById('alunos-mobile-list');
         const countSpan = document.getElementById('total-alunos-count');
         const lixeiraBadge = document.getElementById('lixeira-contador-badge');
         if (!tbody) return;
 
         this.closeActionMenu();
+        this.syncQuickFilterChips();
         this.updateActiveFiltersCount();
-        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding: 30px;"><div class="spinner"></div> Carregando alunos...</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding: 30px;"><div class="spinner"></div> Carregando alunos...</td></tr>`;
+        if (mobileList) {
+            mobileList.innerHTML = `<div style="text-align:center; padding: 24px; color: var(--text-muted);"><div class="spinner"></div> Carregando alunos...</div>`;
+        }
 
         const busca = document.getElementById('search-aluno')?.value || '';
         const status = document.getElementById('filter-status')?.value || 'todos';
@@ -626,8 +741,9 @@ const AlunosModule = {
             const res = await API.get(`/alunos?busca=${encodeURIComponent(busca)}&status=${status}&modalidade_id=${modalidade_id}&menor=${menor}&ordem=${encodeURIComponent(ordem)}`);
             this.alunosList = res.data || [];
 
+            const totalBase = res.total_base !== undefined ? Number(res.total_base) : this.alunosList.length;
+            this.totalBaseAlunos = totalBase;
             if (countSpan) {
-                const totalBase = res.total_base !== undefined ? Number(res.total_base) : this.alunosList.length;
                 countSpan.textContent = totalBase;
                 countSpan.title = `${totalBase} ${totalBase === 1 ? 'aluno cadastrado' : 'alunos cadastrados'} na base`;
             }
@@ -635,25 +751,38 @@ const AlunosModule = {
                 lixeiraBadge.textContent = Number(res.total_lixeira);
             }
 
-            if (this.alunosList.length === 0) {
+            const visibleList = this.quickFilter === 'pendentes'
+                ? this.alunosList.filter(a => Number(a.faturas_atrasadas) > 0 || Number(a.faturas_pendentes) > 0)
+                : this.alunosList;
+
+            this.updateResultsCount(visibleList.length, totalBase);
+
+            if (visibleList.length === 0) {
                 tbody.innerHTML = `
                     <tr>
-                        <td colspan="7" style="text-align: center; padding: 40px; color: var(--text-muted);">
+                        <td colspan="5" style="text-align: center; padding: 40px; color: var(--text-muted);">
                             Nenhum aluno encontrado com os filtros selecionados.
                         </td>
                     </tr>
                 `;
+                if (mobileList) {
+                    mobileList.innerHTML = `<div style="text-align: center; padding: 28px 16px; color: var(--text-muted); font-size: 13px;">Nenhum aluno encontrado com os filtros selecionados.</div>`;
+                }
                 return;
             }
 
-            tbody.innerHTML = this.alunosList.map(a => {
+            const canManageAlunos = !window.AuthModule || AuthModule.can('manage_alunos');
+            const rowsHtml = [];
+            const mobileCardsHtml = [];
+
+            for (const a of visibleList) {
                 const safeId = Number(a.id);
                 const formattedNome = this.formatNomeDisplay(a.nome_completo);
                 const safeNome = UI.escapeHtml(formattedNome);
                 const fallbackAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(formattedNome || 'Aluno')}&background=0284c7&color=fff`;
                 const safeAvatar = UI.sanitizeUrl(a.foto_perfil_url, fallbackAvatar);
                 const isMenor = a.idade !== null && a.idade < 18;
-                const menorBadge = isMenor ? `<span class="minor-tag">MENOR</span>` : '';
+                const menorBadge = isMenor ? `<span class="minor-tag" title="Menor de 18 anos${a.responsavel_nome ? ' • Resp: ' + UI.escapeHtml(a.responsavel_nome) : ''}">MENOR</span>` : '';
 
                 const st = String(a.status || '').toLowerCase();
                 const hasPlanoAtivo = Boolean(a.plano_nome || a.matricula_status === 'ativa');
@@ -674,18 +803,37 @@ const AlunosModule = {
                     dotTitle = 'Experimental (sem plano)';
                 }
 
+                // Hierarquia visual de alertas financeiros vs status regular discreto
+                const atrasadasCount = Number(a.faturas_atrasadas) || 0;
+                const pendentesCount = Number(a.faturas_pendentes) || 0;
                 let financeiroIndicator;
-                if (Number(a.faturas_atrasadas) > 0) {
-                    financeiroIndicator = `<span title="Possui mensalidade atrasada" style="color: #ef4444; font-weight: bold; cursor: help;">⚠️ Atrasado</span>`;
-                } else if (Number(a.faturas_pendentes) > 0) {
-                    financeiroIndicator = `<span title="Aguardando pagamento da mensalidade" style="color: #f59e0b; font-weight: 600; cursor: help;">⏳ Pendente</span>`;
+                let mobileFinHtml;
+                if (atrasadasCount > 0) {
+                    financeiroIndicator = `<span class="fin-pill is-danger" title="Possui mensalidade atrasada">⚠️ Atrasado</span>`;
+                    mobileFinHtml = financeiroIndicator;
+                } else if (pendentesCount > 0) {
+                    financeiroIndicator = `<span class="fin-pill is-warning" title="Aguardando pagamento da mensalidade">⏳ Pendente</span>`;
+                    mobileFinHtml = financeiroIndicator;
                 } else if (!a.plano_nome && a.matricula_status !== 'ativa') {
-                    financeiroIndicator = `<span title="Aluno sem plano ativo contratado" style="color: #94a3b8;">Sem contrato</span>`;
+                    financeiroIndicator = `<span class="fin-status-muted" title="Aluno sem plano ativo contratado">Sem contrato</span>`;
+                    mobileFinHtml = `<span class="fin-status-muted">Sem contrato</span>`;
                 } else {
-                    financeiroIndicator = `<span style="color: #10b981;">Em dia</span>`;
+                    financeiroIndicator = `<span class="fin-status-ok">Em dia</span>`;
+                    mobileFinHtml = `<span class="fin-status-ok">Em dia</span>`;
                 }
+
+                // Status cadastral: "Ativo" fica discreto; estados de atenção (inativo/trancado/bloqueado/experimental) recebem destaque
+                const statusBadgeHtml = st === 'ativo'
+                    ? `<span class="aluno-status-subtle" title="Cadastro ativo">Ativo</span>`
+                    : UI.renderStatusBadge(st);
+
                 const encodedNome = encodeURIComponent(a.nome_completo || '').replace(/'/g, '%27');
-                const idadeHtml = a.idade !== null ? `<span class="aluno-idade-text">• ${Number(a.idade)} anos</span>` : '';
+                const idadeHtml = a.idade !== null ? `<span class="aluno-idade-text tabular-nums">${Number(a.idade)} anos</span>` : '';
+                const rawPhone = a.telefone_whatsapp ? String(a.telefone_whatsapp).trim() : '';
+                const formattedPhone = rawPhone && UI.formatPhone ? UI.formatPhone(rawPhone) : rawPhone;
+                const safePhone = formattedPhone ? UI.escapeHtml(formattedPhone) : 'Sem WhatsApp';
+                const totalPresencas = Number(a.total_presencas) || 0;
+                const treinosLabel = `${totalPresencas} ${totalPresencas === 1 ? 'treino' : 'treinos'}`;
 
                 const dtUltimaAval = a.ultima_avaliacao_data || a.ultima_avaliacao_graduacao || a.ultima_avaliacao_desempenho || null;
                 const tooltipParts = [];
@@ -704,17 +852,22 @@ const AlunosModule = {
                         const proxTxt = a.aptidao_exame.proxima_graduacao_nome
                             ? `Apto para ${a.aptidao_exame.proxima_graduacao_nome}`
                             : 'Apto para próximo exame';
-                        aptidaoPillHtml = `<span class="aluno-aptidao-pill apto" title="${UI.escapeHtml(proxTxt + ' • ' + (a.aptidao_exame.motivo || ''))}">✓ Apto p/ exame</span>`;
+                        aptidaoPillHtml = `<span class="aluno-aptidao-pill apto" title="${UI.escapeHtml(proxTxt + ' • ' + (a.aptidao_exame.motivo || ''))}">✓ Apto</span>`;
                     } else if (dtUltimaAval) {
                         aptidaoPillHtml = `<span class="aluno-aptidao-pill evolucao" title="${UI.escapeHtml(a.aptidao_exame.motivo || 'Em evolução técnica')}">Em evolução</span>`;
                     }
                 }
 
                 const ultimaAvalHtml = dtUltimaAval
-                    ? `<div class="aluno-eval-meta avaliado" title="${UI.escapeHtml(evalTooltip)}">Últ. avaliação: <strong>${UI.escapeHtml(UI.formatDate(dtUltimaAval))}</strong> ${aptidaoPillHtml}</div>`
+                    ? `<div class="aluno-eval-meta avaliado" title="${UI.escapeHtml(evalTooltip)}">Aval.: <strong class="tabular-nums">${UI.escapeHtml(UI.formatDate(dtUltimaAval))}</strong> ${aptidaoPillHtml}</div>`
                     : `<div class="aluno-eval-meta pendente" title="${UI.escapeHtml(evalTooltip)}">Sem avaliação ${aptidaoPillHtml}</div>`;
 
-                return `
+                const beltHtml = UI.renderBeltBadge(a.graduacao_nome, a.graduacao_cor_primaria, a.graduacao_cor_secundaria);
+                const respOrEmailSub = isMenor && a.responsavel_nome
+                    ? `Resp: ${UI.escapeHtml(a.responsavel_nome)}`
+                    : (a.email ? UI.escapeHtml(a.email) : '');
+
+                rowsHtml.push(`
                     <tr id="aluno-row-${safeId}" class="aluno-row-clickable" data-aluno-id="${safeId}">
                         <td>
                             <div class="aluno-cell">
@@ -722,10 +875,10 @@ const AlunosModule = {
                                      data-avatar-zoom-id="${safeId}"
                                      role="button"
                                      tabindex="0"
-                                     title="Clique para ampliar a foto de ${safeNome}"
+                                     title="Ampliar foto de ${safeNome}"
                                      aria-label="Ampliar foto de ${safeNome}">
-                                    <img src="${safeAvatar}" 
-                                         alt="${safeNome}" class="aluno-avatar" 
+                                    <img src="${safeAvatar}"
+                                         alt="${safeNome}" class="aluno-avatar"
                                          onerror="this.src='${fallbackAvatar}'">
                                     <span class="avatar-status-dot ${dotClass}" title="${UI.escapeHtml(dotTitle)}"></span>
                                 </div>
@@ -735,47 +888,61 @@ const AlunosModule = {
                                             ${safeNome}
                                         </a>
                                         ${menorBadge}
+                                        ${st !== 'ativo' ? statusBadgeHtml : ''}
                                     </div>
                                     <div class="aluno-info-secondary">
-                                        <span class="aluno-cpf-text">CPF: ${UI.escapeHtml(a.cpf || 'Não informado')}</span>${idadeHtml}
+                                        <span class="aluno-phone-text tabular-nums">${safePhone}</span>
+                                        ${idadeHtml ? `<span>•</span>${idadeHtml}` : ''}
+                                        ${st === 'ativo' ? `<span>•</span>${statusBadgeHtml}` : ''}
+                                        ${respOrEmailSub ? `<span class="aluno-sub-extra">• ${respOrEmailSub}</span>` : ''}
                                     </div>
                                 </div>
-                                <svg class="row-chevron" viewBox="0 0 24 24" aria-hidden="true">
-                                    <polyline points="9 18 15 12 9 6" />
-                                </svg>
                             </div>
                         </td>
                         <td>
-                            ${UI.renderBeltBadge(a.graduacao_nome, a.graduacao_cor_primaria, a.graduacao_cor_secundaria)}
-                            <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">${UI.escapeHtml(a.modalidade_nome || 'Sem modalidade')}</div>
+                            ${beltHtml}
                             ${ultimaAvalHtml}
                         </td>
                         <td>
-                            <div style="font-weight: 500;">${UI.escapeHtml(a.telefone_whatsapp)}</div>
-                            <div style="font-size: 11px; color: var(--text-muted);">${UI.escapeHtml(a.email || (isMenor ? 'Resp: ' + (a.responsavel_nome || '') : 'Sem e-mail'))}</div>
+                            <div class="aluno-mod-name">${UI.escapeHtml(a.modalidade_nome || 'Sem modalidade')}</div>
+                            <div class="aluno-freq-line">
+                                <span class="aluno-treinos-count tabular-nums">${totalPresencas}</span>
+                                <span class="aluno-treinos-unit">${totalPresencas === 1 ? 'treino' : 'treinos'}</span>
+                            </div>
                         </td>
                         <td>
-                            <div style="font-weight: 600;">${UI.escapeHtml(a.plano_nome || 'Sem plano')}</div>
-                            <div style="font-size: 11px;">${financeiroIndicator}</div>
-                        </td>
-                        <td>
-                            <span style="font-weight: 700; color: var(--primary-light);">${Number(a.total_presencas) || 0}</span>
-                            <span style="font-size: 11px; color: var(--text-muted);"> treinos</span>
-                        </td>
-                        <td>
-                            ${UI.renderStatusBadge(a.status)}
+                            <div class="aluno-plano-name">${UI.escapeHtml(a.plano_nome || 'Sem plano')}</div>
+                            <div style="font-size: 11.5px; margin-top: 3px;">${financeiroIndicator}</div>
                         </td>
                         <td class="col-actions">
                             <div class="table-actions table-actions-compact">
-                                <button type="button" class="btn-icon btn-icon-checkin" title="Check-in Rápido" aria-label="Check-in Rápido" onclick="CheckinsModule.quickCheckin(${safeId})">
+                                <button type="button" class="btn-icon btn-icon-checkin"
+                                    title="Registrar check-in de ${safeNome}"
+                                    aria-label="Registrar check-in de ${safeNome}"
+                                    onclick="CheckinsModule.quickCheckin(${safeId})">
                                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
                                 </button>
-                                ${(!window.AuthModule || AuthModule.can('manage_alunos')) ? `
-                                    <button type="button" class="btn-icon btn-icon-edit" title="Editar Cadastro" aria-label="Editar Cadastro" onclick="AlunosModule.openEditModal(${safeId})">
+                                <button type="button" class="btn-icon btn-icon-view"
+                                    title="Ver ficha 360° de ${safeNome}"
+                                    aria-label="Ver ficha 360° de ${safeNome}"
+                                    onclick="AlunoDetalhesModule.openDossier(${safeId})">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                                </button>
+                                ${canManageAlunos ? `
+                                    <button type="button" class="btn-icon btn-icon-edit"
+                                        title="Editar aluno ${safeNome}"
+                                        aria-label="Editar aluno ${safeNome}"
+                                        onclick="AlunosModule.openEditModal(${safeId})">
                                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
                                     </button>
                                 ` : ''}
-                                <button type="button" class="btn-icon btn-icon-more" title="Mais ações" aria-label="Mais ações" aria-haspopup="menu" aria-expanded="false" data-action-menu-trigger="true" data-aluno-id="${safeId}" data-aluno-nome="${UI.escapeHtml(encodedNome)}">
+                                <button type="button" class="btn-icon btn-icon-more"
+                                    title="Mais ações para ${safeNome}"
+                                    aria-label="Mais ações para ${safeNome}"
+                                    aria-haspopup="menu" aria-expanded="false"
+                                    data-action-menu-trigger="true"
+                                    data-aluno-id="${safeId}"
+                                    data-aluno-nome="${UI.escapeHtml(encodedNome)}">
                                     <svg viewBox="0 0 24 24" aria-hidden="true">
                                         <circle cx="12" cy="5" r="1.5" fill="currentColor" stroke="none"/>
                                         <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>
@@ -785,10 +952,88 @@ const AlunosModule = {
                             </div>
                         </td>
                     </tr>
-                `;
-            }).join('');
+                `);
+
+                // Badge prioritário único no cabeçalho do card mobile (Atrasado > Pendente > Status não-ativo > Menor)
+                let mobileTopBadgeHtml = '';
+                if (atrasadasCount > 0) {
+                    mobileTopBadgeHtml = `<span class="fin-pill is-danger">Atrasado</span>`;
+                } else if (pendentesCount > 0) {
+                    mobileTopBadgeHtml = `<span class="fin-pill is-warning">Pendente</span>`;
+                } else if (st !== 'ativo') {
+                    mobileTopBadgeHtml = UI.renderStatusBadge(st);
+                } else if (isMenor) {
+                    mobileTopBadgeHtml = `<span class="minor-tag">MENOR</span>`;
+                }
+
+                mobileCardsHtml.push(`
+                    <article class="aluno-mobile-card" data-aluno-id="${safeId}" role="button" tabindex="0">
+                        <div class="aluno-mc-top">
+                            <div class="aluno-mc-identity">
+                                <div class="aluno-avatar-wrap aluno-avatar-zoomable"
+                                     data-avatar-zoom-id="${safeId}"
+                                     role="button"
+                                     tabindex="0"
+                                     title="Ampliar foto de ${safeNome}"
+                                     aria-label="Ampliar foto de ${safeNome}">
+                                    <img src="${safeAvatar}"
+                                         alt="${safeNome}" class="aluno-avatar"
+                                         onerror="this.src='${fallbackAvatar}'">
+                                    <span class="avatar-status-dot ${dotClass}" title="${UI.escapeHtml(dotTitle)}"></span>
+                                </div>
+                                <div class="aluno-mc-title-group">
+                                    <div class="aluno-mc-name-row">
+                                        <span class="aluno-mc-name">${safeNome}</span>
+                                        ${mobileTopBadgeHtml}
+                                    </div>
+                                    <div class="aluno-mc-sub tabular-nums">
+                                        ${safePhone}${a.idade !== null ? ` • ${Number(a.idade)} anos` : ''}
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="aluno-mc-actions">
+                                <button type="button" class="btn-icon btn-icon-checkin"
+                                    title="Registrar check-in de ${safeNome}"
+                                    aria-label="Registrar check-in de ${safeNome}"
+                                    onclick="CheckinsModule.quickCheckin(${safeId})">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+                                </button>
+                                <button type="button" class="btn-icon btn-icon-more"
+                                    title="Mais ações para ${safeNome}"
+                                    aria-label="Mais ações para ${safeNome}"
+                                    aria-haspopup="menu" aria-expanded="false"
+                                    data-action-menu-trigger="true"
+                                    data-aluno-id="${safeId}"
+                                    data-aluno-nome="${UI.escapeHtml(encodedNome)}">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                                        <circle cx="12" cy="5" r="1.5" fill="currentColor" stroke="none"/>
+                                        <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>
+                                        <circle cx="12" cy="19" r="1.5" fill="currentColor" stroke="none"/>
+                                    </svg>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="aluno-mc-bottom">
+                            ${beltHtml}
+                            <div class="aluno-mc-meta">
+                                <span class="aluno-mc-freq tabular-nums">${treinosLabel}</span>
+                                <span class="aluno-mc-dot" aria-hidden="true">•</span>
+                                ${mobileFinHtml}
+                            </div>
+                        </div>
+                    </article>
+                `);
+            }
+
+            tbody.innerHTML = rowsHtml.join('');
+            if (mobileList) {
+                mobileList.innerHTML = mobileCardsHtml.join('');
+            }
         } catch (err) {
-            tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding: 20px; color:#ef4444;">Erro ao carregar lista de alunos.</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding: 20px; color:#ef4444;">Erro ao carregar lista de alunos.</td></tr>`;
+            if (mobileList) {
+                mobileList.innerHTML = `<div style="text-align:center; padding: 20px; color:#ef4444;">Erro ao carregar lista de alunos.</div>`;
+            }
             UI.showToast('Erro ao carregar alunos: ' + err.message, 'error');
         }
     },

@@ -15,9 +15,9 @@
     <!-- CSS Design Tokens & Components -->
     <link rel="stylesheet" href="/css/variables.css?v=3.7">
     <link rel="stylesheet" href="/css/animations.css?v=3.7">
-    <link rel="stylesheet" href="/css/style.css?v=6.9">
-    <link rel="stylesheet" href="/css/components.css?v=4.0">
-    <link rel="stylesheet" href="/css/responsive.css?v=4.7">
+    <link rel="stylesheet" href="/css/style.css?v=7.0">
+    <link rel="stylesheet" href="/css/components.css?v=4.1">
+    <link rel="stylesheet" href="/css/responsive.css?v=4.8">
 </head>
 
 <body>
@@ -484,20 +484,31 @@
                                 </button>
                             </div>
                         </div>
+
+                        <div class="alunos-quick-bar" id="alunos-quick-bar">
+                            <div class="alunos-quick-chips" id="alunos-quick-chips" role="group"
+                                aria-label="Filtros rápidos de alunos">
+                                <button type="button" class="quick-filter-chip active" data-quick-filter="todos">Todos</button>
+                                <button type="button" class="quick-filter-chip" data-quick-filter="ativos">Ativos</button>
+                                <button type="button" class="quick-filter-chip is-alert-chip" data-quick-filter="pendentes">Pendentes</button>
+                                <button type="button" class="quick-filter-chip" data-quick-filter="menores">Menores</button>
+                                <button type="button" class="quick-filter-chip" data-quick-filter="inativos">Inativos</button>
+                                <button type="button" class="quick-filter-clear" id="btn-limpar-filtros-alunos" style="display: none;">Limpar filtros</button>
+                            </div>
+                            <div class="alunos-results-count tabular-nums" id="alunos-results-count">Exibindo 0 alunos</div>
+                        </div>
                     </div>
 
                     <!-- Tabela de Alunos -->
                     <div class="table-card">
-                        <div class="table-responsive">
+                        <div class="table-responsive alunos-desktop-table">
                             <table class="data-table">
                                 <thead>
                                     <tr>
-                                        <th>Aluno / Identidade</th>
-                                        <th>Modalidade & Graduação</th>
-                                        <th>Contatos / Responsável</th>
-                                        <th>Plano / Financeiro</th>
-                                        <th>Presenças</th>
-                                        <th>Status</th>
+                                        <th>Aluno</th>
+                                        <th>Graduação (Prajied)</th>
+                                        <th>Modalidade &amp; Frequência</th>
+                                        <th>Financeiro</th>
                                         <th class="col-actions">Ações</th>
                                     </tr>
                                 </thead>
@@ -506,6 +517,7 @@
                                 </tbody>
                             </table>
                         </div>
+                        <div class="alunos-mobile-list" id="alunos-mobile-list" aria-live="polite"></div>
                     </div>
                 </section>
 
@@ -5494,11 +5506,11 @@
 
     <!-- Scripts da Aplicação (Vanilla JS) -->
     <script src="/js/api.js?v=1.1"></script>
-    <script src="/js/ui.js?v=1.5"></script>
+    <script src="/js/ui.js?v=1.6"></script>
     <script src="/js/auth.js?v=1.5"></script>
     <script src="/js/rpg-avaliacao.js?v=2.4"></script>
     <script src="/js/aluno-detalhes.js?v=3.2"></script>
-    <script src="/js/alunos.js?v=6.2"></script>
+    <script src="/js/alunos.js?v=6.3"></script>
     <script src="/js/dashboard.js?v=1.7"></script>
     <script src="/js/checkins.js?v=2.5"></script>
     <script src="/js/graduacoes.js?v=1.1"></script>

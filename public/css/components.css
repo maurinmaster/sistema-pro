@@ -67,13 +67,19 @@
 }
 
 .belt-pill {
-    width: 28px;
-    height: 10px;
+    width: 32px;
+    height: 11px;
+    flex-shrink: 0;
     border-radius: 2px;
-    border: 1px solid rgba(255, 255, 255, 0.3);
+    border: 1px solid rgba(255, 255, 255, 0.24);
     position: relative;
     box-shadow: 0 1px 3px rgba(0,0,0,0.4);
     display: flex;
+    overflow: hidden;
+}
+
+.belt-pill.belt-pill-bicolor {
+    border-color: rgba(255, 255, 255, 0.42);
 }
 
 .belt-pill-tip {

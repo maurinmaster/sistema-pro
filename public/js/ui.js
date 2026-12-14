@@ -330,12 +330,61 @@ const UI = {
         });
     },
 
+    resolveBeltColors(nome, corPrimaria, corSecundaria) {
+        const pColor = this.sanitizeColor(corPrimaria, '#94a3b8');
+        const rawSec = corSecundaria ? this.sanitizeColor(corSecundaria, '') : '';
+        const text = String(nome || '');
+
+        const colorMap = {
+            branc: '#FFFFFF',
+            amarel: '#EAB308',
+            vermelh: '#EF4444',
+            laranj: '#F97316',
+            verde: '#22C55E',
+            azul: '#3B82F6',
+            marrom: '#78350F',
+            pret: '#0F172A',
+            rox: '#A855F7',
+            cinz: '#64748B'
+        };
+        const inferHex = (word) => {
+            const lower = String(word || '').toLowerCase();
+            for (const [prefix, hex] of Object.entries(colorMap)) {
+                if (lower.startsWith(prefix)) return hex;
+            }
+            return '';
+        };
+
+        const bicolorMatch = text.match(/\b(branc[oa]|amarel[oa]|vermelh[oa]|laranja|verde|azul|marrom|pret[oa]|rox[oa]|cinza)\s*(?:e|\/|\+)\s*(branc[oa]|amarel[oa]|vermelh[oa]|laranja|verde|azul|marrom|pret[oa]|rox[oa]|cinza)\b/i);
+        let sColor = rawSec || '#1e293b';
+        let isBicolor = false;
+
+        if (bicolorMatch) {
+            const inferred = inferHex(bicolorMatch[2]);
+            sColor = (rawSec && rawSec.toLowerCase() !== pColor.toLowerCase()) ? rawSec : (inferred || sColor);
+            isBicolor = Boolean(sColor && sColor.toLowerCase() !== pColor.toLowerCase());
+        } else if (rawSec && ['#ffffff', '#f8fafc', '#f1f5f9'].includes(rawSec.toLowerCase()) && rawSec.toLowerCase() !== pColor.toLowerCase()) {
+            sColor = rawSec;
+            isBicolor = true;
+        }
+
+        return { isBicolor, pColor, sColor };
+    },
+
     // Renderizador visual de insígnia / faixa
     renderBeltBadge(nome, corPrimaria, corSecundaria) {
         if (!nome) return '<span class="text-muted">Sem graduação</span>';
         const safeNome = this.escapeHtml(nome);
-        const pColor = this.sanitizeColor(corPrimaria, '#94a3b8');
-        const sColor = this.sanitizeColor(corSecundaria, '#1e293b');
+        const { isBicolor, pColor, sColor } = this.resolveBeltColors(nome, corPrimaria, corSecundaria);
+
+        if (isBicolor) {
+            return `
+            <div class="belt-tag" title="${safeNome}">
+                <div class="belt-pill belt-pill-bicolor" style="background: repeating-linear-gradient(135deg, ${pColor} 0px, ${pColor} 5px, ${sColor} 5px, ${sColor} 10px);"></div>
+                <span>${safeNome}</span>
+            </div>
+        `;
+        }
 
         return `
             <div class="belt-tag" title="${safeNome}">

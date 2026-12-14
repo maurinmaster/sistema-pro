@@ -6213,7 +6213,7 @@ test('Regras de Domínio & Segurança da API: Dossiê 360 cartão Asaas direto, 
     assert.ok(alunoDetJs.includes('PlanosModule.reabrirFaturaManual'));
     assert.ok(alunoDetJs.includes('debitoRecorrente: Boolean(this.currentMatricula?.debito_recorrente)'));
     assert.ok(indexHtml.includes('/js/aluno-detalhes.js?v=3.2'));
-    assert.ok(indexHtml.includes('/js/alunos.js?v=6.2'));
+    assert.ok(indexHtml.includes('/js/alunos.js?v=6.3'));
     assert.ok(indexHtml.includes('/js/planos.js?v=5.2'));
     assert.ok(serverJs.includes("'/js', '/css'"));
     assert.doesNotThrow(() => new Function(planosJs), 'planos.js deve compilar sem erros de sintaxe');
@@ -7020,7 +7020,7 @@ test('Check-in & Mensagens Automáticas: Faltas em sequência (Dossiê 360), ale
     assert.ok(indexHtml.includes('id="msg-dirty-save-bar"'));
     assert.ok(indexHtml.includes('id="msg-servicos-summary-bar"'));
     assert.ok(indexHtml.includes('id="msg-filtro-categoria-bar"'));
-    assert.ok(indexHtml.includes('/css/style.css?v=6.9'));
+    assert.ok(indexHtml.includes('/css/style.css?v=7.0'));
     assert.ok(msgConfigJs.includes('expandedKeys'));
     assert.ok(msgConfigJs.includes('markDirty'));
     assert.ok(msgConfigJs.includes('updateServicesSummary'));
@@ -7634,8 +7634,8 @@ test('Dashboard Admin UX: Grade KPI 3x2, Inadimplentes Semântico, Prajied Bicol
     const dashJs = fs.readFileSync(path.join(__dirname, '../public/js/dashboard.js'), 'utf8');
 
     // 1. HTML e versões cacheadas
-    assert.ok(indexHtml.includes('/css/style.css?v=6.9'));
-    assert.ok(indexHtml.includes('/css/responsive.css?v=4.7'));
+    assert.ok(indexHtml.includes('/css/style.css?v=7.0'));
+    assert.ok(indexHtml.includes('/css/responsive.css?v=4.8'));
     assert.ok(indexHtml.includes('/js/dashboard.js?v=1.7'));
     assert.ok(indexHtml.includes('id="stat-inadimplentes-icon"'));
     assert.ok(indexHtml.includes('id="dashboard-modalidades-list" class="dashboard-dist-grid"'));
@@ -7693,6 +7693,63 @@ test('Dashboard Admin UX: Grade KPI 3x2, Inadimplentes Semântico, Prajied Bicol
     assert.ok(dashJs.includes('#10b981') && dashJs.includes('#ef4444'));
     assert.ok(dashJs.includes('Sem check-ins'));
     assert.ok(dashJs.includes('Hoje'));
+});
+
+test('Página Alunos UX: 5 Colunas, tabular-nums, Prajied Diagonal Bicolor, Hierarquia de Status, Cards Mobile e Chips Rápidos', () => {
+    const indexHtml = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+    const styleCss = fs.readFileSync(path.join(__dirname, '../public/css/style.css'), 'utf8');
+    const respCss = fs.readFileSync(path.join(__dirname, '../public/css/responsive.css'), 'utf8');
+    const compCss = fs.readFileSync(path.join(__dirname, '../public/css/components.css'), 'utf8');
+    const uiJs = fs.readFileSync(path.join(__dirname, '../public/js/ui.js'), 'utf8');
+    const alunosJs = fs.readFileSync(path.join(__dirname, '../public/js/alunos.js'), 'utf8');
+
+    // 1. HTML: 5 colunas consolidadas, barra rápida + contador e contêiner mobile dedicado
+    assert.ok(indexHtml.includes('<th>Graduação (Prajied)</th>'));
+    assert.ok(indexHtml.includes('<th>Modalidade &amp; Frequência</th>'));
+    assert.ok(indexHtml.includes('<th>Financeiro</th>'));
+    assert.ok(indexHtml.includes('id="alunos-quick-chips"'));
+    assert.ok(indexHtml.includes('id="alunos-results-count"'));
+    assert.ok(indexHtml.includes('id="btn-limpar-filtros-alunos"'));
+    assert.ok(indexHtml.includes('id="alunos-mobile-list"'));
+    assert.ok(indexHtml.includes('/css/style.css?v=7.0'));
+    assert.ok(indexHtml.includes('/css/components.css?v=4.1'));
+    assert.ok(indexHtml.includes('/css/responsive.css?v=4.8'));
+    assert.ok(indexHtml.includes('/js/ui.js?v=1.6'));
+    assert.ok(indexHtml.includes('/js/alunos.js?v=6.3'));
+
+    // 2. UI.renderBeltBadge: sólido para Prajied Amarelo vs listra diagonal para Prajied Amarelo e Branco (+ XSS-safe)
+    const solidHtml = UI.renderBeltBadge('Prajied Amarelo', '#EAB308', '#CA8A04');
+    assert.equal(solidHtml.includes('belt-pill-bicolor'), false);
+    assert.ok(solidHtml.includes('background: #EAB308'));
+
+    const diagonalHtml = UI.renderBeltBadge('Prajied Amarelo e Branco', '#EAB308', '#FFFFFF');
+    assert.ok(diagonalHtml.includes('belt-pill-bicolor'));
+    assert.ok(diagonalHtml.includes('repeating-linear-gradient(135deg, #EAB308 0px, #EAB308 5px, #FFFFFF 5px, #FFFFFF 10px)'));
+
+    const xssBelt = UI.renderBeltBadge('<img src=x onerror=alert(1)>', 'red;url(x)', '#FFFFFF');
+    assert.equal(xssBelt.includes('<img'), false);
+
+    // 3. CSS & Compilação de alunos.js + ui.js
+    assert.ok(compCss.includes('.belt-pill.belt-pill-bicolor'));
+    assert.ok(styleCss.includes('.tabular-nums'));
+    assert.ok(styleCss.includes('.alunos-quick-chips'));
+    assert.ok(styleCss.includes('.fin-pill.is-danger'));
+    assert.ok(styleCss.includes('.alunos-mobile-list'));
+    assert.ok(respCss.includes('.alunos-desktop-table'));
+    assert.ok(respCss.includes('.aluno-mobile-card'));
+    assert.ok(respCss.includes('.aluno-mc-bottom'));
+
+    assert.ok(alunosJs.includes('tabular-nums'));
+    assert.ok(alunosJs.includes('Registrar check-in de'));
+    assert.ok(alunosJs.includes('Ver ficha 360° de'));
+    assert.ok(alunosJs.includes('Editar aluno'));
+    assert.ok(alunosJs.includes('Mais ações para'));
+    assert.ok(alunosJs.includes('syncQuickFilterChips'));
+    assert.ok(alunosJs.includes('updateResultsCount'));
+    assert.ok(alunosJs.includes('alunos-mobile-list'));
+
+    assert.doesNotThrow(() => new Function(uiJs), 'ui.js deve compilar sem erros de sintaxe');
+    assert.doesNotThrow(() => new Function(alunosJs), 'alunos.js deve compilar sem erros de sintaxe');
 });
 
 test.after(async () => {
